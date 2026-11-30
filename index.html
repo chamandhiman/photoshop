@@ -1,71 +1,69 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <script>
-      try {
-        var v = localStorage.getItem('image_convert_editor_theme_v');
-        var t = localStorage.getItem('image_convert_editor_theme');
-        document.documentElement.setAttribute('data-editor-theme', (v === '2' && t === 'light') ? 'light' : 'dark');
-      } catch (e) {
-        document.documentElement.setAttribute('data-editor-theme', 'dark');
-      }
-    </script>
 
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-4C1PP726EZ"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', 'G-4C1PP726EZ');
-    </script>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script>
+    try {
+      var v = localStorage.getItem('image_convert_editor_theme_v');
+      var t = localStorage.getItem('image_convert_editor_theme');
+      document.documentElement.setAttribute('data-editor-theme', (v === '2' && t === 'light') ? 'light' : 'dark');
+    } catch (e) {
+      document.documentElement.setAttribute('data-editor-theme', 'dark');
+    }
+  </script>
 
-    <!-- Favicon -->
-    <link rel="icon" type="image/png" href="/favicon.png" />
-    <link rel="apple-touch-icon" href="/favicon.png" />
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-4C1PP726EZ"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { dataLayer.push(arguments); }
+    gtag('js', new Date());
+    gtag('config', 'G-4C1PP726EZ');
+  </script>
 
-    <!-- SEO -->
-    <title>Image Convert — Free Online Image Converter by WebToolOcean</title>
-    <meta
-      name="description"
-      content="Convert images online for free. Quickly convert, resize, compress, and optimize your images. Supports JPG, PNG, WebP, GIF, BMP, TIFF, SVG, and HEIC."
-    />
-    <meta name="theme-color" content="#7C3AED" />
+  <!-- Favicon -->
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="apple-touch-icon" href="/favicon.png" />
 
-    <!-- Canonical -->
-    <link rel="canonical" href="https://image.webtoolocean.com/" />
+  <!-- SEO & Application Metadata -->
+  <title>Photoshop Studio — Online Photo & Image Editor by WebToolOcean</title>
+  <meta name="description"
+    content="Professional browser-based Photoshop Studio. Edit photos, work with layers, masks, typography, vector paths, shapes, filters, and PSD files — fast, private, and 100% free." />
+  <meta name="application-name" content="Photoshop Studio" />
+  <meta name="theme-color" content="#7C3AED" />
 
-    <!-- Open Graph -->
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content="Image Convert — Free Online Image Converter" />
-    <meta
-      property="og:description"
-      content="Quickly convert, resize, compress, and optimize your images. Supports JPG, PNG, WebP, GIF, BMP, TIFF, SVG, and HEIC — fast, secure, and 100% free."
-    />
-    <meta property="og:url" content="https://image.webtoolocean.com" />
-    <meta property="og:site_name" content="Image Convert by WebToolOcean" />
-    <meta property="og:locale" content="en_US" />
+  <!-- Canonical -->
+  <link rel="canonical" href="https://photoshop.webtoolocean.com/" />
 
-    <!-- Twitter Card -->
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Image Convert — Free Online Image Converter" />
-    <meta
-      name="twitter:description"
-      content="Convert images online for free. Supports JPG, PNG, WebP, GIF, BMP, TIFF, SVG, HEIC."
-    />
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Photoshop Studio — Online Photo & Image Editor" />
+  <meta property="og:description"
+    content="Edit photos, work with layers, masks, typography, vector paths, shapes, filters, and PSD files directly in your browser — fast, private, and 100% free." />
+  <meta property="og:url" content="https://photoshop.webtoolocean.com/" />
+  <meta property="og:site_name" content="Photoshop Studio by WebToolOcean" />
+  <meta property="og:locale" content="en_US" />
 
-    <!-- Google Fonts — Instrument Sans + IBM Plex Mono -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
-  </body>
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Photoshop Studio — Online Photo & Image Editor" />
+  <meta name="twitter:description"
+    content="Professional browser-based Photoshop Studio with layers, masks, typography, vector paths, shapes, filters, and PSD support." />
+
+  <!-- Google Fonts — Instrument Sans + IBM Plex Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet" />
+</head>
+
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
+
 </html>

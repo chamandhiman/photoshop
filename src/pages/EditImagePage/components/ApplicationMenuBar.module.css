@@ -24,7 +24,7 @@
   flex-shrink: 0;
 }
 
-/* Hamburger button */
+/* Hamburger button (mobile editor menu only) */
 .hamburgerBtn {
   width: 28px;
   height: 28px;
@@ -32,7 +32,7 @@
   border: 1px solid transparent;
   background-color: transparent;
   color: var(--ed-text-secondary, #475569);
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: center;
   cursor: pointer;
@@ -543,6 +543,7 @@
   }
 
   .hamburgerBtn {
+    display: flex;
     width: 36px;
     height: 36px;
     flex-shrink: 0;

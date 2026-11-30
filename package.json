@@ -1,5 +1,5 @@
 {
-  "name": "convert-image",
+  "name": "photoshop-studio",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -11,13 +11,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@imgly/background-removal": "^1.7.0",
     "ag-psd": "^34.2.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "form-data": "^4.0.1",
-    "jszip": "^3.10.2",
     "lucide-react": "^1.72.0",
     "multer": "^1.4.5-lts.1",
     "node-fetch": "^3.3.2",

@@ -30,7 +30,7 @@ function RouteError() {
       <h1 className={styles.title}>This page hit a problem</h1>
       <p className={styles.message}>{message}</p>
       <Link className={styles.action} to={ROUTES.home}>
-        Back to home
+        Back to Photoshop Studio
       </Link>
     </div>
   );

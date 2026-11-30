@@ -54,7 +54,6 @@ import styles from './ApplicationMenuBar.module.css';
 
 export function ApplicationMenuBar({
   hasImage = false,
-  onOpenNavDrawer,
   onNewBlankCanvas,
   onTriggerUpload,
   onOpenFile,
@@ -212,31 +211,27 @@ export function ApplicationMenuBar({
           LEFT SECTION: Hamburger, Logo, Desktop Text Menus
           ------------------------------------------------------------- */}
       <div className={styles.leftSection}>
-        {/* 1. Hamburger button */}
+        {/* 1. Mobile Hamburger button */}
         <button
           type="button"
           className={styles.hamburgerBtn}
           onClick={() => {
-            if (typeof window !== 'undefined' && window.innerWidth <= 768) {
-              setMobileWorkspaceOpen(false);
-              setMobileMenuOpen((p) => !p);
-            } else {
-              onOpenNavDrawer?.();
-            }
+            setMobileWorkspaceOpen(false);
+            setMobileMenuOpen((p) => !p);
           }}
-          title="Open Navigation Menu"
+          title="Open Editor Menu"
           aria-label="Application Menu"
           data-testid="hamburger-menu-btn"
         >
           <Menu size={18} />
         </button>
 
-        {/* 2. WebToolOcean Image Convert Logo */}
-        <Link to="/" className={styles.brandLogoWrap} title="Image Convert by WebToolOcean">
-          <img src={logoImg} alt="Image Convert Logo" className={styles.brandLogoImg} />
+        {/* 2. Photoshop Studio Logo */}
+        <Link to="/" className={styles.brandLogoWrap} title="Photoshop Studio">
+          <img src={logoImg} alt="Photoshop Studio Logo" className={styles.brandLogoImg} />
           <div className={styles.brandTextColumn}>
-            <span className={styles.brandMainText}>Image Convert</span>
-            <span className={styles.brandSubText}>Desktop Studio</span>
+            <span className={styles.brandMainText}>Photoshop Studio</span>
+            <span className={styles.brandSubText}>Creative Studio</span>
           </div>
         </Link>
 

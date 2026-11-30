@@ -14,7 +14,6 @@ import { consumePendingToolInput } from '@/utils/toolStateBridge';
 import { trackImageUpload, trackImageConvert, trackImageDownload } from '@/utils/analytics';
 import { isExternalFileDrag, extractFilesFromEvent } from '@/utils/dragDropHelpers';
 import { ApplicationMenuBar } from './components/ApplicationMenuBar';
-import { HamburgerNavDrawer } from './components/HamburgerNavDrawer';
 import { LeftToolPanel } from './components/LeftToolPanel';
 import { UnsavedChangesModal } from './components/UnsavedChangesModal';
 import { DuplicateIntoModal } from './components/DuplicateIntoModal';
@@ -593,7 +592,7 @@ function getCaretOffsetFromPoint(layerId, clientX, clientY) {
 }
 
 export function EditImagePage({ embedded, embeddedOnly }) {
-  useDocumentTitle('Smart Image Editor — Complete Online Photo & Image Suite');
+  useDocumentTitle('Photoshop Studio — Online Photo & Image Editor');
 
   const [searchParams, setSearchParams] = useSearchParams();
   const validTabs = ['resize', 'crop', 'rotate', 'canvas', 'text', 'erase', 'shapes'];
@@ -633,7 +632,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const [isPanActive, setIsPanActive] = useState(false);
   const [warpModalLayerId, setWarpModalLayerId] = useState(null);
   const warpPreviewBackupRef = useRef(null);
-  const [isNavDrawerOpen, setIsNavDrawerOpen] = useState(false);
   const [mobilePanelTab, setMobilePanelTab] = useState(null);
   const activePointersRef = useRef(new Map());
   const pinchStateRef = useRef(null);
@@ -12810,12 +12808,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           onCreateCanvas={handleCreateBlankCanvas}
         />
 
-        {/* 1. Hamburger Overlay Navigation Drawer */}
-        <HamburgerNavDrawer
-          isOpen={isNavDrawerOpen}
-          onClose={() => setIsNavDrawerOpen(false)}
-        />
-
         {/* =================================================================
            MAIN PHOTOSHOP-INSPIRED WORKSPACE (Full Viewport Application Shell)
            ================================================================= */}
@@ -12823,7 +12815,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           {/* 2. Compact Application Menu Bar (48-52px) */}
           <ApplicationMenuBar
             hasImage={hasImage}
-            onOpenNavDrawer={() => setIsNavDrawerOpen(true)}
             onNewBlankCanvas={() => setIsBlankModalOpen(true)}
             onOpenFile={handleTriggerUpload}
             onTriggerUpload={handleTriggerUpload}

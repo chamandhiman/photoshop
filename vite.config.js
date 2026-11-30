@@ -81,7 +81,7 @@ export default defineConfig({
     },
   },
 
-  // Served from the domain root (https://image.webtoolocean.com).
+  // Served from the domain root (https://photoshop.webtoolocean.com).
   base: '/',
 
   server: {
@@ -137,9 +137,6 @@ export default defineConfig({
           }
           if (id.includes('node_modules/react-router')) {
             return 'router';
-          }
-          if (id.includes('node_modules/@imgly')) {
-            return 'imgly-bg-removal';
           }
         },
       },
