@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import logoImg from '@/assets/images/logo.png';
 import {
   Menu,
   ChevronDown,
@@ -228,11 +227,30 @@ export function ApplicationMenuBar({
 
         {/* 2. Photoshop Studio Logo */}
         <Link to="/" className={styles.brandLogoWrap} title="Photoshop Studio">
-          <img src={logoImg} alt="Photoshop Studio Logo" className={styles.brandLogoImg} />
-          <div className={styles.brandTextColumn}>
-            <span className={styles.brandMainText}>Photoshop Studio</span>
-            <span className={styles.brandSubText}>Creative Studio</span>
-          </div>
+          <span className={styles.brandPsBadge} aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="ps-badge-bg" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#08325E" />
+                  <stop offset="100%" stopColor="#041933" />
+                </linearGradient>
+              </defs>
+              <rect x="1" y="1" width="22" height="22" rx="5" fill="url(#ps-badge-bg)" stroke="#2699FF" strokeWidth="1.4" />
+              <text
+                x="12"
+                y="16.2"
+                textAnchor="middle"
+                fontFamily="system-ui, -apple-system, 'Segoe UI', sans-serif"
+                fontWeight="800"
+                fontSize="11.5"
+                letterSpacing="-0.4"
+                fill="#4CC2FF"
+              >
+                Ps
+              </text>
+            </svg>
+          </span>
+          <span className={styles.brandMainText}>Photoshop Studio</span>
         </Link>
 
         {/* 3. Vertical Separator */}
@@ -833,6 +851,39 @@ export function ApplicationMenuBar({
                     </div>
                   )}
                 </div>
+
+                {/* 15. Divider */}
+                <div className={styles.dropdownDivider} />
+
+                {/* 16. Image Resolution... */}
+                <button
+                  type="button"
+                  className={styles.dropdownItem}
+                  disabled={!hasImage}
+                  onMouseEnter={() => setOpenImageSubmenu(null)}
+                  onClick={() => handleItemClick(onImageResolution)}
+                  data-testid="menu-image-resolution"
+                >
+                  <div className={styles.itemLabelGroup}>
+                    <Sliders size={14} className={styles.itemIcon} />
+                    <span>Image Resolution...</span>
+                  </div>
+                </button>
+
+                {/* 17. Image Information... */}
+                <button
+                  type="button"
+                  className={styles.dropdownItem}
+                  disabled={!hasImage}
+                  onMouseEnter={() => setOpenImageSubmenu(null)}
+                  onClick={() => handleItemClick(onShowImageInfo)}
+                  data-testid="menu-image-info"
+                >
+                  <div className={styles.itemLabelGroup}>
+                    <Info size={14} className={styles.itemIcon} />
+                    <span>Image Information...</span>
+                  </div>
+                </button>
               </div>
             )}
           </div>

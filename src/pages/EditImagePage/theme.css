@@ -1,5 +1,5 @@
 /* =============================================================================
-   Image Convert Editor — Photoshop Classic Dark & Modern Clean Light Themes
+   Photoshop Studio — Dark Navy-Charcoal & Modern Clean Light Themes
    Applied via [data-editor-theme="light" | "dark"] on <html> so all panels,
    toolbars, portals, dropdowns, context menus, and modals inherit seamlessly.
    Canvas artwork ([data-canvas-stage]) remains completely independent.
@@ -44,77 +44,109 @@
   --ed-ruler-text: #64748b;
   --ed-shadow-lg: 0 18px 45px -10px rgba(15, 23, 42, 0.22), 0 8px 18px -6px rgba(15, 23, 42, 0.12);
   --ed-shadow-sm: 0 4px 12px rgba(15, 23, 42, 0.08);
+  /* Modal Design System (Light Mode Fallback) */
+  --ed-modal-bg: #ffffff;
+  --ed-modal-header: #f8fafc;
+  --ed-modal-section: #f3f5fa;
+  --ed-modal-input: #ffffff;
+  --ed-modal-input-border: #cbd5e1;
+  --ed-modal-border: #e2e8f0;
+  --ed-modal-hover: #eef2f7;
+  --ed-modal-text: #0f172a;
+  --ed-modal-text-secondary: #475569;
+  --ed-modal-text-muted: #64748b;
+  --ed-modal-accent: #873bfa;
+  --ed-modal-magenta: #c43fe8;
+  --ed-modal-focus-border: #9b5cff;
+  --ed-modal-icon-bg: #f3e8ff;
+  --ed-modal-icon-color: #7c3aed;
+  --ed-modal-btn-secondary-bg: #f1f5f9;
+  --ed-modal-btn-secondary-hover: #e2e8f0;
+  --ed-modal-btn-secondary-border: #cbd5e1;
+  --ed-modal-shadow: 0 20px 44px -10px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(124, 58, 237, 0.08);
+  --ed-modal-backdrop: rgba(15, 23, 42, 0.45);
   color-scheme: light;
 }
 
 :where(:root),
 [data-editor-theme='dark'] {
-  /* UI Layout Surfaces — Exact Classic Photoshop Reference Palette */
-  --ed-bg-main: #252525;
-  /* Main canvas workspace */
-  --ed-bg-header: #444444;
-  /* Top menu/header & options bar */
-  --ed-bg-toolbar: #444444;
-  /* Left vertical toolbar */
-  --ed-bg-sidebar: #444444;
-  /* Right panels (Properties, Layers, History) */
-  --ed-bg-surface: #444444;
-  /* Surface panels */
-  --ed-bg-surface-alt: #383838;
-  /* Panel tabs/header */
-  --ed-bg-hover: #505050;
-  /* Hover background */
-  --ed-bg-input: #383838;
-  /* Inputs and dropdowns */
-  --ed-bg-chip: #383838;
-  --ed-bg-active: #555555;
-  /* Active tab/control */
+  /* UI Layout Surfaces — Photoshop Studio Dark Navy-Charcoal Palette */
+  --ed-bg-main: #0f1221;
+  --ed-bg-header: #101426;
+  --ed-bg-toolbar: #171a2d;
+  --ed-bg-sidebar: #171a2d;
+  --ed-bg-surface: #1d2138;
+  --ed-bg-surface-alt: #15182b;
+  --ed-bg-hover: #242942;
+  --ed-bg-input: #252a43;
+  --ed-bg-chip: #252a43;
+  --ed-bg-active: #2b254b;
 
   /* Borders & Dividers */
-  --ed-border: #303030;
-  /* Borders and separators */
-  --ed-border-strong: #383838;
-  --ed-border-subtle: #303030;
+  --ed-border: #303650;
+  --ed-border-strong: #3f476b;
+  --ed-border-subtle: #232840;
 
   /* Typography */
-  --ed-text-primary: #E0E0E0;
-  /* Primary text */
-  --ed-text-secondary: #C0C0C0;
-  /* Secondary text */
-  --ed-text-muted: #A0A0A0;
-  /* Muted text/icons */
+  --ed-text-primary: #f5f6ff;
+  --ed-text-secondary: #aab1ca;
+  --ed-text-muted: #7e87a5;
 
-  /* Neutral Photoshop Active Controls */
-  --ed-accent: #555555;
-  --ed-accent-hover: #505050;
-  --ed-accent-soft: #383838;
-  --ed-accent-border: #303030;
-  --ed-accent-text: #E0E0E0;
+  /* Purple / Magenta / Blue Accents */
+  --ed-accent: #873bfa;
+  --ed-accent-hover: #9b5cff;
+  --ed-accent-soft: rgba(135, 59, 250, 0.18);
+  --ed-accent-border: rgba(135, 59, 250, 0.52);
+  --ed-accent-text: #c084fc;
+  --ed-blue-accent: #2699ff;
+  --ed-magenta-accent: #c43fe8;
 
   /* Buttons & Badges */
-  --ed-btn-primary-bg: #505050;
-  --ed-btn-primary-hover: #5a5a5a;
-  --ed-btn-primary-color: #E0E0E0;
-  --ed-btn-primary-border: #303030;
-  --ed-badge-bg: #383838;
-  --ed-badge-color: #E0E0E0;
+  --ed-btn-primary-bg: linear-gradient(135deg, #873bfa 0%, #c43fe8 100%);
+  --ed-btn-primary-hover: linear-gradient(135deg, #934dff 0%, #d152f2 100%);
+  --ed-btn-primary-color: #ffffff;
+  --ed-btn-primary-border: rgba(196, 63, 232, 0.35);
+  --ed-badge-bg: #252a43;
+  --ed-badge-color: #d8ddf0;
 
   /* Tab & Layer Selection */
-  --ed-tab-active-bg: #555555;
-  --ed-tab-active-color: #E0E0E0;
-  --ed-tab-active-border: #555555;
-  --ed-layer-selected-bg: #505050;
-  --ed-layer-selected-border: #606060;
-  --ed-layer-selected-shadow: none;
+  --ed-tab-active-bg: #1d2138;
+  --ed-tab-active-color: #f5f6ff;
+  --ed-tab-active-border: #873bfa;
+  --ed-layer-selected-bg: rgba(135, 59, 250, 0.18);
+  --ed-layer-selected-border: #873bfa;
+  --ed-layer-selected-shadow: inset 0 0 0 1px rgba(135, 59, 250, 0.22);
 
   /* Rulers */
-  --ed-ruler-bg: #383838;
-  --ed-ruler-border: #303030;
-  --ed-ruler-text: #A0A0A0;
+  --ed-ruler-bg: #15182b;
+  --ed-ruler-border: #303650;
+  --ed-ruler-text: #7e87a5;
 
   /* Shadows */
-  --ed-shadow-lg: 0 20px 48px -10px rgba(0, 0, 0, 0.6), 0 8px 18px -6px rgba(0, 0, 0, 0.4);
-  --ed-shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.35);
+  --ed-shadow-lg: 0 20px 48px -10px rgba(4, 6, 18, 0.72), 0 8px 18px -6px rgba(4, 6, 18, 0.52);
+  --ed-shadow-sm: 0 4px 12px rgba(4, 6, 18, 0.45);
+
+  /* Central Modal Design System Tokens */
+  --ed-modal-bg: #1c1d32;
+  --ed-modal-header: #202239;
+  --ed-modal-section: #191b2d;
+  --ed-modal-input: #17192b;
+  --ed-modal-input-border: #363954;
+  --ed-modal-border: #303452;
+  --ed-modal-hover: #292b47;
+  --ed-modal-text: #f5f5ff;
+  --ed-modal-text-secondary: #a9adc5;
+  --ed-modal-text-muted: #777f9e;
+  --ed-modal-accent: #873bfa;
+  --ed-modal-magenta: #c43fe8;
+  --ed-modal-focus-border: #9b5cff;
+  --ed-modal-icon-bg: rgba(135, 59, 250, 0.16);
+  --ed-modal-icon-color: #c084fc;
+  --ed-modal-btn-secondary-bg: #252740;
+  --ed-modal-btn-secondary-hover: #292b47;
+  --ed-modal-btn-secondary-border: #363954;
+  --ed-modal-shadow: 0 22px 48px -8px rgba(4, 5, 16, 0.72), 0 0 0 1px rgba(135, 59, 250, 0.22);
+  --ed-modal-backdrop: rgba(8, 10, 22, 0.62);
 
   color-scheme: dark;
 }
@@ -125,14 +157,14 @@
 }
 
 [data-editor-theme='dark'] ::-webkit-scrollbar-track {
-  background: #383838;
+  background: #15182b;
 }
 
 [data-editor-theme='dark'] ::-webkit-scrollbar-thumb {
-  background: #505050;
+  background: #303650;
   border-radius: 4px;
 }
 
 [data-editor-theme='dark'] ::-webkit-scrollbar-thumb:hover {
-  background: #606060;
+  background: #434c70;
 }

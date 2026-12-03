@@ -20,6 +20,7 @@ import {
   getLayerCornerRadii,
   getRoundedRectPath,
 } from './transformMatrix';
+import { drawExtendedShapeOnCanvas2D } from './shapeGeometry';
 
 // Initialize DOM canvas creation in browser environment
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -166,11 +167,30 @@ export function renderShapeCanvas(layer, width, height) {
     }
   }
 
-  ctx.beginPath();
   const w = canvas.width;
   const h = canvas.height;
 
-  if (shapeType === 'rect' || shapeType === 'rounded-rect') {
+  if (
+    drawExtendedShapeOnCanvas2D(
+      ctx,
+      layer,
+      0,
+      0,
+      w,
+      h,
+      effectiveFill,
+      strokeColor,
+      strokeWidth
+    )
+  ) {
+    return canvas;
+  }
+
+  ctx.beginPath();
+
+  if (shapeType === 'rect') {
+    ctx.rect(0, 0, w, h);
+  } else if (shapeType === 'rounded-rect') {
     const radii = getLayerCornerRadii(layer);
     const pathD = getRoundedRectPath(w, h, radii);
     try {
@@ -187,7 +207,7 @@ export function renderShapeCanvas(layer, width, height) {
       return canvas;
     } catch {
       // Fallback to roundRect / rect
-      const r = Math.min(borderRadius || (shapeType === 'rounded-rect' ? 16 : 0), w / 2, h / 2);
+      const r = Math.min(borderRadius ?? 16, w / 2, h / 2);
       if (r > 0 && ctx.roundRect) ctx.roundRect(0, 0, w, h, r);
       else ctx.rect(0, 0, w, h);
     }
@@ -697,6 +717,62 @@ export async function exportDocumentAsPsd(documentModel, layers = [], options = 
     }
   }
 
+  // Preserve editable vector shape definitions in XMP metadata for lossless Photoshop Studio reopen
+  const vectorShapesMeta = layers
+    .filter((l) => l && l.type === 'shape')
+    .map((l) => ({
+      name: l.name || 'Shape',
+      shapeType: l.shapeType || 'rect',
+      x: Math.round(l.x ?? 0),
+      y: Math.round(l.y ?? 0),
+      width: Math.max(1, Math.round(l.width ?? 100)),
+      height: Math.max(1, Math.round(l.height ?? 100)),
+      fillColor: l.fillColor,
+      strokeColor: l.strokeColor,
+      strokeWidth: l.strokeWidth,
+      borderRadius: l.shapeType === 'rect' ? 0 : (l.borderRadius ?? 16),
+      cornerRadii: l.shapeType === 'rect' ? undefined : l.cornerRadii,
+      sides: l.sides,
+      polygonSides: l.polygonSides,
+      cornerRadius: l.cornerRadius,
+      starPoints: l.starPoints,
+      innerRadius: l.innerRadius,
+      outerRadius: l.outerRadius,
+      lineX1: l.lineX1,
+      lineY1: l.lineY1,
+      lineX2: l.lineX2,
+      lineY2: l.lineY2,
+      arrowStart: l.arrowStart,
+      arrowEnd: l.arrowEnd,
+      arrowHeadSize: l.arrowHeadSize,
+      baseArrowLength: l.baseArrowLength,
+      customShapeId: l.customShapeId,
+      customPathTemplate: l.customPathTemplate,
+      pathData: l.pathData,
+      points: l.points,
+      rotation: l.rotation || 0,
+    }));
+
+  let xmpMetadata;
+  if (vectorShapesMeta.length > 0) {
+    try {
+      const jsonStr = JSON.stringify(vectorShapesMeta);
+      const b64 =
+        typeof Buffer !== 'undefined'
+          ? Buffer.from(jsonStr, 'utf8').toString('base64')
+          : btoa(unescape(encodeURIComponent(jsonStr)));
+      xmpMetadata =
+        '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>' +
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/">' +
+        '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
+        '<rdf:Description xmlns:psstudio="https://photoshop.webtoolocean.com/ns/1.0/">' +
+        `<psstudio:vectorShapes>${b64}</psstudio:vectorShapes>` +
+        '</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>';
+    } catch {
+      xmpMetadata = undefined;
+    }
+  }
+
   // 4. Create Root PSD Object
   const psd = {
     width: docWidth,
@@ -705,6 +781,7 @@ export async function exportDocumentAsPsd(documentModel, layers = [], options = 
     colorMode: 3, // RGB
     canvas: compositeCanvas || undefined,
     children: psdChildren,
+    ...(xmpMetadata ? { imageResources: { xmpMetadata } } : {}),
   };
 
   // 5. Serialize with ag-psd

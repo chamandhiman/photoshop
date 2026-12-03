@@ -5,7 +5,7 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--ed-bg-surface, #ffffff);
+  background: var(--ed-bg-sidebar, #171A2D);
   box-sizing: border-box;
 }
 
@@ -220,15 +220,15 @@
 }
 
 .quickSizePill:hover {
-  background: #2c2c2c;
-  color: var(--ed-accent, #ffffff);
-  border-color: #444444;
+  background: var(--ed-bg-hover, #242942);
+  color: var(--ed-accent-text, #C084FC);
+  border-color: var(--ed-border-strong, #3F476B);
 }
 
 .quickSizePillActive {
-  background: var(--ed-accent, #ffffff) !important;
+  background: var(--ed-accent-soft, rgba(135, 59, 250, 0.22)) !important;
   color: #ffffff !important;
-  border-color: var(--ed-accent, var(--ed-accent, #ffffff)) !important;
+  border-color: var(--ed-accent, #873BFA) !important;
 }
 
 /* Label with Action Button */
@@ -872,15 +872,15 @@ input:checked+.sliderRound:before {
 }
 
 .shapeOptionBtn:hover {
-  background: #252525;
-  border-color: #444444;
-  color: var(--ed-accent, #ffffff);
+  background: var(--ed-bg-hover, #242942);
+  border-color: var(--ed-border-strong, #3F476B);
+  color: var(--ed-accent-text, #C084FC);
 }
 
 .shapeOptionActive {
-  background: var(--ed-accent, #ffffff) !important;
+  background: var(--ed-accent-soft, rgba(135, 59, 250, 0.22)) !important;
   color: #ffffff !important;
-  border-color: var(--ed-accent, var(--ed-accent, #ffffff)) !important;
+  border-color: var(--ed-accent, #873BFA) !important;
 }
 
 /* Resize & Crop Controls */
@@ -1054,15 +1054,15 @@ input:checked+.sliderRound:before {
 }
 
 .cropPresetBtn:hover {
-  border-color: #444444;
-  color: var(--ed-accent, #ffffff);
-  background: #222222;
+  border-color: var(--ed-border-strong, #3F476B);
+  color: var(--ed-accent-text, #C084FC);
+  background: var(--ed-bg-hover, #242942);
 }
 
 .cropPresetBtnActive {
-  background: var(--ed-accent, #ffffff) !important;
+  background: var(--ed-accent-soft, rgba(135, 59, 250, 0.22)) !important;
   color: #ffffff !important;
-  border-color: var(--ed-accent, var(--ed-accent, #ffffff)) !important;
+  border-color: var(--ed-accent, #873BFA) !important;
 }
 
 .infoBox {
@@ -1110,9 +1110,9 @@ input:checked+.sliderRound:before {
 }
 
 .rotateBtn:hover {
-  border-color: var(--ed-accent, var(--ed-accent, #ffffff));
-  color: var(--ed-accent, #ffffff);
-  background: #252525;
+  border-color: var(--ed-accent, #873BFA);
+  color: var(--ed-accent-text, #C084FC);
+  background: var(--ed-bg-hover, #242942);
 }
 
 .flipBtn {
@@ -1122,9 +1122,9 @@ input:checked+.sliderRound:before {
   gap: 0.4rem;
   padding: 0.55rem;
   border-radius: 8px;
-  border: 1px solid var(--ed-border, #e2e8f0);
-  background: var(--ed-bg-surface, #ffffff);
-  color: var(--ed-text-primary, #334155);
+  border: 1px solid var(--ed-border, #303650);
+  background: var(--ed-bg-surface, #1D2138);
+  color: var(--ed-text-primary, #F5F6FF);
   font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
@@ -1132,15 +1132,15 @@ input:checked+.sliderRound:before {
 }
 
 .flipBtn:hover {
-  border-color: var(--ed-accent, var(--ed-accent, #ffffff));
-  color: var(--ed-accent, #ffffff);
-  background: #252525;
+  border-color: var(--ed-accent, #873BFA);
+  color: var(--ed-accent-text, #C084FC);
+  background: var(--ed-bg-hover, #242942);
 }
 
 .flipBtnActive {
-  background: #252525 !important;
-  color: var(--ed-accent, #ffffff) !important;
-  border-color: var(--ed-accent, var(--ed-accent, #ffffff)) !important;
+  background: var(--ed-accent-soft, rgba(135, 59, 250, 0.22)) !important;
+  color: #ffffff !important;
+  border-color: var(--ed-accent, #873BFA) !important;
 }
 
 /* Anchor Matrix */
@@ -1228,9 +1228,9 @@ input:checked+.sliderRound:before {
   gap: 0.35rem;
   padding: 0.45rem 0.85rem;
   border-radius: 9999px;
-  border: 1px solid #e2dfec;
-  background: #222222;
-  color: var(--ed-accent, #ffffff);
+  border: 1px solid var(--ed-border, #303650);
+  background: var(--ed-bg-input, #252A43);
+  color: var(--ed-accent-text, #C084FC);
   font-size: 0.75rem;
   font-weight: 700;
   cursor: pointer;
@@ -1238,8 +1238,8 @@ input:checked+.sliderRound:before {
 }
 
 .quickAddPill:hover {
-  background: #252525;
-  border-color: #444444;
+  background: var(--ed-bg-hover, #242942);
+  border-color: var(--ed-accent, #873BFA);
 }
 
 /* Layer Actions Buttons */
@@ -1699,4 +1699,3 @@ input:checked+.sliderRound:before {
   border-color: var(--ed-border-strong, #cbd5e1);
   color: var(--ed-text-primary, #334155);
 }
-

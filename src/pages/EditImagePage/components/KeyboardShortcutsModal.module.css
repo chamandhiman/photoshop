@@ -1,177 +1,84 @@
-/* =============================================================================
-   Keyboard Shortcuts Dialog Modal — Premium White & Purple Theme
-   ========================================================================== */
-
-.modalBackdrop {
-  position: fixed;
-  inset: 0;
-  background-color: rgba(15, 23, 42, 0.65);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 10000;
-  padding: 16px;
-  animation: fadeIn 0.15s ease-out;
+.shortcutsCard {
+  max-width: 680px;
+  max-height: min(680px, 90dvh);
 }
 
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.modalCard {
-  background: var(--ed-bg-surface, #ffffff);
-  border-radius: 16px;
-  border: 1px solid rgba(0, 0, 0, 0.4);
-  box-shadow:
-    0 20px 25px -5px rgba(0, 0, 0, 0.15),
-    0 10px 10px -5px rgba(0, 0, 0, 0.08),
-    0 0 0 1px rgba(0, 0, 0, 0.4);
-  width: 100%;
-  max-width: 660px;
-  max-height: min(640px, 88vh);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  animation: slideUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes slideUp {
-  from {
-    transform: translateY(12px) scale(0.98);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0) scale(1);
-  }
-}
-
-/* Header */
-.modalHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 22px 14px;
-  border-bottom: 1px solid var(--ed-border-subtle, #f1f5f9);
-  background-color: var(--ed-bg-surface, #ffffff);
+.searchBarRow {
+  padding: 10px 16px;
+  background: var(--ed-modal-section, #191b2d);
+  border-bottom: 1px solid var(--ed-modal-border, #303452);
   flex-shrink: 0;
 }
 
-.headerTitleRow {
+.searchWrap {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
 }
 
-.iconCircle {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: #2c2c2c;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+.searchIcon {
+  position: absolute;
+  left: 10px;
+  color: var(--ed-modal-text-muted, #777f9e);
+  pointer-events: none;
 }
 
-.headerIcon {
-  color: var(--ed-accent, #ffffff);
+.searchInput {
+  padding-left: 32px !important;
+  padding-right: 30px !important;
 }
 
-.modalTitle {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--ed-text-primary, #0f172a);
-  margin: 0;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
-}
-
-.modalSubtitle {
-  font-size: 0.76rem;
-  color: var(--ed-text-secondary, #64748b);
-  margin: 2px 0 0 0;
-}
-
-.closeBtn {
-  background: transparent;
+.clearBtn {
+  position: absolute;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
   border: none;
-  color: var(--ed-text-muted, #94a3b8);
-  cursor: pointer;
-  padding: 6px;
-  border-radius: 8px;
+  background: var(--ed-modal-hover, #292b47);
+  color: var(--ed-modal-text-secondary, #a9adc5);
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s ease;
+  cursor: pointer;
 }
 
-.closeBtn:hover {
-  background-color: var(--ed-bg-hover, #f1f5f9);
-  color: var(--ed-text-primary, #0f172a);
-}
-
-/* Content Body */
 .modalBody {
-  padding: 18px 22px;
+  padding: 14px 16px;
   overflow-y: auto;
   flex: 1;
-  background-color: var(--ed-bg-surface-alt, #fafbfc);
-}
-
-/* Subtle scrollbar */
-.modalBody::-webkit-scrollbar {
-  width: 6px;
-}
-
-.modalBody::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.modalBody::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 9999px;
-}
-
-.modalBody::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  min-height: 0;
 }
 
 .columnsGrid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
   align-items: start;
 }
 
 .column {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .sectionCard {
-  background: var(--ed-bg-surface, #ffffff);
-  border: 1px solid var(--ed-border, #e2e8f0);
-  border-radius: 12px;
-  padding: 12px 14px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  background: var(--ed-modal-section, #191b2d);
+  border: 1px solid var(--ed-modal-border, #303452);
+  border-radius: 10px;
+  padding: 12px;
 }
 
 .sectionHeading {
-  margin: 0 0 10px 0;
-  font-size: 0.78rem;
+  margin: 0 0 8px;
+  font-size: 0.74rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--ed-accent, #ffffff);
+  color: #c084fc;
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--ed-border-subtle, #f1f5f9);
+  border-bottom: 1px solid var(--ed-modal-border, #303452);
 }
 
 .shortcutsList {
@@ -180,7 +87,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .shortcutRow {
@@ -194,13 +101,12 @@
 }
 
 .shortcutRow:hover {
-  background-color: var(--ed-bg-surface-alt, #f8fafc);
+  background: var(--ed-modal-hover, #292b47);
 }
 
 .shortcutDesc {
-  font-size: 0.8rem;
-  font-weight: 500;
-  color: var(--ed-text-primary, #334155);
+  font-size: 0.78rem;
+  color: var(--ed-modal-text, #f5f5ff);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -213,19 +119,13 @@
   flex-shrink: 0;
 }
 
-.keyCombo {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
+.keyCombo,
 .keyWrapper {
   display: inline-flex;
   align-items: center;
   gap: 3px;
 }
 
-/* Keyboard Key Element */
 .kbd {
   display: inline-flex;
   align-items: center;
@@ -233,49 +133,29 @@
   min-width: 22px;
   height: 22px;
   padding: 0 6px;
-  font-family: inherit;
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--ed-text-primary, #1e293b);
-  background-color: var(--ed-bg-surface, #ffffff);
-  border: 1px solid var(--ed-border-strong, #cbd5e1);
-  border-bottom: 2px solid #94a3b8;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ed-modal-text, #f5f5ff);
+  background: var(--ed-modal-btn-secondary-bg, #252740);
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  border-bottom: 2px solid #141628;
   border-radius: 5px;
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06);
   line-height: 1;
 }
 
-.keyPlus {
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--ed-text-muted, #94a3b8);
-  padding: 0 1px;
-}
-
+.keyPlus,
 .keyOr {
-  font-size: 0.74rem;
-  font-weight: 600;
-  color: var(--ed-text-muted, #94a3b8);
-  margin: 0 3px;
-}
-
-/* Footer */
-.modalFooter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 22px;
-  background-color: var(--ed-bg-surface, #ffffff);
-  border-top: 1px solid var(--ed-border-subtle, #f1f5f9);
-  flex-shrink: 0;
+  font-size: 0.7rem;
+  color: var(--ed-modal-text-muted, #777f9e);
 }
 
 .footerHint {
-  font-size: 0.74rem;
-  color: var(--ed-text-secondary, #64748b);
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  font-size: 0.74rem;
+  color: var(--ed-modal-text-secondary, #a9adc5);
 }
 
 .footerKbd {
@@ -284,52 +164,19 @@
   justify-content: center;
   min-width: 18px;
   height: 18px;
-  padding: 0 4px;
+  padding: 0 5px;
+  font-family: 'IBM Plex Mono', monospace;
   font-size: 0.68rem;
-  font-weight: 700;
-  color: var(--ed-text-secondary, #475569);
-  background-color: var(--ed-bg-hover, #f1f5f9);
-  border: 1px solid var(--ed-border-strong, #cbd5e1);
-  border-bottom: 2px solid #94a3b8;
+  font-weight: 600;
+  color: var(--ed-modal-text, #f5f5ff);
+  background: var(--ed-modal-btn-secondary-bg, #252740);
+  border: 1px solid var(--ed-modal-input-border, #363954);
   border-radius: 4px;
 }
 
-.closeActionBtn {
-  background-color: var(--ed-accent, #ffffff);
-  color: #ffffff;
-  border: none;
-  border-radius: 8px;
-  padding: 6px 16px;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+.emptyMsg {
+  text-align: center;
+  padding: 36px 16px;
+  color: var(--ed-modal-text-muted, #777f9e);
+  font-size: 0.84rem;
 }
-
-.closeActionBtn:hover {
-  background-color: var(--ed-accent-hover, #e0e0e0);
-}
-
-/* Responsive */
-@media (max-width: 600px) {
-  .columnsGrid {
-    grid-template-columns: 1fr;
-  }
-
-  .modalCard {
-    max-height: 92vh;
-  }
-
-  .modalFooter {
-    flex-direction: column;
-    gap: 10px;
-    align-items: stretch;
-    text-align: center;
-  }
-
-  .footerHint {
-    justify-content: center;
-  }
-}
-

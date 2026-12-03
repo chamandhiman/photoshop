@@ -10,6 +10,7 @@ export function MultiTransformOverlay({
   onCommitTransform,
   onCancelTransform,
   onModifierClick,
+  onSingleClick,
 }) {
   const [, setDragState] = useState(null);
   const [hudInfo, setHudInfo] = useState(null);
@@ -264,7 +265,7 @@ export function MultiTransformOverlay({
       onUpdateLayers?.(updatesMap, false);
     };
 
-    const handlePointerUp = () => {
+    const handlePointerUp = (upEvt) => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('mousemove', handlePointerMove);
@@ -272,12 +273,21 @@ export function MultiTransformOverlay({
       window.removeEventListener('touchmove', handlePointerMove);
       window.removeEventListener('touchend', handlePointerUp);
 
-      if (dragRef.current?.hasMoved) {
-        onCommitTransform?.(false);
-      }
+      const finishedDrag = dragRef.current;
       dragRef.current = null;
       setDragState(null);
       setHudInfo(null);
+
+      if (finishedDrag?.hasMoved) {
+        onCommitTransform?.(false);
+      } else if (
+        finishedDrag?.handleType === 'move' &&
+        upEvt &&
+        !(upEvt.ctrlKey || upEvt.metaKey || upEvt.shiftKey) &&
+        onSingleClick
+      ) {
+        onSingleClick(upEvt);
+      }
       // NOTE: Free Transform remains active! Do NOT commit/close until Enter or toolbar Apply button.
     };
 

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import {
   MousePointer,
   Square,
@@ -237,30 +237,9 @@ export const VerticalTypeIcon = ({ size = 18, className, ...props }) => (
   </svg>
 );
 
-export const TypeOnPathIcon = ({ size = 18, className, ...props }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} {...props}>
-    <path d="M7 5 H16 M11.5 5 V14" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-    <path d="M3.5 19 Q12 13, 20.5 19" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-  </svg>
-);
-
-export const TextInShapeIcon = ({ size = 18, className, ...props }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} {...props}>
-    <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.6" strokeDasharray="3 2" />
-    <path d="M8.5 8.5 H15.5 M12 8.5 V16" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-  </svg>
-);
-
 export const TypeMaskHIcon = ({ size = 18, className, ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} {...props}>
     <path d="M6 6 H18 M12 6 V18" stroke="currentColor" strokeWidth="2" strokeDasharray="2.2 2" strokeLinecap="round" />
-  </svg>
-);
-
-export const TypeMaskVIcon = ({ size = 18, className, ...props }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} {...props}>
-    <path d="M5 5 H15 M10 5 V18" stroke="currentColor" strokeWidth="2" strokeDasharray="2.2 2" strokeLinecap="round" />
-    <path d="M19 6 V17 M16.5 14.5 L19 17.5 L21.5 14.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
@@ -281,14 +260,49 @@ export function LeftToolPanel({
   const [selectedSlotTools, setSelectedSlotTools] = useState({});
   const [prevActiveTool, setPrevActiveTool] = useState(activeTool);
   const panelRef = useRef(null);
+  const flyoutMenuRef = useRef(null);
+  const slotRefs = useRef({});
   const fgInputRef = useRef(null);
   const bgInputRef = useRef(null);
   const longPressTimerRef = useRef(null);
 
+  const clampFlyoutElement = useCallback((slotId) => {
+    const slotEl = slotRefs.current[slotId];
+    const menuEl = flyoutMenuRef.current;
+    if (!slotEl || !menuEl || typeof window === 'undefined') return;
+    const slotRect = slotEl.getBoundingClientRect();
+    const menuRect = menuEl.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const maxTop = Math.max(8, vh - menuRect.height - 8);
+    const clampedTop = Math.max(8, Math.min(slotRect.top, maxTop));
+    const clampedLeft = Math.min(slotRect.right + 6, Math.max(8, vw - menuRect.width - 8));
+    menuEl.style.top = `${Math.round(clampedTop)}px`;
+    menuEl.style.left = `${Math.round(clampedLeft)}px`;
+    menuEl.style.visibility = 'visible';
+  }, []);
+
+  const openFlyoutForSlot = useCallback(
+    (slotId, toggle = false) => {
+      setOpenFlyoutSlot((prev) => (toggle && prev === slotId ? null : slotId));
+    },
+    []
+  );
+
+  useLayoutEffect(() => {
+    if (!openFlyoutSlot) return undefined;
+    clampFlyoutElement(openFlyoutSlot);
+    const handleReposition = () => clampFlyoutElement(openFlyoutSlot);
+    window.addEventListener('resize', handleReposition);
+    return () => window.removeEventListener('resize', handleReposition);
+  }, [openFlyoutSlot, clampFlyoutElement]);
+
   // Close flyouts on outside click or Escape
   useEffect(() => {
     function handleClickOutside(e) {
-      if (panelRef.current && !panelRef.current.contains(e.target)) {
+      const inPanel = panelRef.current?.contains(e.target);
+      const inFlyout = flyoutMenuRef.current?.contains(e.target);
+      if (!inPanel && !inFlyout) {
         setOpenFlyoutSlot(null);
       }
     }
@@ -297,9 +311,11 @@ export function LeftToolPanel({
         setOpenFlyoutSlot(null);
       }
     }
+    document.addEventListener('pointerdown', handleClickOutside);
     document.addEventListener('mousedown', handleClickOutside);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
+      document.removeEventListener('pointerdown', handleClickOutside);
       document.removeEventListener('mousedown', handleClickOutside);
       window.removeEventListener('keydown', handleKeyDown);
     };
@@ -494,7 +510,7 @@ export function LeftToolPanel({
             { id: 'rounded-rect', label: 'Rounded Rectangle', shortcut: 'U', icon: Square },
             { id: 'circle', label: 'Ellipse Tool', shortcut: 'Shift+U', icon: Circle },
             { id: 'triangle', label: 'Triangle Tool', shortcut: 'U', icon: Triangle },
-            { id: 'polygon', label: 'Polygon Tool (Hexagon)', shortcut: 'U', icon: Hexagon },
+            { id: 'polygon', label: 'Polygon Tool', shortcut: 'U', icon: Hexagon },
             { id: 'star', label: 'Star Tool', shortcut: 'U', icon: Star },
             { id: 'line', label: 'Line Tool', shortcut: 'U', icon: Minus },
             { id: 'arrow', label: 'Arrow Tool', shortcut: 'U', icon: ArrowRight },
@@ -512,12 +528,9 @@ export function LeftToolPanel({
           id: 'slot-text',
           defaultTool: 'text',
           tools: [
-            { id: 'text', label: 'Horizontal Type Tool', shortcut: 'T', icon: Type },
+            { id: 'text', label: 'Type Tool', shortcut: 'T', icon: Type },
             { id: 'text-vertical', label: 'Vertical Type Tool', shortcut: 'T', icon: VerticalTypeIcon },
-            { id: 'text-on-path', label: 'Type on a Path Tool', shortcut: '', icon: TypeOnPathIcon },
-            { id: 'text-in-shape', label: 'Text Inside Shape Tool', shortcut: '', icon: TextInShapeIcon },
-            { id: 'text-mask-h', label: 'Horizontal Type Mask Tool', shortcut: '', icon: TypeMaskHIcon },
-            { id: 'text-mask-v', label: 'Vertical Type Mask Tool', shortcut: '', icon: TypeMaskVIcon },
+            { id: 'text-mask-h', label: 'Type Mask Tool', shortcut: '', icon: TypeMaskHIcon },
           ],
         },
         {
@@ -570,7 +583,14 @@ export function LeftToolPanel({
               const isFlyoutOpen = openFlyoutSlot === slot.id;
 
               return (
-                <div key={slot.id} className={styles.toolSlot}>
+                <div
+                  key={slot.id}
+                  ref={(el) => {
+                    if (el) slotRefs.current[slot.id] = el;
+                    else delete slotRefs.current[slot.id];
+                  }}
+                  className={styles.toolSlot}
+                >
                   <button
                     type="button"
                     className={`${styles.toolBtn} ${isSlotActive ? styles.toolBtnActive : ''}`}
@@ -580,8 +600,9 @@ export function LeftToolPanel({
                     onPointerLeave={handlePointerUpOrLeave}
                     onContextMenu={(e) => {
                       e.preventDefault();
+                      e.stopPropagation();
                       if (hasMultipleTools) {
-                        setOpenFlyoutSlot((p) => (p === slot.id ? null : slot.id));
+                        openFlyoutForSlot(slot.id, true);
                       }
                     }}
                     title={
@@ -606,7 +627,7 @@ export function LeftToolPanel({
                         onClick={(e) => {
                           e.stopPropagation();
                           e.preventDefault();
-                          setOpenFlyoutSlot((p) => (p === slot.id ? null : slot.id));
+                          openFlyoutForSlot(slot.id, true);
                         }}
                         onPointerDown={(e) => {
                           e.stopPropagation();
@@ -614,7 +635,7 @@ export function LeftToolPanel({
                         onContextMenu={(e) => {
                           e.stopPropagation();
                           e.preventDefault();
-                          setOpenFlyoutSlot((p) => (p === slot.id ? null : slot.id));
+                          openFlyoutForSlot(slot.id, true);
                         }}
                         title="Click or right-click to show more tools in this group"
                         data-testid={`corner-trigger-${slot.id}`}
@@ -627,9 +648,14 @@ export function LeftToolPanel({
                   {/* Flyout Popover for Grouped Tools */}
                   {hasMultipleTools && isFlyoutOpen && (
                     <div
+                      ref={flyoutMenuRef}
                       className={styles.flyoutMenu}
                       role="menu"
                       data-testid={`flyout-${slot.id}`}
+                      style={{ visibility: 'hidden', top: '8px', left: '48px' }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onPointerMove={(e) => e.stopPropagation()}
                     >
                       {slot.tools.map((subTool) => {
                         const SubIcon = subTool.icon;
@@ -638,10 +664,17 @@ export function LeftToolPanel({
                           <button
                             key={subTool.id}
                             type="button"
+                            role="menuitem"
                             className={`${styles.flyoutItem} ${isSubActive ? styles.flyoutItemActive : ''
                               }`}
-                            onClick={() => handleSelectTool(subTool.id)}
+                            disabled={!hasImage && subTool.id !== 'move'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSelectTool(subTool.id);
+                            }}
                             data-testid={`tool-${subTool.id}`}
+                            data-tool-id={subTool.id}
+                            aria-label={subTool.label}
                           >
                             <div className={styles.flyoutLeft}>
                               <SubIcon size={15} className={styles.flyoutIcon} />

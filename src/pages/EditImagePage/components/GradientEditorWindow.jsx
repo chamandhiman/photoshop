@@ -1,5 +1,13 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { X, Plus, Trash2 } from 'lucide-react';
+import { useState, useRef, useMemo } from 'react';
+import { Palette, Plus, Trash2, Check } from 'lucide-react';
+import {
+  modalStyles,
+  ModalHeader,
+  ModalFooter,
+  AngleDial,
+  useDraggableModal,
+  useModalBehavior,
+} from './ModalSystem';
 import styles from './GradientEditorWindow.module.css';
 
 /**
@@ -10,10 +18,10 @@ export function buildStopsCss(stops, reverse = false) {
   const sorted = [...stops].sort((a, b) => a.offset - b.offset);
   const effective = reverse
     ? sorted.map((s, idx) => ({
-      ...s,
-      offset: 1 - sorted[sorted.length - 1 - idx].offset,
-      color: sorted[sorted.length - 1 - idx].color,
-    }))
+        ...s,
+        offset: 1 - sorted[sorted.length - 1 - idx].offset,
+        color: sorted[sorted.length - 1 - idx].color,
+      }))
     : sorted;
 
   return effective
@@ -55,47 +63,39 @@ export function GradientEditorWindow({
   onChange,
   onApply,
   onCancel,
-  foregroundColor = '#ffffff',
+  foregroundColor = '#873bfa',
   backgroundColor = '#ffffff',
-  initialPosition = { x: 580, y: 130 },
+  initialPosition = null,
 }) {
-  const [position, setPosition] = useState(initialPosition);
   const [activeStopId, setActiveStopId] = useState(null);
   const [customPresets, setCustomPresets] = useState([]);
-  const dragRef = useRef({ isDragging: false, startX: 0, startY: 0, initialX: 0, initialY: 0 });
   const trackRef = useRef(null);
   const colorInputRef = useRef(null);
 
-  // Escape is disabled to prevent accidental dismissal
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
+  const { modalRef, position, dragHandleProps } = useDraggableModal({
+    isOpen,
+    defaultWidth: 390,
+    defaultHeight: 430,
+    initialPosition,
+    persistKey: 'gradient-editor-modal',
+  });
 
-  // Default built-in presets matching mockup
+  useModalBehavior({
+    isOpen,
+    dialogRef: modalRef,
+    trapFocus: false,
+    preventEscapeClose: true,
+    onEnter: onApply,
+  });
+
   const builtInPresets = useMemo(
     () => [
       {
         id: 'preset-purple-pink',
         name: 'Purple Pink',
         stops: [
-          { id: 'p0', offset: 0, color: '#ffffff' },
+          { id: 'p0', offset: 0, color: '#873bfa' },
           { id: 'p1', offset: 1, color: '#ec4899' },
-        ],
-      },
-      {
-        id: 'preset-cyan-blue',
-        name: 'Cyan Blue',
-        stops: [
-          { id: 'c0', offset: 0, color: '#00d2ff' },
-          { id: 'c1', offset: 1, color: '#3a7bd5' },
         ],
       },
       {
@@ -115,7 +115,7 @@ export function GradientEditorWindow({
           { id: 'r2', offset: 0.4, color: '#10b981' },
           { id: 'r3', offset: 0.6, color: '#06b6d4' },
           { id: 'r4', offset: 0.8, color: '#3b82f6' },
-          { id: 'r5', offset: 1, color: '#6366f1' },
+          { id: 'r5', offset: 1, color: '#873bfa' },
         ],
       },
       {
@@ -138,7 +138,7 @@ export function GradientEditorWindow({
         id: 'preset-fg-bg',
         name: 'Foreground to Background',
         stops: [
-          { id: 'fg0', offset: 0, color: foregroundColor || '#ffffff' },
+          { id: 'fg0', offset: 0, color: foregroundColor || '#873bfa' },
           { id: 'bg1', offset: 1, color: backgroundColor || '#ffffff' },
         ],
       },
@@ -146,7 +146,7 @@ export function GradientEditorWindow({
         id: 'preset-fg-trans',
         name: 'Foreground to Transparent',
         stops: [
-          { id: 'fgt0', offset: 0, color: foregroundColor || '#ffffff' },
+          { id: 'fgt0', offset: 0, color: foregroundColor || '#873bfa' },
           { id: 'fgt1', offset: 1, color: 'transparent' },
         ],
       },
@@ -157,7 +157,7 @@ export function GradientEditorWindow({
   const allPresets = useMemo(() => [...builtInPresets, ...customPresets], [builtInPresets, customPresets]);
 
   const currentStops = gradientState?.stops || [
-    { id: 'stop-0', offset: 0, color: '#ffffff' },
+    { id: 'stop-0', offset: 0, color: '#873bfa' },
     { id: 'stop-1', offset: 1, color: '#ec4899' },
   ];
 
@@ -165,42 +165,10 @@ export function GradientEditorWindow({
   const currentAngle = gradientState?.angle ?? 90;
   const currentReverse = Boolean(gradientState?.reverse);
   const currentOpacity = gradientState?.opacity ?? 100;
-
-  // Selected stop
   const selectedStop = currentStops.find((s) => s.id === activeStopId) || currentStops[0];
 
-  // Draggable window logic
-  const handleHeaderPointerDown = (e) => {
-    if (e.target.closest('button')) return;
-    dragRef.current = {
-      isDragging: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      initialX: position.x,
-      initialY: position.y,
-    };
+  if (!isOpen) return null;
 
-    const handlePointerMove = (me) => {
-      if (!dragRef.current.isDragging) return;
-      const dx = me.clientX - dragRef.current.startX;
-      const dy = me.clientY - dragRef.current.startY;
-      setPosition({
-        x: Math.max(20, Math.min(window.innerWidth - 390, dragRef.current.initialX + dx)),
-        y: Math.max(50, Math.min(window.innerHeight - 300, dragRef.current.initialY + dy)),
-      });
-    };
-
-    const handlePointerUp = () => {
-      dragRef.current.isDragging = false;
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-    };
-
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp);
-  };
-
-  // Add stop on track click
   const handleTrackClick = (e) => {
     if (e.target.closest('[data-stop-marker="true"]')) return;
     if (!trackRef.current) return;
@@ -208,12 +176,11 @@ export function GradientEditorWindow({
     const rawOffset = (e.clientX - rect.left) / rect.width;
     const newOffset = Math.max(0, Math.min(1, Math.round(rawOffset * 100) / 100));
 
-    // Sample color from closest stop or default
     const newStopId = 'stop_' + Date.now();
     const newStop = {
       id: newStopId,
       offset: newOffset,
-      color: selectedStop?.color || '#ec4899',
+      color: selectedStop?.color === 'transparent' ? '#873bfa' : (selectedStop?.color || '#ec4899'),
     };
 
     const nextStops = [...currentStops, newStop].sort((a, b) => a.offset - b.offset);
@@ -225,19 +192,17 @@ export function GradientEditorWindow({
     });
   };
 
-  // Stop drag logic
   const handleStopPointerDown = (e, stopId) => {
     e.stopPropagation();
     setActiveStopId(stopId);
 
-    const startX = e.clientX;
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect) return;
 
     const handleStopMove = (me) => {
-      const offset = Math.max(0, Math.min(1, (me.clientX - rect.left) / rect.width));
+      const cx = me.touches?.[0]?.clientX ?? me.clientX;
+      const offset = Math.max(0, Math.min(1, (cx - rect.left) / rect.width));
       const rounded = Math.round(offset * 100) / 100;
-
       const nextStops = currentStops.map((s) => (s.id === stopId ? { ...s, offset: rounded } : s));
       onChange?.({
         ...gradientState,
@@ -254,7 +219,6 @@ export function GradientEditorWindow({
     window.addEventListener('pointerup', handleStopUp);
   };
 
-  // Delete current stop
   const handleDeleteStop = () => {
     if (currentStops.length <= 2) return;
     const nextStops = currentStops.filter((s) => s.id !== selectedStop.id);
@@ -266,7 +230,6 @@ export function GradientEditorWindow({
     });
   };
 
-  // Change stop color
   const handleColorChange = (newColor) => {
     const nextStops = currentStops.map((s) => (s.id === selectedStop.id ? { ...s, color: newColor } : s));
     onChange?.({
@@ -276,7 +239,6 @@ export function GradientEditorWindow({
     });
   };
 
-  // Preset selection
   const handleSelectPreset = (preset) => {
     onChange?.({
       ...gradientState,
@@ -285,7 +247,6 @@ export function GradientEditorWindow({
     });
   };
 
-  // Save current gradient as new custom preset
   const handleAddCustomPreset = () => {
     const newPreset = {
       id: 'custom-' + Date.now(),
@@ -295,265 +256,216 @@ export function GradientEditorWindow({
     setCustomPresets((prev) => [...prev, newPreset]);
   };
 
-  // Circular angle dial drag
-  const handleDialPointerDown = (e) => {
-    const dialEl = e.currentTarget;
-    const rect = dialEl.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-
-    const updateAngleFromEvent = (me) => {
-      const dx = me.clientX - cx;
-      const dy = me.clientY - cy;
-      let deg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
-      if (deg < 0) deg += 360;
-      onChange?.({
-        ...gradientState,
-        angle: deg,
-      });
-    };
-
-    updateAngleFromEvent(e);
-
-    const onDialMove = (me) => updateAngleFromEvent(me);
-    const onDialUp = () => {
-      window.removeEventListener('pointermove', onDialMove);
-      window.removeEventListener('pointerup', onDialUp);
-    };
-
-    window.addEventListener('pointermove', onDialMove);
-    window.addEventListener('pointerup', onDialUp);
-  };
-
-  if (!isOpen) return null;
-
-  const previewCss = generateGradientCss(currentType, currentAngle, currentStops, currentReverse);
-
   return (
-    <div
-      className={styles.gradientEditorWindow}
-      style={{ left: `${position.x}px`, top: `${position.y}px` }}
-      data-testid="gradient-editor-window"
-      role="dialog"
-      aria-label="Gradient Editor"
-    >
-      {/* Draggable Header */}
-      <div className={styles.header} onPointerDown={handleHeaderPointerDown}>
-        <h3 className={styles.headerTitle}>Gradient Editor</h3>
-        <button
-          type="button"
-          className={styles.closeBtn}
-          onClick={onClose}
-          title="Close Gradient Editor"
-          data-testid="gradient-editor-close-btn"
-        >
-          <X size={15} />
-        </button>
-      </div>
+    <div className={modalStyles.floatingLayer}>
+      <div
+        ref={modalRef}
+        className={`${modalStyles.floatingCard} ${styles.gradientWindow}`}
+        style={{ left: `${position.x}px`, top: `${position.y}px` }}
+        data-testid="gradient-editor-window"
+        role="dialog"
+        aria-label="Gradient Editor"
+      >
+        <ModalHeader
+          icon={Palette}
+          title="Gradient Editor"
+          subtitle="Click stop bar to add color stops"
+          onClose={onCancel || onClose}
+          closeTestId="gradient-editor-close-btn"
+          dragHandleProps={dragHandleProps}
+        />
 
-      <div className={styles.contentBody}>
-        {/* Presets Row */}
-        <div className={styles.presetsRow} data-testid="gradient-presets-row">
-          {allPresets.map((preset) => {
-            const isSelected = gradientState?.presetId === preset.id;
-            const swatchCss = `linear-gradient(90deg, ${buildStopsCss(preset.stops)})`;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                className={`${styles.presetItem} ${isSelected ? styles.presetItemActive : ''}`}
-                style={{ background: swatchCss }}
-                onClick={() => handleSelectPreset(preset)}
-                title={preset.name}
-                data-testid={`gradient-preset-${preset.id}`}
-              />
-            );
-          })}
-          <button
-            type="button"
-            className={styles.addPresetBtn}
-            onClick={handleAddCustomPreset}
-            title="Save current gradient as new preset"
-            data-testid="btn-add-gradient-preset"
-          >
-            <Plus size={15} />
-          </button>
-        </div>
-
-        {/* Gradient Bar Preview & Color Stops */}
-        <div className={styles.gradientBarSection}>
-          <div className={styles.checkerboardWrap}>
-            <div
-              className={styles.gradientBarPreview}
-              style={{ background: `linear-gradient(90deg, ${buildStopsCss(currentStops, currentReverse)})` }}
-            />
-          </div>
-
-          {/* Interactive Stop Track */}
-          <div
-            ref={trackRef}
-            className={styles.stopTrack}
-            onClick={handleTrackClick}
-            title="Click track to add stop. Drag stops to re-position."
-            data-testid="gradient-stop-track"
-          >
-            {currentStops.map((stop) => {
-              const isSelected = stop.id === selectedStop.id;
-              const leftPercent = `${stop.offset * 100}%`;
-              return (
-                <div
-                  key={stop.id}
-                  className={`${styles.stopMarker} ${isSelected ? styles.stopMarkerSelected : ''}`}
-                  style={{ left: leftPercent }}
-                  data-stop-marker="true"
-                  data-stop-id={stop.id}
-                  onPointerDown={(e) => handleStopPointerDown(e, stop.id)}
-                  onDoubleClick={() => colorInputRef.current?.click()}
-                  title={`Stop at ${Math.round(stop.offset * 100)}%: ${stop.color}. Double click to change color.`}
-                >
-                  <svg width="14" height="18" viewBox="0 0 14 18">
-                    <polygon
-                      points="7,0 14,5 14,18 0,18 0,5"
-                      fill="#ffffff"
-                      stroke={isSelected ? '#ffffff' : '#94a3b8'}
-                      strokeWidth={isSelected ? '2' : '1.2'}
-                    />
-                    <rect x="2.5" y="6.5" width="9" height="9.5" rx="1" fill={stop.color} />
-                  </svg>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Active Stop Details (Color Swatch + Remove) */}
-        {selectedStop && (
-          <div className={styles.activeStopDetails} data-testid="gradient-stop-details">
-            <div className={styles.stopColorControl}>
-              <span>Color:</span>
+        <div className={modalStyles.modalBody}>
+          {/* Presets */}
+          <div>
+            <span className={modalStyles.fieldLabel}>Presets</span>
+            <div className={styles.presetsRow} data-testid="gradient-presets-row">
+              {allPresets.map((preset) => {
+                const isSelected = gradientState?.presetId === preset.id;
+                const swatchCss = `linear-gradient(90deg, ${buildStopsCss(preset.stops)})`;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`${styles.presetItem} ${isSelected ? styles.presetItemActive : ''}`}
+                    style={{ background: swatchCss }}
+                    onClick={() => handleSelectPreset(preset)}
+                    title={preset.name}
+                    data-testid={`gradient-preset-${preset.id}`}
+                  />
+                );
+              })}
               <button
                 type="button"
-                className={styles.stopColorSwatchBtn}
-                style={{ backgroundColor: selectedStop.color }}
-                onClick={() => colorInputRef.current?.click()}
-                title="Change stop color"
-                data-testid="gradient-stop-color-swatch"
-              />
-              <input
-                ref={colorInputRef}
-                type="color"
-                value={selectedStop.color.startsWith('#') ? selectedStop.color : '#ffffff'}
-                onChange={(e) => handleColorChange(e.target.value)}
-                style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 0, height: 0 }}
-                data-testid="gradient-stop-native-color-input"
-              />
-              <span>{Math.round(selectedStop.offset * 100)}%</span>
-            </div>
-
-            {currentStops.length > 2 && (
-              <button
-                type="button"
-                className={styles.deleteStopBtn}
-                onClick={handleDeleteStop}
-                title="Delete this color stop"
-                data-testid="btn-delete-gradient-stop"
+                className={styles.addPresetBtn}
+                onClick={handleAddCustomPreset}
+                title="Save current gradient as new preset"
+                data-testid="btn-add-gradient-preset"
               >
-                <Trash2 size={12} />
-                <span>Delete</span>
+                <Plus size={14} />
               </button>
-            )}
+            </div>
           </div>
-        )}
 
-        {/* Type Selector */}
-        <div className={styles.formRow}>
-          <label className={styles.fieldLabel}>Type</label>
-          <select
-            className={styles.selectInput}
-            value={currentType}
-            onChange={(e) => onChange?.({ ...gradientState, type: e.target.value })}
-            data-testid="gradient-type-select"
-          >
-            <option value="linear">Linear</option>
-            <option value="radial">Radial</option>
-            <option value="angle">Angle</option>
-            <option value="reflected">Reflected</option>
-            <option value="diamond">Diamond</option>
-          </select>
-        </div>
-
-        {/* Angle Dial & Reverse Checkbox */}
-        <div className={styles.formRow}>
-          <label className={styles.fieldLabel}>Angle</label>
-          <div className={styles.angleControlWrap}>
-            <div
-              className={styles.angleDial}
-              onPointerDown={handleDialPointerDown}
-              title="Click & drag to rotate angle"
-              data-testid="gradient-angle-dial"
-            >
-              <div className={styles.angleDialPivot} />
+          {/* Gradient Bar Preview & Stops */}
+          <div className={styles.gradientBarSection}>
+            <div className={styles.checkerboardWrap}>
               <div
-                className={styles.anglePointer}
-                style={{ transform: `rotate(${currentAngle}deg)` }}
+                className={styles.gradientBarPreview}
+                style={{ background: `linear-gradient(90deg, ${buildStopsCss(currentStops, currentReverse)})` }}
               />
             </div>
-            <input
-              type="number"
-              className={styles.angleInput}
-              value={currentAngle}
-              min="0"
-              max="360"
-              onChange={(e) =>
-                onChange?.({
-                  ...gradientState,
-                  angle: Math.max(0, Math.min(360, parseInt(e.target.value, 10) || 0)),
-                })
-              }
-              data-testid="gradient-angle-input"
-            />
-            <span>°</span>
 
-            <label className={styles.checkboxLabel}>
-              <input
-                type="checkbox"
-                className={styles.checkboxInput}
-                checked={currentReverse}
-                onChange={(e) => onChange?.({ ...gradientState, reverse: e.target.checked })}
-                data-testid="gradient-reverse-checkbox"
-              />
-              <span>Reverse</span>
+            <div
+              ref={trackRef}
+              className={styles.stopTrack}
+              onClick={handleTrackClick}
+              title="Click track to add stop. Drag stops to reposition."
+              data-testid="gradient-stop-track"
+            >
+              {currentStops.map((stop) => {
+                const isSelected = stop.id === selectedStop.id;
+                const leftPercent = `${stop.offset * 100}%`;
+                return (
+                  <div
+                    key={stop.id}
+                    className={`${styles.stopMarker} ${isSelected ? styles.stopMarkerSelected : ''}`}
+                    style={{ left: leftPercent }}
+                    data-stop-marker="true"
+                    data-stop-id={stop.id}
+                    onPointerDown={(e) => handleStopPointerDown(e, stop.id)}
+                    onDoubleClick={() => colorInputRef.current?.click()}
+                    title={`Stop at ${Math.round(stop.offset * 100)}%: ${stop.color}. Double-click to edit color.`}
+                  >
+                    <svg width="14" height="18" viewBox="0 0 14 18">
+                      <polygon
+                        points="7,0 14,5 14,18 0,18 0,5"
+                        fill="#202239"
+                        stroke={isSelected ? '#c084fc' : '#52577a'}
+                        strokeWidth={isSelected ? '1.8' : '1.2'}
+                      />
+                      <rect
+                        x="2.5"
+                        y="6.5"
+                        width="9"
+                        height="9.5"
+                        rx="1.5"
+                        fill={stop.color === 'transparent' ? '#2c2f4a' : stop.color}
+                      />
+                    </svg>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Selected Stop Controls */}
+          {selectedStop && (
+            <div className={styles.activeStopDetails} data-testid="gradient-stop-details">
+              <div className={styles.stopColorControl}>
+                <span className={styles.stopLabel}>Color:</span>
+                <button
+                  type="button"
+                  className={styles.stopColorSwatchBtn}
+                  style={{
+                    backgroundColor: selectedStop.color === 'transparent' ? 'transparent' : selectedStop.color,
+                  }}
+                  onClick={() => colorInputRef.current?.click()}
+                  title="Change stop color"
+                  data-testid="gradient-stop-color-swatch"
+                />
+                <input
+                  ref={colorInputRef}
+                  type="color"
+                  value={selectedStop.color?.startsWith('#') ? selectedStop.color : '#873bfa'}
+                  onChange={(e) => handleColorChange(e.target.value)}
+                  className={styles.hiddenColorInput}
+                  data-testid="gradient-stop-native-color-input"
+                />
+                <span className={styles.stopLocationBadge}>{Math.round(selectedStop.offset * 100)}%</span>
+              </div>
+
+              {currentStops.length > 2 && (
+                <button
+                  type="button"
+                  className={styles.deleteStopBtn}
+                  onClick={handleDeleteStop}
+                  title="Delete selected stop"
+                  data-testid="btn-delete-gradient-stop"
+                >
+                  <Trash2 size={12} />
+                  <span>Delete</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Type Selector */}
+          <div className={styles.formRow}>
+            <label className={styles.fieldLabel} htmlFor="grad-type-select">
+              Style
             </label>
+            <select
+              id="grad-type-select"
+              className={modalStyles.selectInput}
+              style={{ height: '30px' }}
+              value={currentType}
+              onChange={(e) => onChange?.({ ...gradientState, type: e.target.value })}
+              data-testid="gradient-type-select"
+            >
+              <option value="linear">Linear</option>
+              <option value="radial">Radial</option>
+              <option value="angle">Angle</option>
+              <option value="reflected">Reflected</option>
+              <option value="diamond">Diamond</option>
+            </select>
+          </div>
+
+          {/* Angle + Reverse */}
+          <div className={styles.formRow}>
+            <label className={styles.fieldLabel}>Angle</label>
+            <div className={styles.angleControlRow}>
+              <AngleDial
+                value={currentAngle}
+                onChange={(deg) => onChange?.({ ...gradientState, angle: deg })}
+                dialTestId="gradient-angle-dial"
+                inputTestId="gradient-angle-input"
+              />
+              <label className={styles.checkboxLabel}>
+                <input
+                  type="checkbox"
+                  className={modalStyles.checkboxInput}
+                  checked={currentReverse}
+                  onChange={(e) => onChange?.({ ...gradientState, reverse: e.target.checked })}
+                  data-testid="gradient-reverse-checkbox"
+                />
+                <span>Reverse</span>
+              </label>
+            </div>
+          </div>
+
+          {/* Opacity */}
+          <div className={styles.formRow}>
+            <label className={styles.fieldLabel}>Opacity</label>
+            <div className={styles.sliderWrap}>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={currentOpacity}
+                className={modalStyles.rangeInput}
+                onChange={(e) => onChange?.({ ...gradientState, opacity: parseInt(e.target.value, 10) })}
+                data-testid="gradient-opacity-slider"
+              />
+              <span className={styles.opacityValue}>{currentOpacity}%</span>
+            </div>
           </div>
         </div>
 
-        {/* Opacity Slider */}
-        <div className={styles.formRow}>
-          <label className={styles.fieldLabel}>Opacity</label>
-          <div className={styles.sliderWrap}>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              value={currentOpacity}
-              className={styles.sliderInput}
-              onChange={(e) =>
-                onChange?.({
-                  ...gradientState,
-                  opacity: parseInt(e.target.value, 10),
-                })
-              }
-              data-testid="gradient-opacity-slider"
-            />
-            <span className={styles.opacityValue}>{currentOpacity}%</span>
-          </div>
-        </div>
-
-        {/* Footer Actions */}
-        <div className={styles.footerActions}>
+        <ModalFooter>
           <button
             type="button"
-            className={styles.cancelBtn}
+            className={modalStyles.btnSecondary}
             onClick={onCancel}
             data-testid="gradient-cancel-btn"
           >
@@ -561,15 +473,17 @@ export function GradientEditorWindow({
           </button>
           <button
             type="button"
-            className={styles.applyBtn}
+            className={modalStyles.btnPrimary}
             onClick={onApply}
             data-testid="gradient-apply-btn"
           >
-            Apply
+            <Check size={14} />
+            <span>Apply</span>
           </button>
-        </div>
+        </ModalFooter>
       </div>
     </div>
   );
 }
 
+export default GradientEditorWindow;

@@ -50,42 +50,35 @@
 .brandLogoWrap {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   text-decoration: none;
-  padding: 2px 4px;
-  border-radius: 4px;
+  padding: 2px 6px 2px 3px;
+  border-radius: 5px;
   transition: background-color 0.12s ease;
 }
 
 .brandLogoWrap:hover {
-  background-color: var(--ed-bg-surface-alt, #f8fafc);
+  background-color: var(--ed-bg-hover, #242942);
 }
 
-.brandLogoImg {
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  object-fit: contain;
-}
-
-.brandTextColumn {
-  display: flex;
-  flex-direction: column;
+.brandPsBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  box-shadow: 0 2px 6px rgba(38, 153, 255, 0.2);
 }
 
 .brandMainText {
-  font-size: 0.8rem;
+  font-size: 0.88rem;
   font-weight: 700;
-  color: var(--ed-text-primary, #0f172a);
-  line-height: 1.1;
-  letter-spacing: -0.01em;
-}
-
-.brandSubText {
-  font-size: 0.58rem;
-  font-weight: 600;
-  color: var(--ed-text-muted, #64748b);
+  color: var(--ed-text-primary, #F5F6FF);
   line-height: 1;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
 }
 
 /* Vertical Separator */
@@ -129,13 +122,13 @@
 }
 
 .menuButtonActive {
-  background-color: #7c3aed;
+  background-color: var(--ed-accent-soft, rgba(135, 59, 250, 0.2));
   color: #ffffff;
-  border-color: #7c3aed;
+  border-color: var(--ed-accent-border, rgba(135, 59, 250, 0.52));
 }
 
 .menuChevron {
-  color: var(--ed-text-muted, #94a3b8);
+  color: var(--ed-text-muted, #7E87A5);
   transition: transform 0.15s ease;
 }
 
@@ -154,10 +147,10 @@
   top: -4px;
   left: calc(100% + 4px);
   min-width: 190px;
-  background-color: var(--ed-bg-header, #ffffff);
-  border: 1px solid var(--ed-border, #e2e8f0);
+  background-color: var(--ed-bg-surface, #1D2138);
+  border: 1px solid var(--ed-border, #303650);
   border-radius: 8px;
-  box-shadow: 0 12px 28px -4px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--ed-shadow-lg, 0 12px 28px -4px rgba(0, 0, 0, 0.45));
   padding: 5px;
   z-index: 1020;
   display: flex;
@@ -166,8 +159,8 @@
 }
 
 :global([data-editor-theme='dark']) .submenuFlyout {
-  background-color: #24242b !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
+  background-color: var(--ed-bg-surface, #1D2138) !important;
+  border-color: var(--ed-border, #303650) !important;
 }
 
 .purpleItemIcon {
@@ -303,9 +296,9 @@
   width: 28px;
   height: 28px;
   border-radius: 4px;
-  border: 1px solid var(--ed-border, #e2e8f0);
-  background-color: var(--ed-bg-header, #ffffff);
-  color: var(--ed-text-secondary, #475569);
+  border: 1px solid var(--ed-border, #303650);
+  background-color: var(--ed-bg-surface, #1D2138);
+  color: var(--ed-text-secondary, #AAB1CA);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -314,21 +307,21 @@
 }
 
 .iconBtn:hover:not(:disabled) {
-  background-color: var(--ed-bg-surface-alt, #f8fafc);
-  color: var(--ed-text-primary, #0f172a);
-  border-color: var(--ed-border-strong, #cbd5e1);
+  background-color: var(--ed-bg-hover, #242942);
+  color: var(--ed-text-primary, #F5F6FF);
+  border-color: var(--ed-border-strong, #3F476B);
 }
 
 .iconBtnActive {
-  background-color: var(--ed-bg-active, #555555);
+  background-color: var(--ed-accent-soft, rgba(135, 59, 250, 0.2));
   color: #ffffff;
-  border-color: var(--ed-border, #303030);
+  border-color: var(--ed-accent, #873BFA);
 }
 
 .iconBtn:disabled {
   opacity: 0.35;
   cursor: not-allowed;
-  border-color: var(--ed-border-subtle, #f1f5f9);
+  border-color: var(--ed-border-subtle, #232840);
 }
 
 /* Zoom Dropdown Trigger */
@@ -337,11 +330,11 @@
   align-items: center;
   gap: 4px;
   height: 28px;
-  padding: 0 6px;
+  padding: 0 7px;
   border-radius: 4px;
-  border: 1px solid var(--ed-border, #e2e8f0);
-  background-color: var(--ed-bg-header, #ffffff);
-  color: var(--ed-text-primary, #334155);
+  border: 1px solid var(--ed-border, #303650);
+  background-color: var(--ed-bg-input, #252A43);
+  color: var(--ed-text-primary, #F5F6FF);
   font-size: 0.76rem;
   font-weight: 600;
   cursor: pointer;
@@ -349,20 +342,20 @@
 }
 
 .zoomDropdownTrigger:hover {
-  background-color: var(--ed-bg-surface-alt, #f8fafc);
-  border-color: var(--ed-border-strong, #cbd5e1);
+  background-color: var(--ed-bg-hover, #242942);
+  border-color: var(--ed-border-strong, #3F476B);
 }
 
 .zoomDropdownMenu {
   position: absolute;
-  top: calc(100% + 3px);
+  top: calc(100% + 4px);
   right: 0;
   min-width: 110px;
-  background-color: var(--ed-bg-surface-alt, #383838);
-  border: 1px solid var(--ed-border, #303030);
-  border-radius: 5px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-  padding: 3px;
+  background-color: var(--ed-bg-surface, #1D2138);
+  border: 1px solid var(--ed-border, #303650);
+  border-radius: 6px;
+  box-shadow: var(--ed-shadow-lg, 0 12px 28px rgba(0, 0, 0, 0.5));
+  padding: 4px;
   z-index: 1000;
   display: flex;
   flex-direction: column;
@@ -374,10 +367,10 @@
   align-items: center;
   justify-content: space-between;
   padding: 5px 8px;
-  border-radius: 3px;
+  border-radius: 4px;
   border: none;
   background: transparent;
-  color: var(--ed-text-primary, #334155);
+  color: var(--ed-text-primary, #F5F6FF);
   font-size: 0.75rem;
   font-weight: 500;
   cursor: pointer;
@@ -385,12 +378,12 @@
 }
 
 .zoomMenuItem:hover {
-  background-color: var(--ed-bg-hover, #505050);
-  color: var(--ed-text-primary, #ffffff);
+  background-color: var(--ed-bg-hover, #242942);
+  color: #ffffff;
 }
 
 .zoomMenuActive {
-  background-color: var(--ed-bg-active, #555555);
+  background-color: var(--ed-accent-soft, rgba(135, 59, 250, 0.22));
   color: #ffffff;
   font-weight: 700;
 }
@@ -403,9 +396,9 @@
   height: 28px;
   padding: 0 9px;
   border-radius: 4px;
-  border: 1px solid var(--ed-border, #303030);
-  background-color: var(--ed-bg-surface-alt, #383838);
-  color: var(--ed-text-primary, #f5f5f5);
+  border: 1px solid var(--ed-border, #303650);
+  background-color: var(--ed-bg-input, #252A43);
+  color: var(--ed-text-primary, #F5F6FF);
   font-size: 0.76rem;
   font-weight: 600;
   cursor: pointer;
@@ -414,9 +407,9 @@
 }
 
 .addImageBtn:hover:not(:disabled) {
-  background-color: var(--ed-bg-hover, #505050);
+  background-color: var(--ed-bg-hover, #242942);
   color: #ffffff;
-  border-color: var(--ed-border-strong, #555555);
+  border-color: var(--ed-border-strong, #3F476B);
 }
 
 .addImageBtn:disabled {
@@ -462,41 +455,41 @@
 
 /* Explicit Dark Mode Overrides for Dropdowns */
 :global([data-editor-theme='dark']) .dropdownPopover {
-  background-color: #24242b !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
-  box-shadow: 0 14px 32px -6px rgba(0, 0, 0, 0.65) !important;
+  background-color: var(--ed-bg-surface, #1D2138) !important;
+  border-color: var(--ed-border, #303650) !important;
+  box-shadow: var(--ed-shadow-lg, 0 14px 32px -6px rgba(4, 6, 18, 0.72)) !important;
 }
 
 :global([data-editor-theme='dark']) .dropdownItem {
-  color: #f4f4f5 !important;
+  color: var(--ed-text-primary, #F5F6FF) !important;
 }
 
 :global([data-editor-theme='dark']) .dropdownItem:hover:not(:disabled) {
-  background-color: rgba(255, 255, 255, 0.08) !important;
+  background-color: var(--ed-accent-soft, rgba(135, 59, 250, 0.2)) !important;
   color: #ffffff !important;
 }
 
 :global([data-editor-theme='dark']) .shortcutBadge {
-  background-color: #1b1b21 !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
-  color: #a1a1aa !important;
+  background-color: var(--ed-bg-input, #252A43) !important;
+  border-color: var(--ed-border, #303650) !important;
+  color: var(--ed-text-muted, #7E87A5) !important;
 }
 
 :global([data-editor-theme='dark']) .dropdownDivider {
-  background-color: rgba(255, 255, 255, 0.08) !important;
+  background-color: var(--ed-border, #303650) !important;
 }
 
 :global([data-editor-theme='dark']) .zoomDropdownMenu {
-  background-color: #383838 !important;
-  border-color: #303030 !important;
+  background-color: var(--ed-bg-surface, #1D2138) !important;
+  border-color: var(--ed-border, #303650) !important;
 }
 
 :global([data-editor-theme='dark']) .zoomMenuItem {
-  color: #E0E0E0 !important;
+  color: var(--ed-text-primary, #F5F6FF) !important;
 }
 
 :global([data-editor-theme='dark']) .zoomMenuItem:hover {
-  background-color: #505050 !important;
+  background-color: var(--ed-bg-hover, #242942) !important;
   color: #ffffff !important;
 }
 
@@ -552,10 +545,6 @@
   .brandLogoWrap {
     flex: 1;
     min-width: 0;
-  }
-
-  .brandSubText {
-    display: none;
   }
 
   .vSeparator {

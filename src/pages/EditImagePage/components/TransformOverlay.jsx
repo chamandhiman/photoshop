@@ -30,8 +30,8 @@ export function TransformOverlay({
   const pivotX = layer?.pivotX ?? width / 2;
   const pivotY = layer?.pivotY ?? height / 2;
 
-  // Corner radii for shapes
-  const isRectShape = layer?.type === 'shape' && (layer?.shapeType === 'rounded-rect' || layer?.shapeType === 'rect');
+  // Corner radii only apply to Rounded Rectangle layers (Rectangles always keep sharp 0px corners)
+  const isRectShape = layer?.type === 'shape' && layer?.shapeType === 'rounded-rect';
   const radii = getLayerCornerRadii(layer);
 
   // Keyboard shortcut listeners (Enter to commit, Escape to cancel)

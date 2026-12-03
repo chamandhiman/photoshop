@@ -2440,7 +2440,7 @@
 }
 
 .marchingAntsOutline {
-  fill: rgba(0, 0, 0, 0.4);
+  fill: none;
   stroke: #ffffff;
   stroke-width: 1.5;
   stroke-dasharray: 4 4;
@@ -2590,8 +2590,8 @@
     right: 8px;
     bottom: 42px;
     z-index: 1500;
-    background: rgba(42, 42, 42, 0.94);
-    border: 1px solid #484848;
+    background: var(--ed-bg-surface, rgba(29, 33, 56, 0.94));
+    border: 1px solid var(--ed-border, #303650);
     border-radius: 8px;
     padding: 4px;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
@@ -2607,14 +2607,14 @@
     border: 1px solid transparent;
     border-radius: 6px;
     background: transparent;
-    color: #cbd5e1;
+    color: var(--ed-text-secondary, #AAB1CA);
     font-size: 11px;
     font-weight: 600;
     cursor: pointer;
   }
 
   .mobilePanelTabBtnActive {
-    background: #3b82f6;
+    background: var(--ed-accent, #873BFA);
     color: #ffffff;
   }
 }
@@ -2643,7 +2643,7 @@
 }
 
 .marchingAntsOutline {
-  fill: rgba(0, 0, 0, 0.4);
+  fill: none;
   stroke: #ffffff;
   stroke-width: 1.5;
   stroke-dasharray: 4 4;
@@ -2793,8 +2793,8 @@
     right: 8px;
     bottom: 42px;
     z-index: 1500;
-    background: rgba(42, 42, 42, 0.94);
-    border: 1px solid #484848;
+    background: var(--ed-bg-surface, rgba(29, 33, 56, 0.94));
+    border: 1px solid var(--ed-border, #303650);
     border-radius: 8px;
     padding: 4px;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
@@ -2810,14 +2810,14 @@
     border: 1px solid transparent;
     border-radius: 6px;
     background: transparent;
-    color: #cbd5e1;
+    color: var(--ed-text-secondary, #AAB1CA);
     font-size: 11px;
     font-weight: 600;
     cursor: pointer;
   }
 
   .mobilePanelTabBtnActive {
-    background: #3b82f6;
+    background: var(--ed-accent, #873BFA);
     color: #ffffff;
   }
 }

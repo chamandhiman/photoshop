@@ -210,7 +210,10 @@
 
 .selectInsideGroup,
 .selectInsideGroup:focus,
-.selectInsideGroup:focus-visible {
+.selectInsideGroup:focus-visible,
+.selectInput,
+.selectInput:focus,
+.selectInput:focus-visible {
   border: none !important;
   background: transparent;
   outline: none !important;
@@ -826,243 +829,255 @@
    Photoshop Dark Theme Overrides for Contextual Toolbar
    ========================================================================== */
 :global([data-editor-theme='dark']) .contextualToolbarWrapper {
-  background: #444444;
-  border-bottom: 1px solid #303030;
+  background: var(--ed-bg-toolbar, #171A2D);
+  border-bottom: 1px solid var(--ed-border, #303650);
 }
 
 :global([data-editor-theme='dark']) .toolBadge {
-  background: #383838;
-  border-color: #303030;
-  color: #E0E0E0;
+  background: var(--ed-bg-input, #252A43);
+  border-color: var(--ed-border, #303650);
+  color: var(--ed-text-primary, #F5F6FF);
 }
 
 :global([data-editor-theme='dark']) .vDivider,
 :global([data-editor-theme='dark']) .pillDivider {
-  background: #303030;
+  background: var(--ed-border, #303650);
 }
 
 :global([data-editor-theme='dark']) .inputFieldGroup {
-  background: #383838;
-  border-color: #303030;
+  background: var(--ed-bg-input, #252A43);
+  border-color: var(--ed-border, #303650);
 }
 
 :global([data-editor-theme='dark']) .inputFieldGroup:focus-within {
-  border-color: #555555;
-  box-shadow: 0 0 0 1px #555555;
+  border-color: var(--ed-accent, #873BFA);
+  box-shadow: 0 0 0 1px rgba(135, 59, 250, 0.35);
 }
 
 :global([data-editor-theme='dark']) .inputLabel {
-  color: #C0C0C0;
+  color: var(--ed-text-secondary, #AAB1CA);
 }
 
 :global([data-editor-theme='dark']) .textInput {
-  color: #E0E0E0;
+  color: var(--ed-text-primary, #F5F6FF);
 }
 
 :global([data-editor-theme='dark']) .inputSuffix {
-  color: #A0A0A0;
+  color: var(--ed-text-muted, #7E87A5);
 }
 
 :global([data-editor-theme='dark']) .iconBtn {
-  background: #383838;
-  border-color: #303030;
-  color: #C0C0C0;
+  background: var(--ed-bg-input, #252A43);
+  border-color: var(--ed-border, #303650);
+  color: var(--ed-text-secondary, #AAB1CA);
 }
 
 :global([data-editor-theme='dark']) .iconBtn:hover:not(:disabled) {
-  background: #505050;
-  color: #E0E0E0;
-  border-color: #555555;
+  background: var(--ed-bg-hover, #242942);
+  color: var(--ed-text-primary, #F5F6FF);
+  border-color: var(--ed-border-strong, #3F476B);
 }
 
 :global([data-editor-theme='dark']) .iconBtnActive {
-  background: #555555 !important;
+  background: var(--ed-accent-soft, rgba(135, 59, 250, 0.22)) !important;
   color: #ffffff !important;
-  border-color: #666666 !important;
+  border-color: var(--ed-accent, #873BFA) !important;
 }
 
 :global([data-editor-theme='dark']) .btnGroup {
-  background: #383838;
-  border-color: #303030;
+  background: var(--ed-bg-input, #252A43);
+  border-color: var(--ed-border, #303650);
 }
 
 :global([data-editor-theme='dark']) .selectDropdown,
 :global([data-editor-theme='dark']) .selectInsideGroup {
-  background: #383838;
-  border-color: #303030;
-  color: #E0E0E0;
+  background: var(--ed-bg-input, #252A43);
+  border-color: var(--ed-border, #303650);
+  color: var(--ed-text-primary, #F5F6FF);
+  color-scheme: dark;
+}
+
+:global([data-editor-theme='dark']) .selectInput,
+:global([data-editor-theme='dark']) .selectInput:focus,
+:global([data-editor-theme='dark']) .selectInput:focus-visible {
+  background-color: var(--ed-bg-input, #252A43);
+  color: var(--ed-text-primary, #F5F6FF);
+  color-scheme: dark;
 }
 
 :global([data-editor-theme='dark']) .selectDropdown option,
 :global([data-editor-theme='dark']) .selectInsideGroup option,
-:global([data-editor-theme='dark']) .selectInsideGroup optgroup {
-  background: #383838;
-  color: #E0E0E0;
+:global([data-editor-theme='dark']) .selectInsideGroup optgroup,
+:global([data-editor-theme='dark']) .selectInput option,
+:global([data-editor-theme='dark']) .selectInput optgroup {
+  background-color: var(--ed-bg-surface, #1D2138);
+  color: var(--ed-text-primary, #F5F6FF);
+  color-scheme: dark;
 }
 
 :global([data-editor-theme='dark']) .presetBtn {
-  background: #383838;
-  border-color: #303030;
-  color: #C0C0C0;
+  background: var(--ed-bg-input, #252A43);
+  border-color: var(--ed-border, #303650);
+  color: var(--ed-text-secondary, #AAB1CA);
 }
 
 :global([data-editor-theme='dark']) .presetBtn:hover:not(:disabled) {
-  background: #505050;
-  color: #E0E0E0;
-  border-color: #555555;
+  background: var(--ed-bg-hover, #242942);
+  color: var(--ed-text-primary, #F5F6FF);
+  border-color: var(--ed-border-strong, #3F476B);
 }
 
 :global([data-editor-theme='dark']) .presetBtnActive {
-  background: #555555 !important;
+  background: var(--ed-accent-soft, rgba(135, 59, 250, 0.22)) !important;
   color: #ffffff !important;
-  border-color: #666666 !important;
+  border-color: var(--ed-accent, #873BFA) !important;
 }
 
 :global([data-editor-theme='dark']) .actionBtnSuccess,
 :global([data-editor-theme='dark']) .applyBtn {
-  background: #505050;
-  border: 1px solid #303030;
-  color: #E0E0E0;
+  background: var(--ed-btn-primary-bg, linear-gradient(135deg, #873BFA 0%, #C43FE8 100%));
+  border: 1px solid var(--ed-btn-primary-border, rgba(196, 63, 232, 0.35));
+  color: #ffffff;
 }
 
 :global([data-editor-theme='dark']) .actionBtnSuccess:hover,
 :global([data-editor-theme='dark']) .applyBtn:hover {
-  background: #5a5a5a;
+  background: var(--ed-btn-primary-hover, linear-gradient(135deg, #934DFF 0%, #D152F2 100%));
 }
 
 :global([data-editor-theme='dark']) .actionBtnCancel {
-  background: #383838;
-  border-color: #303030;
-  color: #C0C0C0;
+  background: var(--ed-bg-input, #252A43);
+  border-color: var(--ed-border, #303650);
+  color: var(--ed-text-secondary, #AAB1CA);
 }
 
 :global([data-editor-theme='dark']) .actionBtnCancel:hover {
-  background: #505050;
-  color: #E0E0E0;
+  background: var(--ed-bg-hover, #242942);
+  color: var(--ed-text-primary, #F5F6FF);
 }
 
 :global([data-editor-theme='dark']) .colorPickerWrap {
-  background: #383838;
-  border-color: #303030;
+  background: var(--ed-bg-input, #252A43);
+  border-color: var(--ed-border, #303650);
 }
 
 :global([data-editor-theme='dark']) .colorHexText {
-  color: #E0E0E0;
+  color: var(--ed-text-primary, #F5F6FF);
 }
 
 :global([data-editor-theme='dark']) .shapePaletteBtn {
-  background: #383838;
-  border-color: #303030;
-  color: #C0C0C0;
+  background: var(--ed-bg-input, #252A43);
+  border-color: var(--ed-border, #303650);
+  color: var(--ed-text-secondary, #AAB1CA);
 }
 
 :global([data-editor-theme='dark']) .shapePaletteBtn:hover {
-  background: #505050;
-  color: #E0E0E0;
-  border-color: #555555;
+  background: var(--ed-bg-hover, #242942);
+  color: var(--ed-text-primary, #F5F6FF);
+  border-color: var(--ed-border-strong, #3F476B);
 }
 
 :global([data-editor-theme='dark']) .shapePaletteBtnActive {
-  background: #555555 !important;
-  border-color: #666666 !important;
+  background: var(--ed-accent-soft, rgba(135, 59, 250, 0.22)) !important;
+  border-color: var(--ed-accent, #873BFA) !important;
   color: #ffffff !important;
 }
 
 :global([data-editor-theme='dark']) .textToolbarPill {
-  background: #444444;
-  border: 1px solid #303030;
+  background: var(--ed-bg-surface, #1D2138);
+  border: 1px solid var(--ed-border, #303650);
   box-shadow: none;
 }
 
 :global([data-editor-theme='dark']) .toolIndicator {
-  color: #E0E0E0;
+  color: var(--ed-text-primary, #F5F6FF);
 }
 
 :global([data-editor-theme='dark']) .toolIndicator:hover {
-  background: #505050;
+  background: var(--ed-bg-hover, #242942);
 }
 
 :global([data-editor-theme='dark']) .toolIndicatorLetter {
-  color: #E0E0E0;
+  color: var(--ed-text-primary, #F5F6FF);
 }
 
 :global([data-editor-theme='dark']) .toolIndicatorChevron,
 :global([data-editor-theme='dark']) .premiumSelectChevron {
-  color: #A0A0A0;
+  color: var(--ed-text-muted, #7E87A5);
 }
 
 :global([data-editor-theme='dark']) .premiumSelectWrap {
-  background: #383838;
-  border-color: #303030;
+  background: var(--ed-bg-input, #252A43);
+  border-color: var(--ed-border, #303650);
 }
 
 :global([data-editor-theme='dark']) .premiumSelectWrap:hover {
-  background: #505050;
-  border-color: #555555;
+  background: var(--ed-bg-hover, #242942);
+  border-color: var(--ed-border-strong, #3F476B);
 }
 
 :global([data-editor-theme='dark']) .premiumSelect {
-  color: #E0E0E0;
+  color: var(--ed-text-primary, #F5F6FF);
 }
 
 :global([data-editor-theme='dark']) .premiumSelect option {
-  background: #383838;
-  color: #E0E0E0;
+  background: var(--ed-bg-surface, #1D2138);
+  color: var(--ed-text-primary, #F5F6FF);
 }
 
 :global([data-editor-theme='dark']) .premiumBtnGroup {
-  background: #383838;
-  border-color: #303030;
+  background: var(--ed-bg-input, #252A43);
+  border-color: var(--ed-border, #303650);
 }
 
 :global([data-editor-theme='dark']) .premiumToggleBtn {
-  color: #C0C0C0;
+  color: var(--ed-text-secondary, #AAB1CA);
 }
 
 :global([data-editor-theme='dark']) .premiumToggleBtn:hover:not(.premiumToggleBtnActive) {
-  background: #505050;
-  color: #E0E0E0;
+  background: var(--ed-bg-hover, #242942);
+  color: var(--ed-text-primary, #F5F6FF);
 }
 
 :global([data-editor-theme='dark']) .premiumToggleBtnActive {
-  background: #555555 !important;
+  background: var(--ed-accent-soft, rgba(135, 59, 250, 0.24)) !important;
   color: #ffffff !important;
 }
 
 :global([data-editor-theme='dark']) .textColorA,
 :global([data-editor-theme='dark']) .premiumControlLabel {
-  color: #C0C0C0;
+  color: var(--ed-text-secondary, #AAB1CA);
 }
 
 :global([data-editor-theme='dark']) .premiumColorSwatch,
 :global([data-editor-theme='dark']) .premiumStrokeSwatch {
-  border-color: #555555;
+  border-color: var(--ed-border-strong, #3F476B);
 }
 
 :global([data-editor-theme='dark']) .gradientPreviewBtn {
-  background: #383838;
-  border-color: #303030;
+  background: var(--ed-bg-input, #252A43);
+  border-color: var(--ed-border, #303650);
 }
 
 :global([data-editor-theme='dark']) .gradientStyleBtn {
-  background: #383838;
-  border-color: #303030;
-  color: #C0C0C0;
+  background: var(--ed-bg-input, #252A43);
+  border-color: var(--ed-border, #303650);
+  color: var(--ed-text-secondary, #AAB1CA);
 }
 
 :global([data-editor-theme='dark']) .gradientStyleBtn:hover {
-  background: #505050;
-  color: #E0E0E0;
+  background: var(--ed-bg-hover, #242942);
+  color: var(--ed-text-primary, #F5F6FF);
 }
 
 :global([data-editor-theme='dark']) .gradientStyleBtnActive {
-  background: #555555 !important;
-  border-color: #666666 !important;
+  background: var(--ed-accent-soft, rgba(135, 59, 250, 0.22)) !important;
+  border-color: var(--ed-accent, #873BFA) !important;
   color: #ffffff !important;
 }
 
 :global([data-editor-theme='dark']) .gradientCheckbox {
-  color: #E0E0E0;
+  color: var(--ed-text-primary, #F5F6FF);
 }
 
 @media (max-width: 768px) {
@@ -1084,5 +1099,3 @@
     display: none;
   }
 }
-
-

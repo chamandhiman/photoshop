@@ -39,9 +39,20 @@ import {
   SlidersHorizontal,
   PenTool,
   Spline,
+  Hexagon,
+  Heart,
+  ArrowRightLeft,
 } from 'lucide-react';
 import styles from './PropertiesPanel.module.css';
 import { convertShapeLayerToVectorPoints, generateSvgPath } from '../utils/vectorPathUtils';
+import {
+  SHAPE_TOOL_IDS,
+  CUSTOM_SHAPE_PRESETS,
+  getCustomShapePreset,
+  computeLineBoxAndEndpoints,
+  generateNextShapeLayerName,
+  isAutoShapeName,
+} from '../utils/shapeGeometry';
 
 import { ALL_FONT_NAMES, loadGoogleFont } from '../utils/googleFonts';
 import { useTransliterationInput } from '../hooks/useTransliterationInput';
@@ -64,10 +75,12 @@ const SHAPE_PRESETS = [
   { id: 'rounded-rect', label: 'Rounded Rect', icon: Square },
   { id: 'circle', label: 'Circle', icon: Circle },
   { id: 'ellipse', label: 'Ellipse', icon: Circle },
+  { id: 'triangle', label: 'Triangle', icon: Triangle },
+  { id: 'polygon', label: 'Polygon', icon: Hexagon },
+  { id: 'star', label: 'Star', icon: Star },
   { id: 'line', label: 'Line', icon: Minus },
   { id: 'arrow', label: 'Arrow', icon: ArrowRight },
-  { id: 'triangle', label: 'Triangle', icon: Triangle },
-  { id: 'star', label: 'Star', icon: Star },
+  { id: 'custom-shape', label: 'Custom Shape', icon: Heart },
 ];
 
 const CROP_PRESETS = [
@@ -399,6 +412,21 @@ export function PropertiesPanel({
   onClearEraser,
   // Shape Props
   onAddShape,
+  shapeToolOptions = {
+    roundedRectRadius: 16,
+    polygonSides: 6,
+    polygonCornerRadius: 0,
+    starPoints: 5,
+    starInnerRadius: 45,
+    starOuterRadius: 100,
+    strokeWidth: 3,
+    arrowStart: false,
+    arrowEnd: true,
+    arrowHeadSize: 16,
+    customShapeId: 'heart',
+    fillEnabled: true,
+  },
+  onUpdateShapeToolOptions,
   // Text Props
   hasImage = false,
   currentWidth = 0,
@@ -406,8 +434,8 @@ export function PropertiesPanel({
   zoom = 1,
   foregroundColor = '#ffffff',
   onForegroundColorChange,
-  _backgroundColor = '#FFFFFF',
-  _onBackgroundColorChange,
+  backgroundColor = '#FFFFFF',
+  onBackgroundColorChange,
   layers = [],
   inputLanguage = 'en',
   onInputLanguageChange,
@@ -442,10 +470,7 @@ export function PropertiesPanel({
   const [defaultTextAlign, setDefaultTextAlign] = useState('left');
   const [defaultTextColor, setDefaultTextColor] = useState('#FFFFFF');
 
-  // Defaults for shape tool creation mode
-  const [defaultShapeFill, setDefaultShapeFill] = useState('#ffffff');
-  const [defaultShapeStroke, setDefaultShapeStroke] = useState('#FFFFFF');
-  const [defaultShapeStrokeWidth, setDefaultShapeStrokeWidth] = useState(2);
+  // Defaults for shape tool creation mode (synchronized with canvas & ContextualToolbar)
   const [defaultShapeOpacity, setDefaultShapeOpacity] = useState(100);
 
   // Single source of truth for tool state
@@ -460,7 +485,7 @@ export function PropertiesPanel({
                   activeTab === 'text' ? 'text' : 'move'
   );
 
-  const isShapeToolActive = ['rect', 'circle', 'ellipse', 'triangle', 'line', 'star', 'shapes'].includes(effectiveTool);
+  const isShapeToolActive = SHAPE_TOOL_IDS.includes(effectiveTool) || effectiveTool === 'shapes';
   const isSelectedLayerReal = Boolean(selectedLayer && selectedLayerId);
 
   // ---------------------------------------------------------------------------
@@ -1128,10 +1153,12 @@ export function PropertiesPanel({
   // 8. RENDER: SHAPE TOOL SETTINGS (When no shape layer selected)
   // ---------------------------------------------------------------------------
   const renderShapeToolSettingsSection = () => {
-    const shapeId = ['rect', 'circle', 'ellipse', 'triangle', 'line', 'star'].includes(effectiveTool)
-      ? effectiveTool
-      : 'rect';
+    const shapeId = SHAPE_TOOL_IDS.includes(effectiveTool) ? effectiveTool : 'rect';
     const shapeLabel = SHAPE_PRESETS.find((s) => s.id === shapeId)?.label || 'Shape';
+    const isStrokeOnly = shapeId === 'line' || shapeId === 'arrow';
+    const activeFill = shapeToolOptions.fillEnabled === false ? 'transparent' : (foregroundColor || '#ffffff');
+    const activeStroke = isStrokeOnly ? (foregroundColor || '#ffffff') : (backgroundColor || '#FFFFFF');
+    const activeStrokeW = shapeToolOptions.strokeWidth ?? 3;
 
     return (
       <div className={styles.sectionScroll}>
@@ -1145,7 +1172,7 @@ export function PropertiesPanel({
 
         {/* Shape Types Selector Grid */}
         <div className={styles.fieldGroup}>
-          <label className={styles.fieldLabel}>Shape Preset</label>
+          <label className={styles.fieldLabel}>Shape Type</label>
           <div className={styles.shapesGrid}>
             {SHAPE_PRESETS.map((sh) => {
               const Icon = sh.icon;
@@ -1155,8 +1182,8 @@ export function PropertiesPanel({
                   key={sh.id}
                   type="button"
                   className={`${styles.shapeOptionBtn} ${active ? styles.shapeOptionActive : ''}`}
-                  onClick={() => onAddShape?.(sh.id)}
-                  title={`Draw ${sh.label}`}
+                  onClick={() => onSelectTool?.(sh.id)}
+                  title={`Select ${sh.label}`}
                 >
                   <Icon size={14} />
                   <span>{sh.label}</span>
@@ -1166,58 +1193,235 @@ export function PropertiesPanel({
           </div>
         </div>
 
-        {/* Fill Color */}
-        <div className={styles.fieldGroup}>
-          <div className={styles.labelWithActionRow}>
-            <label className={styles.fieldLabel} style={{ marginBottom: 0 }}>Fill Color</label>
-            <button
-              type="button"
-              className={styles.fitWidthLinkBtn}
-              onClick={() => setDefaultShapeFill((prev) => (prev === 'transparent' ? '#ffffff' : 'transparent'))}
-            >
-              {defaultShapeFill === 'transparent' ? 'Use Solid' : 'Transparent'}
-            </button>
-          </div>
-          <div
-            className={styles.colorPickerTrigger}
-            onClick={() => defaultShapeFillRef.current?.click()}
-          >
-            <div
-              className={`${styles.colorSwatchPreview} ${defaultShapeFill === 'transparent' ? styles.checkerPattern : ''}`}
-              style={{ backgroundColor: defaultShapeFill !== 'transparent' ? defaultShapeFill : 'transparent' }}
-            />
-            <span className={styles.colorHexCode}>
-              {defaultShapeFill !== 'transparent' ? defaultShapeFill.toUpperCase() : 'TRANSPARENT'}
-            </span>
+        {/* Rounded Rectangle Corner Radius (independent from Rectangle 0px) */}
+        {shapeId === 'rounded-rect' && (
+          <div className={styles.sliderFieldGroup}>
+            <div className={styles.sliderLabelRow}>
+              <label className={styles.fieldLabel}>Corner Radius</label>
+              <span className={styles.sliderValueBadge}>{shapeToolOptions.roundedRectRadius ?? 16} px</span>
+            </div>
             <input
-              ref={defaultShapeFillRef}
-              type="color"
-              value={defaultShapeFill !== 'transparent' ? defaultShapeFill : '#ffffff'}
-              onChange={(e) => setDefaultShapeFill(e.target.value)}
-              className={styles.hiddenNativeColorInput}
+              type="range"
+              min="0"
+              max="200"
+              value={shapeToolOptions.roundedRectRadius ?? 16}
+              onChange={(e) =>
+                onUpdateShapeToolOptions?.({
+                  roundedRectRadius: Math.max(0, Math.min(200, parseInt(e.target.value, 10) || 0)),
+                })
+              }
+              className={styles.rangeTrack}
+              data-testid="prop-create-rounded-rect-radius"
             />
           </div>
-        </div>
+        )}
+
+        {/* Polygon Options */}
+        {shapeId === 'polygon' && (
+          <>
+            <div className={styles.sliderFieldGroup}>
+              <div className={styles.sliderLabelRow}>
+                <label className={styles.fieldLabel}>Polygon Sides</label>
+                <span className={styles.sliderValueBadge}>{shapeToolOptions.polygonSides ?? 6}</span>
+              </div>
+              <input
+                type="range"
+                min="3"
+                max="24"
+                value={shapeToolOptions.polygonSides ?? 6}
+                onChange={(e) =>
+                  onUpdateShapeToolOptions?.({ polygonSides: parseInt(e.target.value, 10) || 6 })
+                }
+                className={styles.rangeTrack}
+              />
+            </div>
+            <div className={styles.sliderFieldGroup}>
+              <div className={styles.sliderLabelRow}>
+                <label className={styles.fieldLabel}>Corner Smoothness</label>
+                <span className={styles.sliderValueBadge}>{shapeToolOptions.polygonCornerRadius ?? 0} px</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="60"
+                value={shapeToolOptions.polygonCornerRadius ?? 0}
+                onChange={(e) =>
+                  onUpdateShapeToolOptions?.({ polygonCornerRadius: parseInt(e.target.value, 10) || 0 })
+                }
+                className={styles.rangeTrack}
+              />
+            </div>
+          </>
+        )}
+
+        {/* Star Options */}
+        {shapeId === 'star' && (
+          <>
+            <div className={styles.sliderFieldGroup}>
+              <div className={styles.sliderLabelRow}>
+                <label className={styles.fieldLabel}>Star Points</label>
+                <span className={styles.sliderValueBadge}>{shapeToolOptions.starPoints ?? 5}</span>
+              </div>
+              <input
+                type="range"
+                min="3"
+                max="24"
+                value={shapeToolOptions.starPoints ?? 5}
+                onChange={(e) =>
+                  onUpdateShapeToolOptions?.({ starPoints: parseInt(e.target.value, 10) || 5 })
+                }
+                className={styles.rangeTrack}
+              />
+            </div>
+            <div className={styles.sliderFieldGroup}>
+              <div className={styles.sliderLabelRow}>
+                <label className={styles.fieldLabel}>Inner Radius</label>
+                <span className={styles.sliderValueBadge}>{shapeToolOptions.starInnerRadius ?? 45}%</span>
+              </div>
+              <input
+                type="range"
+                min="10"
+                max="90"
+                value={shapeToolOptions.starInnerRadius ?? 45}
+                onChange={(e) =>
+                  onUpdateShapeToolOptions?.({ starInnerRadius: parseInt(e.target.value, 10) || 45 })
+                }
+                className={styles.rangeTrack}
+              />
+            </div>
+          </>
+        )}
+
+        {/* Arrow Options */}
+        {shapeId === 'arrow' && (
+          <>
+            <div className={styles.fieldGroup}>
+              <label className={styles.fieldLabel}>Arrowheads</label>
+              <div className={styles.gridTwoCols}>
+                <button
+                  type="button"
+                  className={`${styles.secondaryActionBtn} ${shapeToolOptions.arrowStart ? styles.shapeOptionActive : ''}`}
+                  onClick={() => onUpdateShapeToolOptions?.({ arrowStart: !shapeToolOptions.arrowStart })}
+                >
+                  <span>Start: {shapeToolOptions.arrowStart ? 'On' : 'Off'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.secondaryActionBtn} ${shapeToolOptions.arrowEnd !== false ? styles.shapeOptionActive : ''}`}
+                  onClick={() => onUpdateShapeToolOptions?.({ arrowEnd: shapeToolOptions.arrowEnd === false })}
+                >
+                  <span>End: {shapeToolOptions.arrowEnd !== false ? 'On' : 'Off'}</span>
+                </button>
+              </div>
+            </div>
+            <div className={styles.sliderFieldGroup}>
+              <div className={styles.sliderLabelRow}>
+                <label className={styles.fieldLabel}>Arrowhead Size</label>
+                <span className={styles.sliderValueBadge}>{shapeToolOptions.arrowHeadSize ?? 16} px</span>
+              </div>
+              <input
+                type="range"
+                min="6"
+                max="64"
+                value={shapeToolOptions.arrowHeadSize ?? 16}
+                onChange={(e) =>
+                  onUpdateShapeToolOptions?.({ arrowHeadSize: parseInt(e.target.value, 10) || 16 })
+                }
+                className={styles.rangeTrack}
+              />
+            </div>
+          </>
+        )}
+
+        {/* Custom Shape Preset Library */}
+        {shapeId === 'custom-shape' && (
+          <div className={styles.fieldGroup}>
+            <label className={styles.fieldLabel}>Custom Vector Library</label>
+            <div className={styles.shapesGrid}>
+              {CUSTOM_SHAPE_PRESETS.map((preset) => {
+                const isChosen = (shapeToolOptions.customShapeId || 'heart') === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`${styles.shapeOptionBtn} ${isChosen ? styles.shapeOptionActive : ''}`}
+                    onClick={() => onUpdateShapeToolOptions?.({ customShapeId: preset.id })}
+                    title={preset.label}
+                    data-testid={`prop-custom-preset-${preset.id}`}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 100 100" fill="currentColor">
+                      <path d={preset.pathTemplate} />
+                    </svg>
+                    <span style={{ fontSize: '0.68rem' }}>{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Fill Color (for area shapes) */}
+        {!isStrokeOnly && (
+          <div className={styles.fieldGroup}>
+            <div className={styles.labelWithActionRow}>
+              <label className={styles.fieldLabel} style={{ marginBottom: 0 }}>Fill Color</label>
+              <button
+                type="button"
+                className={styles.fitWidthLinkBtn}
+                onClick={() =>
+                  onUpdateShapeToolOptions?.({ fillEnabled: shapeToolOptions.fillEnabled === false })
+                }
+              >
+                {activeFill === 'transparent' ? 'Use Solid' : 'Transparent'}
+              </button>
+            </div>
+            <div
+              className={styles.colorPickerTrigger}
+              onClick={() => defaultShapeFillRef.current?.click()}
+            >
+              <div
+                className={`${styles.colorSwatchPreview} ${activeFill === 'transparent' ? styles.checkerPattern : ''}`}
+                style={{ backgroundColor: activeFill !== 'transparent' ? activeFill : 'transparent' }}
+              />
+              <span className={styles.colorHexCode}>
+                {activeFill !== 'transparent' ? activeFill.toUpperCase() : 'TRANSPARENT'}
+              </span>
+              <input
+                ref={defaultShapeFillRef}
+                type="color"
+                value={activeFill !== 'transparent' ? activeFill : '#ffffff'}
+                onChange={(e) => {
+                  onForegroundColorChange?.(e.target.value);
+                  onUpdateShapeToolOptions?.({ fillEnabled: true });
+                }}
+                className={styles.hiddenNativeColorInput}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Stroke Color & Width */}
         <div className={styles.fieldGroup}>
-          <label className={styles.fieldLabel}>Stroke Color</label>
+          <label className={styles.fieldLabel}>{isStrokeOnly ? 'Line / Arrow Color' : 'Stroke Color'}</label>
           <div
             className={styles.colorPickerTrigger}
             onClick={() => defaultShapeStrokeRef.current?.click()}
           >
             <div
               className={styles.colorSwatchPreview}
-              style={{ backgroundColor: defaultShapeStroke }}
+              style={{ backgroundColor: activeStroke }}
             />
             <span className={styles.colorHexCode}>
-              {defaultShapeStroke.toUpperCase()}
+              {activeStroke.toUpperCase()}
             </span>
             <input
               ref={defaultShapeStrokeRef}
               type="color"
-              value={defaultShapeStroke}
-              onChange={(e) => setDefaultShapeStroke(e.target.value)}
+              value={activeStroke}
+              onChange={(e) => {
+                if (isStrokeOnly) onForegroundColorChange?.(e.target.value);
+                else onBackgroundColorChange?.(e.target.value);
+              }}
               className={styles.hiddenNativeColorInput}
             />
           </div>
@@ -1226,14 +1430,18 @@ export function PropertiesPanel({
         <div className={styles.sliderFieldGroup}>
           <div className={styles.sliderLabelRow}>
             <label className={styles.fieldLabel}>Stroke Width</label>
-            <span className={styles.sliderValueBadge}>{defaultShapeStrokeWidth} px</span>
+            <span className={styles.sliderValueBadge}>{activeStrokeW} px</span>
           </div>
           <input
             type="range"
-            min="0"
+            min={isStrokeOnly ? '1' : '0'}
             max="32"
-            value={defaultShapeStrokeWidth}
-            onChange={(e) => setDefaultShapeStrokeWidth(parseInt(e.target.value, 10))}
+            value={activeStrokeW}
+            onChange={(e) =>
+              onUpdateShapeToolOptions?.({
+                strokeWidth: Math.max(isStrokeOnly ? 1 : 0, parseInt(e.target.value, 10) || 0),
+              })
+            }
             className={styles.rangeTrack}
           />
         </div>
@@ -1259,7 +1467,7 @@ export function PropertiesPanel({
           <button
             type="button"
             className={styles.primaryActionBtn}
-            onClick={() => onAddShape(shapeId)}
+            onClick={() => onAddShape(shapeId, { opacity: defaultShapeOpacity })}
           >
             <Plus size={15} />
             <span>Insert {shapeLabel} to Center</span>
@@ -2342,7 +2550,52 @@ export function PropertiesPanel({
                 key={sh.id}
                 type="button"
                 className={`${styles.shapeOptionBtn} ${active ? styles.shapeOptionActive : ''}`}
-                onClick={() => onUpdateLayer(selectedLayer.id, { shapeType: sh.id }, true)}
+                onClick={() => {
+                  const patch = { shapeType: sh.id };
+                  const otherLayers = (layers || []).filter((l) => l.id !== selectedLayer.id);
+                  if (sh.id === 'rect') {
+                    patch.borderRadius = 0;
+                    patch.cornerRadii = undefined;
+                    if (isAutoShapeName(selectedLayer.name)) {
+                      patch.name = generateNextShapeLayerName('rect', otherLayers);
+                    }
+                  } else if (sh.id === 'rounded-rect') {
+                    patch.borderRadius =
+                      selectedLayer.borderRadius ?? shapeToolOptions?.roundedRectRadius ?? 16;
+                    if (isAutoShapeName(selectedLayer.name)) {
+                      patch.name = generateNextShapeLayerName('rounded-rect', otherLayers);
+                    }
+                  } else if (sh.id === 'polygon') {
+                    patch.sides = selectedLayer.sides ?? 6;
+                    patch.cornerRadius = selectedLayer.cornerRadius ?? 0;
+                    if (isAutoShapeName(selectedLayer.name)) {
+                      patch.name = generateNextShapeLayerName('polygon', otherLayers);
+                    }
+                  } else if (sh.id === 'star') {
+                    patch.starPoints = selectedLayer.starPoints ?? 5;
+                    patch.innerRadius = selectedLayer.innerRadius ?? 45;
+                    if (isAutoShapeName(selectedLayer.name)) {
+                      patch.name = generateNextShapeLayerName('star', otherLayers);
+                    }
+                  } else if (sh.id === 'arrow') {
+                    patch.arrowStart = Boolean(selectedLayer.arrowStart);
+                    patch.arrowEnd = selectedLayer.arrowEnd !== false;
+                    patch.arrowHeadSize = selectedLayer.arrowHeadSize || 16;
+                    if (isAutoShapeName(selectedLayer.name)) {
+                      patch.name = generateNextShapeLayerName('arrow', otherLayers);
+                    }
+                  } else if (sh.id === 'custom-shape') {
+                    const preset = getCustomShapePreset(selectedLayer.customShapeId);
+                    patch.customShapeId = preset.id;
+                    patch.customPathTemplate = preset.pathTemplate;
+                    if (isAutoShapeName(selectedLayer.name)) {
+                      patch.name = generateNextShapeLayerName('custom-shape', otherLayers, preset.id);
+                    }
+                  } else if (isAutoShapeName(selectedLayer.name)) {
+                    patch.name = generateNextShapeLayerName(sh.id, otherLayers);
+                  }
+                  onUpdateLayer(selectedLayer.id, patch, true);
+                }}
                 title={sh.label}
               >
                 <Icon size={16} />
@@ -2352,41 +2605,45 @@ export function PropertiesPanel({
         </div>
       </div>
 
-      {/* Fill Color */}
-      <div className={styles.propertyRow}>
-        <label className={styles.fieldLabel}>Fill Color</label>
-        <div
-          className={styles.colorPickerTrigger}
-          onClick={() => shapeFillInputRef.current?.click()}
-        >
+      {/* Fill Color (for area shapes) */}
+      {selectedLayer.shapeType !== 'line' && selectedLayer.shapeType !== 'arrow' && (
+        <div className={styles.propertyRow}>
+          <label className={styles.fieldLabel}>Fill Color</label>
           <div
-            className={`${styles.colorSwatchPreview} ${selectedLayer.fillColor === 'transparent' ? styles.checkerPattern : ''
-              }`}
-            style={{
-              backgroundColor:
-                selectedLayer.fillColor !== 'transparent' ? selectedLayer.fillColor : 'transparent',
-            }}
-          />
-          <span className={styles.colorHexCode}>
-            {selectedLayer.fillColor ? selectedLayer.fillColor.toUpperCase() : '#ffffff'}
-          </span>
-          <input
-            ref={shapeFillInputRef}
-            type="color"
-            value={
-              selectedLayer.fillColor && selectedLayer.fillColor !== 'transparent'
-                ? selectedLayer.fillColor
-                : '#ffffff'
-            }
-            onChange={(e) => onUpdateLayer(selectedLayer.id, { fillColor: e.target.value }, true)}
-            className={styles.hiddenColorPicker}
-          />
+            className={styles.colorPickerTrigger}
+            onClick={() => shapeFillInputRef.current?.click()}
+          >
+            <div
+              className={`${styles.colorSwatchPreview} ${selectedLayer.fillColor === 'transparent' ? styles.checkerPattern : ''
+                }`}
+              style={{
+                backgroundColor:
+                  selectedLayer.fillColor !== 'transparent' ? selectedLayer.fillColor : 'transparent',
+              }}
+            />
+            <span className={styles.colorHexCode}>
+              {selectedLayer.fillColor ? selectedLayer.fillColor.toUpperCase() : '#ffffff'}
+            </span>
+            <input
+              ref={shapeFillInputRef}
+              type="color"
+              value={
+                selectedLayer.fillColor && selectedLayer.fillColor !== 'transparent'
+                  ? selectedLayer.fillColor
+                  : '#ffffff'
+              }
+              onChange={(e) => onUpdateLayer(selectedLayer.id, { fillColor: e.target.value }, true)}
+              className={styles.hiddenColorPicker}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Stroke Color & Width */}
       <div className={styles.propertyRow}>
-        <label className={styles.fieldLabel}>Stroke & Width</label>
+        <label className={styles.fieldLabel}>
+          {selectedLayer.shapeType === 'line' || selectedLayer.shapeType === 'arrow' ? 'Stroke Color & Weight' : 'Stroke & Width'}
+        </label>
         <div className={styles.strokeControlsInline}>
           <div
             className={styles.colorPickerTrigger}
@@ -2408,39 +2665,321 @@ export function PropertiesPanel({
             />
           </div>
 
-          <select
-            value={selectedLayer.strokeWidth || 2}
+          <input
+            type="number"
+            min={selectedLayer.shapeType === 'line' || selectedLayer.shapeType === 'arrow' ? '1' : '0'}
+            max="50"
+            value={selectedLayer.strokeWidth ?? 2}
             onChange={(e) =>
-              onUpdateLayer(selectedLayer.id, { strokeWidth: parseInt(e.target.value, 10) }, true)
+              onUpdateLayer(
+                selectedLayer.id,
+                {
+                  strokeWidth: Math.max(
+                    selectedLayer.shapeType === 'line' || selectedLayer.shapeType === 'arrow' ? 1 : 0,
+                    parseInt(e.target.value, 10) || 0
+                  ),
+                },
+                true
+              )
             }
             className={styles.strokeWidthSelect}
-          >
-            <option value={0}>0 px (None)</option>
-            <option value={1}>1 px</option>
-            <option value={2}>2 px</option>
-            <option value={4}>4 px</option>
-            <option value={8}>8 px</option>
-          </select>
+            data-testid="prop-shape-stroke-width"
+          />
         </div>
       </div>
 
-      {/* Rounded Rect Border Radius */}
+      {/* Rounded Rect Border Radius (never applied to normal Rectangle) */}
       {selectedLayer.shapeType === 'rounded-rect' && (
         <div className={styles.sliderFieldGroup}>
           <div className={styles.sliderLabelRow}>
             <label className={styles.fieldLabel}>Corner Radius</label>
-            <span className={styles.sliderValueBadge}>{selectedLayer.borderRadius || 16} px</span>
+            <span className={styles.sliderValueBadge}>{selectedLayer.borderRadius ?? 16} px</span>
           </div>
           <input
             type="range"
-            min="2"
-            max="60"
-            value={selectedLayer.borderRadius || 16}
-            onChange={(e) =>
-              onUpdateLayer(selectedLayer.id, { borderRadius: parseInt(e.target.value, 10) }, true)
-            }
+            min="0"
+            max="200"
+            value={selectedLayer.borderRadius ?? 16}
+            onChange={(e) => {
+              const val = Math.max(0, Math.min(200, parseInt(e.target.value, 10) || 0));
+              onUpdateLayer(
+                selectedLayer.id,
+                { borderRadius: val, cornerRadii: { tl: val, tr: val, br: val, bl: val } },
+                true
+              );
+            }}
             className={styles.rangeTrack}
+            data-testid="prop-rounded-rect-radius"
           />
+        </div>
+      )}
+
+      {/* Polygon Layer Geometry */}
+      {selectedLayer.shapeType === 'polygon' && (
+        <>
+          <div className={styles.sliderFieldGroup}>
+            <div className={styles.sliderLabelRow}>
+              <label className={styles.fieldLabel}>Sides</label>
+              <span className={styles.sliderValueBadge}>{selectedLayer.sides ?? selectedLayer.polygonSides ?? 6}</span>
+            </div>
+            <input
+              type="range"
+              min="3"
+              max="24"
+              value={selectedLayer.sides ?? selectedLayer.polygonSides ?? 6}
+              onChange={(e) =>
+                onUpdateLayer(
+                  selectedLayer.id,
+                  { sides: Math.max(3, Math.min(24, parseInt(e.target.value, 10) || 3)) },
+                  true
+                )
+              }
+              className={styles.rangeTrack}
+              data-testid="prop-polygon-sides"
+            />
+          </div>
+          <div className={styles.sliderFieldGroup}>
+            <div className={styles.sliderLabelRow}>
+              <label className={styles.fieldLabel}>Corner Smoothness</label>
+              <span className={styles.sliderValueBadge}>{selectedLayer.cornerRadius ?? 0} px</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="80"
+              value={selectedLayer.cornerRadius ?? 0}
+              onChange={(e) =>
+                onUpdateLayer(
+                  selectedLayer.id,
+                  { cornerRadius: Math.max(0, parseInt(e.target.value, 10) || 0) },
+                  true
+                )
+              }
+              className={styles.rangeTrack}
+              data-testid="prop-polygon-corner"
+            />
+          </div>
+        </>
+      )}
+
+      {/* Star Layer Geometry */}
+      {selectedLayer.shapeType === 'star' && (
+        <>
+          <div className={styles.sliderFieldGroup}>
+            <div className={styles.sliderLabelRow}>
+              <label className={styles.fieldLabel}>Points</label>
+              <span className={styles.sliderValueBadge}>{selectedLayer.starPoints ?? 5}</span>
+            </div>
+            <input
+              type="range"
+              min="3"
+              max="24"
+              value={selectedLayer.starPoints ?? 5}
+              onChange={(e) =>
+                onUpdateLayer(
+                  selectedLayer.id,
+                  { starPoints: Math.max(3, Math.min(24, parseInt(e.target.value, 10) || 5)) },
+                  true
+                )
+              }
+              className={styles.rangeTrack}
+              data-testid="prop-star-points"
+            />
+          </div>
+          <div className={styles.sliderFieldGroup}>
+            <div className={styles.sliderLabelRow}>
+              <label className={styles.fieldLabel}>Inner Radius</label>
+              <span className={styles.sliderValueBadge}>{selectedLayer.innerRadius ?? 45}%</span>
+            </div>
+            <input
+              type="range"
+              min="10"
+              max="90"
+              value={selectedLayer.innerRadius ?? 45}
+              onChange={(e) =>
+                onUpdateLayer(
+                  selectedLayer.id,
+                  { innerRadius: Math.max(10, Math.min(90, parseInt(e.target.value, 10) || 45)) },
+                  true
+                )
+              }
+              className={styles.rangeTrack}
+              data-testid="prop-star-inner"
+            />
+          </div>
+        </>
+      )}
+
+      {/* Line & Arrow Endpoints + Arrowheads */}
+      {(selectedLayer.shapeType === 'line' || selectedLayer.shapeType === 'arrow') && (() => {
+        const w = selectedLayer.width || 100;
+        const h = selectedLayer.height || 24;
+        const sx = Math.round((selectedLayer.x || 0) + (selectedLayer.lineX1 ?? 0) * w);
+        const sy = Math.round((selectedLayer.y || 0) + (selectedLayer.lineY1 ?? 0.5) * h);
+        const ex = Math.round((selectedLayer.x || 0) + (selectedLayer.lineX2 ?? 1) * w);
+        const ey = Math.round((selectedLayer.y || 0) + (selectedLayer.lineY2 ?? 0.5) * h);
+        const applyEndpoints = (nsx, nsy, nex, ney) => {
+          const minDim = Math.max(24, (selectedLayer.strokeWidth || 3) * 2 + 12);
+          const box = computeLineBoxAndEndpoints(nsx, nsy, nex, ney, minDim);
+          onUpdateLayer(
+            selectedLayer.id,
+            {
+              x: box.left,
+              y: box.top,
+              width: box.width,
+              height: box.height,
+              lineX1: box.lineX1,
+              lineY1: box.lineY1,
+              lineX2: box.lineX2,
+              lineY2: box.lineY2,
+            },
+            true
+          );
+        };
+        return (
+          <>
+            <div className={styles.fieldGroup}>
+              <div className={styles.labelWithActionRow}>
+                <label className={styles.fieldLabel} style={{ marginBottom: 0 }}>Endpoints (Canvas px)</label>
+                <button
+                  type="button"
+                  className={styles.fitWidthLinkBtn}
+                  onClick={() => applyEndpoints(ex, ey, sx, sy)}
+                >
+                  <ArrowRightLeft size={11} style={{ marginRight: 3 }} />
+                  Flip
+                </button>
+              </div>
+              <div className={styles.gridTwoCols}>
+                <div className={styles.fieldGroup}>
+                  <label className={styles.fieldLabel}>Start X</label>
+                  <input
+                    type="number"
+                    value={sx}
+                    onChange={(e) => applyEndpoints(parseInt(e.target.value, 10) || 0, sy, ex, ey)}
+                    className={styles.numberInput}
+                    data-testid="prop-line-x1"
+                  />
+                </div>
+                <div className={styles.fieldGroup}>
+                  <label className={styles.fieldLabel}>Start Y</label>
+                  <input
+                    type="number"
+                    value={sy}
+                    onChange={(e) => applyEndpoints(sx, parseInt(e.target.value, 10) || 0, ex, ey)}
+                    className={styles.numberInput}
+                    data-testid="prop-line-y1"
+                  />
+                </div>
+                <div className={styles.fieldGroup}>
+                  <label className={styles.fieldLabel}>End X</label>
+                  <input
+                    type="number"
+                    value={ex}
+                    onChange={(e) => applyEndpoints(sx, sy, parseInt(e.target.value, 10) || 0, ey)}
+                    className={styles.numberInput}
+                    data-testid="prop-line-x2"
+                  />
+                </div>
+                <div className={styles.fieldGroup}>
+                  <label className={styles.fieldLabel}>End Y</label>
+                  <input
+                    type="number"
+                    value={ey}
+                    onChange={(e) => applyEndpoints(sx, sy, ex, parseInt(e.target.value, 10) || 0)}
+                    className={styles.numberInput}
+                    data-testid="prop-line-y2"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {selectedLayer.shapeType === 'arrow' && (
+              <>
+                <div className={styles.fieldGroup}>
+                  <label className={styles.fieldLabel}>Arrowheads</label>
+                  <div className={styles.gridTwoCols}>
+                    <button
+                      type="button"
+                      className={`${styles.secondaryActionBtn} ${selectedLayer.arrowStart ? styles.shapeOptionActive : ''}`}
+                      onClick={() =>
+                        onUpdateLayer(selectedLayer.id, { arrowStart: !selectedLayer.arrowStart }, true)
+                      }
+                      data-testid="prop-arrow-start-toggle"
+                    >
+                      <span>Start: {selectedLayer.arrowStart ? 'On' : 'Off'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.secondaryActionBtn} ${selectedLayer.arrowEnd !== false ? styles.shapeOptionActive : ''}`}
+                      onClick={() =>
+                        onUpdateLayer(selectedLayer.id, { arrowEnd: selectedLayer.arrowEnd === false }, true)
+                      }
+                      data-testid="prop-arrow-end-toggle"
+                    >
+                      <span>End: {selectedLayer.arrowEnd !== false ? 'On' : 'Off'}</span>
+                    </button>
+                  </div>
+                </div>
+                <div className={styles.sliderFieldGroup}>
+                  <div className={styles.sliderLabelRow}>
+                    <label className={styles.fieldLabel}>Arrowhead Size</label>
+                    <span className={styles.sliderValueBadge}>{selectedLayer.arrowHeadSize ?? 16} px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="6"
+                    max="64"
+                    value={selectedLayer.arrowHeadSize ?? 16}
+                    onChange={(e) =>
+                      onUpdateLayer(
+                        selectedLayer.id,
+                        { arrowHeadSize: Math.max(6, parseInt(e.target.value, 10) || 16) },
+                        true
+                      )
+                    }
+                    className={styles.rangeTrack}
+                    data-testid="prop-arrow-head-size"
+                  />
+                </div>
+              </>
+            )}
+          </>
+        );
+      })()}
+
+      {/* Custom Shape Vector Library */}
+      {selectedLayer.shapeType === 'custom-shape' && (
+        <div className={styles.fieldGroup}>
+          <label className={styles.fieldLabel}>Custom Vector Shape</label>
+          <div className={styles.shapesGrid}>
+            {CUSTOM_SHAPE_PRESETS.map((preset) => {
+              const isChosen = (selectedLayer.customShapeId || 'heart') === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`${styles.shapeOptionBtn} ${isChosen ? styles.shapeOptionActive : ''}`}
+                  onClick={() =>
+                    onUpdateLayer(
+                      selectedLayer.id,
+                      {
+                        customShapeId: preset.id,
+                        customPathTemplate: preset.pathTemplate,
+                        name: preset.label,
+                      },
+                      true
+                    )
+                  }
+                  title={preset.label}
+                >
+                  <svg width="16" height="16" viewBox="0 0 100 100" fill="currentColor">
+                    <path d={preset.pathTemplate} />
+                  </svg>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 

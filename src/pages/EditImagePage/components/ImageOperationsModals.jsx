@@ -1,255 +1,236 @@
-import { useState, useEffect } from 'react';
-import { Info, Sliders, Palette, X, Check } from 'lucide-react';
-import styles from './UnsavedChangesModal.module.css';
+import { useState, useEffect, useRef } from 'react';
+import { Info, Sliders, Palette, Check } from 'lucide-react';
+import { modalStyles, ModalHeader, ModalFooter, useModalBehavior } from './ModalSystem';
+import styles from './ImageOperationsModals.module.css';
 
 /**
  * Image Information Modal
  */
 export function ImageInfoModal({ isOpen, onClose, documentInfo }) {
-  // Escape is disabled to prevent accidental dismissal
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(e) {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
+  const dialogRef = useRef(null);
+
+  useModalBehavior({
+    isOpen: Boolean(isOpen && documentInfo),
+    dialogRef,
+    trapFocus: true,
+    preventEscapeClose: true,
+    onEnter: onClose,
+  });
 
   if (!isOpen || !documentInfo) return null;
 
-  const { name, width, height, layersCount, colorSpace = 'sRGB', bitDepth = '8-bit' } = documentInfo;
+  const {
+    name,
+    width = 0,
+    height = 0,
+    layersCount = 0,
+    resolution = 72,
+    colorSpace = 'sRGB',
+    bitDepth = '8-bit',
+  } = documentInfo;
   const megaPixels = ((width * height) / 1000000).toFixed(2);
+  const estMb = ((width * height * 4) / (1024 * 1024)).toFixed(2);
   const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
-  const div = gcd(width, height) || 1;
+  const div = gcd(Math.round(width), Math.round(height)) || 1;
   const aspect = `${Math.round(width / div)}:${Math.round(height / div)}`;
 
+  const rows = [
+    { label: 'Document Name', value: name || 'Untitled Document' },
+    { label: 'Dimensions', value: `${width} × ${height} px` },
+    { label: 'Resolution', value: `${resolution} PPI` },
+    { label: 'Megapixels / Size', value: `${megaPixels} MP (~${estMb} MB)` },
+    { label: 'Aspect Ratio', value: aspect },
+    { label: 'Layers', value: `${layersCount} layer(s)` },
+    { label: 'Color Mode', value: `RGB / ${bitDepth}` },
+    { label: 'Color Profile', value: `${colorSpace} IEC61966-2.1` },
+  ];
+
   return (
-    <div className={styles.modalBackdrop} data-testid="modal-image-info">
-      <div className={styles.modalCard} onClick={(e) => e.stopPropagation()} style={{ maxWidth: '440px' }}>
-        <div className={styles.modalHeader} style={{ alignItems: 'center' }}>
-          <div className={styles.iconCircle} style={{ background: '#2c2c2c', color: '#ffffff' }}>
-            <Info size={20} />
+    <div
+      className={modalStyles.modalBackdrop}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="image-info-title"
+      data-testid="modal-image-info"
+    >
+      <div
+        ref={dialogRef}
+        className={`${modalStyles.modalCard} ${styles.compactCard}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <ModalHeader
+          icon={Info}
+          title="Image Information"
+          subtitle="Document properties & technical specs"
+          titleId="image-info-title"
+          onClose={onClose}
+          closeTestId="btn-close-image-info-x"
+        />
+
+        <div className={modalStyles.modalBody}>
+          <div className={styles.specTable}>
+            {rows.map((r) => (
+              <div key={r.label} className={styles.specRow}>
+                <span className={styles.specLabel}>{r.label}</span>
+                <span className={styles.specValue}>{r.value}</span>
+              </div>
+            ))}
           </div>
-          <div style={{ flex: 1 }}>
-            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>
-              Image Information
-            </h3>
-            <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>
-              Document properties & specifications
-            </p>
-          </div>
+        </div>
+
+        <ModalFooter>
           <button
             type="button"
+            className={modalStyles.btnPrimary}
             onClick={onClose}
-            style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#94a3b8' }}
-            aria-label="Close"
+            data-testid="btn-close-image-info"
           >
-            <X size={18} />
+            <Check size={14} />
+            <span>OK</span>
           </button>
-        </div>
-
-        <div style={{ padding: '0.75rem 1.25rem 1.25rem 1.25rem' }}>
-          <div
-            style={{
-              background: '#f8fafc',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              padding: '0.75rem 1rem',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-              fontSize: '0.82rem',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#64748b', fontWeight: 500 }}>Document Name:</span>
-              <span style={{ color: '#0f172a', fontWeight: 600 }}>{name || 'Untitled Document'}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#64748b', fontWeight: 500 }}>Dimensions:</span>
-              <span style={{ color: '#0f172a', fontWeight: 600 }}>{width} × {height} pixels</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#64748b', fontWeight: 500 }}>Megapixels:</span>
-              <span style={{ color: '#0f172a', fontWeight: 600 }}>{megaPixels} MP</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#64748b', fontWeight: 500 }}>Aspect Ratio:</span>
-              <span style={{ color: '#0f172a', fontWeight: 600 }}>{aspect}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#64748b', fontWeight: 500 }}>Layers:</span>
-              <span style={{ color: '#0f172a', fontWeight: 600 }}>{layersCount} layer(s)</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#64748b', fontWeight: 500 }}>Color Mode:</span>
-              <span style={{ color: '#0f172a', fontWeight: 600 }}>RGB / {bitDepth}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#64748b', fontWeight: 500 }}>Color Profile:</span>
-              <span style={{ color: '#0f172a', fontWeight: 600 }}>{colorSpace} IEC61966-2.1</span>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
-            <button
-              type="button"
-              onClick={onClose}
-              data-testid="btn-close-image-info"
-              style={{
-                backgroundColor: '#ffffff',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '7px 18px',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              OK
-            </button>
-          </div>
-        </div>
+        </ModalFooter>
       </div>
     </div>
   );
 }
 
 /**
- * Image Resolution Modal
+ * Image Resolution Modal (Interactive Print Density Calculator & Document PPI Setter)
  */
-export function ImageResolutionModal({ isOpen, onClose, currentWidth, currentHeight }) {
-  const [resolution, setResolution] = useState(72);
+export function ImageResolutionModal({
+  isOpen,
+  onClose,
+  currentWidth = 800,
+  currentHeight = 600,
+  currentResolution = 72,
+  onApplyResolution,
+}) {
+  const dialogRef = useRef(null);
+  const [resolution, setResolution] = useState(currentResolution || 72);
 
-  // Escape is disabled to prevent accidental dismissal
   useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(e) {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+    if (isOpen) {
+      setResolution(currentResolution || 72);
     }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
+  }, [isOpen, currentResolution]);
+
+  const handleConfirm = () => {
+    const clamped = Math.max(10, Math.min(2400, Number(resolution) || 72));
+    onApplyResolution?.(clamped);
+    onClose?.();
+  };
+
+  useModalBehavior({
+    isOpen,
+    dialogRef,
+    trapFocus: true,
+    preventEscapeClose: true,
+    onEnter: handleConfirm,
+  });
 
   if (!isOpen) return null;
 
-  const widthInches = (currentWidth / resolution).toFixed(2);
-  const heightInches = (currentHeight / resolution).toFixed(2);
+  const safeRes = Math.max(1, Number(resolution) || 72);
+  const widthInches = (currentWidth / safeRes).toFixed(2);
+  const heightInches = (currentHeight / safeRes).toFixed(2);
   const widthCm = (parseFloat(widthInches) * 2.54).toFixed(2);
   const heightCm = (parseFloat(heightInches) * 2.54).toFixed(2);
 
   return (
-    <div className={styles.modalBackdrop} data-testid="modal-image-resolution">
-      <div className={styles.modalCard} onClick={(e) => e.stopPropagation()} style={{ maxWidth: '440px' }}>
-        <div className={styles.modalHeader} style={{ alignItems: 'center' }}>
-          <div className={styles.iconCircle} style={{ background: '#2c2c2c', color: '#ffffff' }}>
-            <Sliders size={20} />
-          </div>
-          <div style={{ flex: 1 }}>
-            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>
-              Image Resolution
-            </h3>
-            <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>
-              Pixel density & physical print dimensions
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#94a3b8' }}
-            aria-label="Close"
-          >
-            <X size={18} />
-          </button>
-        </div>
+    <div
+      className={modalStyles.modalBackdrop}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="image-res-title"
+      data-testid="modal-image-resolution"
+    >
+      <div
+        ref={dialogRef}
+        className={`${modalStyles.modalCard} ${styles.compactCard}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <ModalHeader
+          icon={Sliders}
+          title="Image Resolution"
+          subtitle="Pixel density & physical print dimensions"
+          titleId="image-res-title"
+          onClose={onClose}
+          closeTestId="btn-close-resolution-x"
+        />
 
-        <div style={{ padding: '0.75rem 1.25rem 1.25rem 1.25rem' }}>
-          <div style={{ marginBottom: '1rem' }}>
-            <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-              Resolution (Pixels / Inch):
+        <div className={modalStyles.modalBody}>
+          <div>
+            <label className={modalStyles.fieldLabel} htmlFor="resolution-custom-ppi">
+              Resolution (Pixels / Inch)
             </label>
-            <div style={{ display: 'flex', gap: '8px' }}>
+            <div className={styles.ppiPresetsRow}>
               {[
-                { label: '72 PPI (Screen / Web)', val: 72 },
-                { label: '150 PPI (Medium Print)', val: 150 },
-                { label: '300 PPI (High-Res Print)', val: 300 },
+                { label: '72 PPI', desc: 'Web / Screen', val: 72 },
+                { label: '150 PPI', desc: 'Medium Print', val: 150 },
+                { label: '300 PPI', desc: 'High Print', val: 300 },
               ].map((opt) => (
                 <button
                   key={opt.val}
                   type="button"
                   onClick={() => setResolution(opt.val)}
-                  style={{
-                    flex: 1,
-                    padding: '8px 4px',
-                    borderRadius: '6px',
-                    border: resolution === opt.val ? '2px solid #ffffff' : '1px solid var(--ed-border, #383838)',
-                    backgroundColor: resolution === opt.val ? 'var(--ed-bg-hover, #333333)' : 'var(--ed-bg-surface-alt, #262626)',
-                    color: resolution === opt.val ? '#ffffff' : '#475569',
-                    fontSize: '0.75rem',
-                    fontWeight: resolution === opt.val ? 700 : 500,
-                    cursor: 'pointer',
-                  }}
+                  className={`${styles.ppiChip} ${Number(resolution) === opt.val ? styles.ppiChipActive : ''}`}
+                  data-testid={`ppi-preset-${opt.val}`}
                 >
-                  {opt.val} PPI
+                  <span className={styles.ppiVal}>{opt.label}</span>
+                  <span className={styles.ppiDesc}>{opt.desc}</span>
                 </button>
               ))}
             </div>
-          </div>
-
-          <div
-            style={{
-              background: '#f8fafc',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              padding: '0.75rem 1rem',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
-              fontSize: '0.82rem',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#64748b' }}>Pixel Dimensions:</span>
-              <span style={{ color: '#0f172a', fontWeight: 600 }}>{currentWidth} × {currentHeight} px</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#64748b' }}>Print Size (Inches):</span>
-              <span style={{ color: '#0f172a', fontWeight: 600 }}>{widthInches}″ × {heightInches}″</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#64748b' }}>Print Size (Centimeters):</span>
-              <span style={{ color: '#0f172a', fontWeight: 600 }}>{widthCm} cm × {heightCm} cm</span>
+            <div className={modalStyles.inputWithSuffix} style={{ marginTop: '8px' }}>
+              <input
+                id="resolution-custom-ppi"
+                type="number"
+                min="10"
+                max="2400"
+                value={resolution}
+                onChange={(e) => setResolution(e.target.value)}
+                className={modalStyles.numberInput}
+                data-testid="input-resolution-ppi"
+              />
+              <span className={modalStyles.inputSuffix}>PPI</span>
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
-            <button
-              type="button"
-              onClick={onClose}
-              data-testid="btn-close-resolution"
-              style={{
-                backgroundColor: '#ffffff',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '7px 18px',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              OK
-            </button>
+          <div className={styles.specTable}>
+            <div className={styles.specRow}>
+              <span className={styles.specLabel}>Pixel Dimensions</span>
+              <span className={styles.specValue}>{currentWidth} × {currentHeight} px</span>
+            </div>
+            <div className={styles.specRow}>
+              <span className={styles.specLabel}>Print Size (Inches)</span>
+              <span className={styles.specValue}>{widthInches}″ × {heightInches}″</span>
+            </div>
+            <div className={styles.specRow}>
+              <span className={styles.specLabel}>Print Size (Centimeters)</span>
+              <span className={styles.specValue}>{widthCm} cm × {heightCm} cm</span>
+            </div>
           </div>
         </div>
+
+        <ModalFooter>
+          <button
+            type="button"
+            className={modalStyles.btnSecondary}
+            onClick={onClose}
+            data-testid="btn-cancel-resolution"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className={modalStyles.btnPrimary}
+            onClick={handleConfirm}
+            data-testid="btn-close-resolution"
+          >
+            <Check size={14} />
+            <span>OK</span>
+          </button>
+        </ModalFooter>
       </div>
     </div>
   );
@@ -265,150 +246,131 @@ export function CanvasBackgroundModal({
   currentColor = '#ffffff',
   onApply,
 }) {
+  const dialogRef = useRef(null);
+  const colorInputRef = useRef(null);
   const [selectedOpt, setSelectedOpt] = useState(currentOption);
   const [customColor, setCustomColor] = useState(currentColor || '#ffffff');
 
-  // Escape is disabled to prevent accidental dismissal
   useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(e) {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+    if (isOpen) {
+      setSelectedOpt(currentOption || 'transparent');
+      setCustomColor(currentColor || '#ffffff');
     }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
+  }, [isOpen, currentOption, currentColor]);
+
+  const handleConfirm = () => {
+    onApply?.(selectedOpt, customColor);
+    onClose?.();
+  };
+
+  useModalBehavior({
+    isOpen,
+    dialogRef,
+    trapFocus: true,
+    preventEscapeClose: true,
+    onEnter: handleConfirm,
+  });
 
   if (!isOpen) return null;
 
   return (
-    <div className={styles.modalBackdrop} data-testid="modal-canvas-background">
-      <div className={styles.modalCard} onClick={(e) => e.stopPropagation()} style={{ maxWidth: '420px' }}>
-        <div className={styles.modalHeader} style={{ alignItems: 'center' }}>
-          <div className={styles.iconCircle} style={{ background: '#2c2c2c', color: '#ffffff' }}>
-            <Palette size={20} />
+    <div
+      className={modalStyles.modalBackdrop}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="canvas-bg-title"
+      data-testid="modal-canvas-background"
+    >
+      <div
+        ref={dialogRef}
+        className={`${modalStyles.modalCard} ${styles.compactCard}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <ModalHeader
+          icon={Palette}
+          title="Canvas Background"
+          subtitle="Choose document canvas backdrop fill"
+          titleId="canvas-bg-title"
+          onClose={onClose}
+          closeTestId="btn-close-canvas-bg-x"
+        />
+
+        <div className={modalStyles.modalBody}>
+          <div className={styles.bgList}>
+            {[
+              { id: 'transparent', label: 'Transparent (Checkerboard)', swatch: 'checker' },
+              { id: 'white', label: 'White (#FFFFFF)', swatch: '#ffffff' },
+              { id: 'black', label: 'Black (#000000)', swatch: '#000000' },
+              { id: 'custom', label: 'Custom Color', swatch: customColor },
+            ].map((opt) => {
+              const isSel = selectedOpt === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSelectedOpt(opt.id)}
+                  className={`${styles.bgChoiceCard} ${isSel ? styles.bgChoiceCardActive : ''}`}
+                  data-testid={`canvas-bg-opt-${opt.id}`}
+                >
+                  <span
+                    className={`${styles.bgSwatch} ${opt.swatch === 'checker' ? styles.checkerSwatch : ''}`}
+                    style={opt.swatch !== 'checker' ? { backgroundColor: opt.swatch } : undefined}
+                    aria-hidden="true"
+                  />
+                  <span className={styles.bgLabel}>{opt.label}</span>
+                  <span className={`${styles.radioDot} ${isSel ? styles.radioDotActive : ''}`} />
+                </button>
+              );
+            })}
           </div>
-          <div style={{ flex: 1 }}>
-            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>
-              Canvas Background
-            </h3>
-            <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>
-              Choose document canvas backdrop
-            </p>
-          </div>
+
+          {selectedOpt === 'custom' && (
+            <div className={styles.customPickerRow}>
+              <button
+                type="button"
+                className={styles.customColorBtn}
+                style={{ backgroundColor: customColor }}
+                onClick={() => colorInputRef.current?.click()}
+                aria-label="Choose custom hex color"
+              />
+              <input
+                ref={colorInputRef}
+                type="color"
+                value={customColor}
+                onChange={(e) => setCustomColor(e.target.value)}
+                className={styles.hiddenColorInput}
+              />
+              <input
+                type="text"
+                value={customColor}
+                onChange={(e) => setCustomColor(e.target.value)}
+                className={`${modalStyles.textInput} ${styles.hexInput}`}
+                aria-label="Custom color hex"
+              />
+            </div>
+          )}
+        </div>
+
+        <ModalFooter>
           <button
             type="button"
+            className={modalStyles.btnSecondary}
             onClick={onClose}
-            style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#94a3b8' }}
-            aria-label="Close"
+            data-testid="btn-cancel-canvas-bg"
           >
-            <X size={18} />
+            Cancel
           </button>
-        </div>
-
-        <div style={{ padding: '0.75rem 1.25rem 1.25rem 1.25rem' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '1rem' }}>
-            {[
-              { id: 'transparent', label: 'Transparent (Checkerboard)' },
-              { id: 'white', label: 'White (#FFFFFF)' },
-              { id: 'black', label: 'Black (#000000)' },
-              { id: 'custom', label: 'Custom Color' },
-            ].map((opt) => (
-              <label
-                key={opt.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  padding: '8px 12px',
-                  borderRadius: '6px',
-                  border: selectedOpt === opt.id ? '1px solid #ffffff' : '1px solid var(--ed-border, #383838)',
-                  background: selectedOpt === opt.id ? 'var(--ed-bg-hover, #333333)' : 'var(--ed-bg-surface-alt, #262626)',
-                  cursor: 'pointer',
-                  fontSize: '0.82rem',
-                  fontWeight: selectedOpt === opt.id ? 600 : 400,
-                  color: selectedOpt === opt.id ? '#ffffff' : '#334155',
-                }}
-              >
-                <input
-                  type="radio"
-                  name="canvasBgOpt"
-                  checked={selectedOpt === opt.id}
-                  onChange={() => setSelectedOpt(opt.id)}
-                  style={{ accentColor: '#ffffff' }}
-                />
-                <span>{opt.label}</span>
-              </label>
-            ))}
-
-            {selectedOpt === 'custom' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '6px', paddingLeft: '8px' }}>
-                <input
-                  type="color"
-                  value={customColor}
-                  onChange={(e) => setCustomColor(e.target.value)}
-                  style={{ width: '40px', height: '32px', borderRadius: '4px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
-                />
-                <input
-                  type="text"
-                  value={customColor}
-                  onChange={(e) => setCustomColor(e.target.value)}
-                  style={{
-                    padding: '6px 10px',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    fontSize: '0.82rem',
-                    fontFamily: 'monospace',
-                    width: '100px',
-                  }}
-                />
-              </div>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-            <button
-              type="button"
-              onClick={onClose}
-              style={{
-                backgroundColor: '#f1f5f9',
-                color: '#475569',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '7px 14px',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onApply(selectedOpt, customColor);
-                onClose();
-              }}
-              data-testid="btn-apply-canvas-bg"
-              style={{
-                backgroundColor: '#ffffff',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '7px 18px',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Apply
-            </button>
-          </div>
-        </div>
+          <button
+            type="button"
+            className={modalStyles.btnPrimary}
+            onClick={handleConfirm}
+            data-testid="btn-apply-canvas-bg"
+          >
+            <Check size={14} />
+            <span>Apply</span>
+          </button>
+        </ModalFooter>
       </div>
     </div>
   );
 }
-

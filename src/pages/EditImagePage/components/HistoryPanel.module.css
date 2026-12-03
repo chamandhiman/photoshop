@@ -5,7 +5,7 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--ed-bg-surface, #ffffff);
+  background: var(--ed-bg-sidebar, #171A2D);
   box-sizing: border-box;
 }
 
@@ -13,8 +13,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.3rem 0.55rem;
-  border-bottom: 1px solid var(--ed-border, #f1eff8);
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--ed-border, #303650);
   gap: 0.4rem;
   min-height: 28px;
 }
@@ -113,13 +113,13 @@
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  min-height: 26px;
-  height: 26px;
-  max-height: 26px;
+  min-height: 28px;
+  height: 28px;
+  max-height: 28px;
   padding: 0 0.45rem;
-  border-radius: 3px;
-  border: 1px solid var(--ed-border, #eef0f4);
-  background: var(--ed-bg-surface, #ffffff);
+  border-radius: 5px;
+  border: 1px solid var(--ed-border, #303650);
+  background: var(--ed-bg-surface, #1D2138);
   cursor: pointer;
   text-align: left;
   transition: all 0.12s ease;
@@ -128,26 +128,26 @@
 }
 
 .historyItem:hover {
-  background: var(--ed-bg-hover, #505050);
-  border-color: var(--ed-border-strong, #555555);
+  background: var(--ed-bg-hover, #242942);
+  border-color: var(--ed-border-strong, #3F476B);
 }
 
 .itemCurrent {
-  background: var(--ed-bg-active, #555555) !important;
-  border-color: var(--ed-border-strong, #666666) !important;
-  box-shadow: none;
+  background: var(--ed-layer-selected-bg, rgba(135, 59, 250, 0.18)) !important;
+  border-color: var(--ed-layer-selected-border, #873BFA) !important;
+  box-shadow: var(--ed-layer-selected-shadow, none);
 }
 
 .itemFuture {
   opacity: 0.5;
-  background: var(--ed-bg-surface-alt, #383838);
+  background: var(--ed-bg-surface-alt, #15182B);
 }
 
 .stepIndicator {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--ed-bg-surface-alt, #383838);
+  background: var(--ed-bg-input, #252A43);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -158,14 +158,14 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.6875rem;
   font-weight: 700;
-  color: var(--ed-text-secondary, #64748b);
+  color: var(--ed-text-secondary, #AAB1CA);
 }
 
 .activeDot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--ed-accent, #ffffff);
+  background: var(--ed-accent, #873BFA);
 }
 
 .itemMeta {
@@ -179,23 +179,23 @@
 .itemLabel {
   font-size: 0.8125rem;
   font-weight: 700;
-  color: var(--ed-text-primary, #1e293b);
+  color: var(--ed-text-primary, #F5F6FF);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .itemCurrent .itemLabel {
-  color: var(--ed-accent, #ffffff);
+  color: #ffffff;
 }
 
 .itemDimensions {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.6875rem;
-  color: var(--ed-text-secondary, #64748b);
+  color: var(--ed-text-secondary, #AAB1CA);
 }
 
 .currentCheck {
-  color: var(--ed-accent, #ffffff);
+  color: var(--ed-accent-text, #C084FC);
   flex-shrink: 0;
 }

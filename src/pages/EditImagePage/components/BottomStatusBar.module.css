@@ -8,8 +8,8 @@
   min-height: 36px;
   max-height: 36px;
   width: 100%;
-  background: var(--ed-bg-surface, #ffffff);
-  border-top: 1px solid var(--ed-border, #e8e5f2);
+  background: var(--ed-bg-header, #101426);
+  border-top: 1px solid var(--ed-border, #303650);
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -156,7 +156,7 @@
 }
 
 .tabCloseBtnActive:hover {
-  background: #383838;
+  background: var(--ed-bg-hover, #242942);
   color: #ffffff;
 }
 
@@ -305,7 +305,7 @@
 }
 
 .zoomMenuItemActive {
-  background: #333333 !important;
+  background: var(--ed-accent-soft, rgba(135, 59, 250, 0.22)) !important;
   color: #ffffff !important;
   font-weight: 600;
 }
@@ -337,6 +337,7 @@
 }
 
 @media (max-width: 768px) {
+
   .statItem,
   .statDivider,
   .rightControls,

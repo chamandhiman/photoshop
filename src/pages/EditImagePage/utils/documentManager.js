@@ -3,23 +3,58 @@
  * Provides independent document state models, deep cloning, and cross-document transfer operations.
  */
 
+let layerIdSeq = 0;
+
 export function generateDocId() {
-  return 'doc_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+  layerIdSeq += 1;
+  return `doc_${Date.now()}_${layerIdSeq}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function generateLayerId() {
-  return 'layer_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+export function generateLayerId(prefix = 'layer') {
+  layerIdSeq += 1;
+  const safePrefix = String(prefix || 'layer').replace(/[^a-z0-9_-]/gi, '') || 'layer';
+  return `${safePrefix}_${Date.now()}_${layerIdSeq}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/**
+ * Generates a collision-free layer ID against existing layers.
+ */
+export function createUniqueLayerId(prefix = 'layer', existingLayers = []) {
+  const existingIds = new Set((existingLayers || []).map((l) => l?.id).filter(Boolean));
+  let candidate = generateLayerId(prefix);
+  while (existingIds.has(candidate)) {
+    candidate = generateLayerId(prefix);
+  }
+  return candidate;
+}
+
+/**
+ * Ensures every layer in a layer array has a unique ID.
+ */
+export function ensureUniqueLayerIds(layers = []) {
+  const seen = new Set();
+  return (layers || []).map((l) => {
+    if (!l) return l;
+    let id = l.id;
+    if (!id || seen.has(id)) {
+      do {
+        id = generateLayerId(l.type || 'layer');
+      } while (seen.has(id));
+    }
+    seen.add(id);
+    return id === l.id ? l : { ...l, id };
+  });
 }
 
 /**
  * Safely deep-clone a layer object, preserving all creative properties and assigning a new ID.
  */
-export function cloneLayerData(layer, newId = null) {
+export function cloneLayerData(layer, newId = null, existingLayers = []) {
   if (!layer) return null;
 
   const cloned = {
     ...JSON.parse(JSON.stringify(layer)),
-    id: newId || generateLayerId(),
+    id: newId || createUniqueLayerId(layer.type || 'layer', existingLayers),
   };
 
   // Ensure isBackground is false on transferred/copied layers so they remain movable

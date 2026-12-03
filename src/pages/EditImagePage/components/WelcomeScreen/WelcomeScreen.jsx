@@ -5,42 +5,47 @@ import {
   Image as ImageIcon,
   UploadCloud,
   Smartphone,
+  Layers,
+  ArrowRight,
 } from 'lucide-react';
 import { isExternalFileDrag, extractFilesFromEvent } from '@/utils/dragDropHelpers';
+import heroIllustration from '@/assets/images/photoshop-hero-illustration.png';
+import dropzoneWave from '@/assets/decorations/dropzone-wave.svg';
 import { NewProjectModal } from './NewProjectModal';
+import { TemplatesModal } from './TemplatesModal';
 import styles from './WelcomeScreen.module.css';
 
-// SVG Icons for Presets
-function InstagramIcon({ size = 16 }) {
+function InstagramIcon({ size = 20 }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <defs>
-        <radialGradient id="ig-grad" cx="20%" cy="100%" r="130%">
+        <linearGradient id="ps-ig-grad" x1="2" y1="22" x2="22" y2="2" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#ffda77" />
-          <stop offset="20%" stopColor="#f88344" />
-          <stop offset="60%" stopColor="#e1306c" />
+          <stop offset="30%" stopColor="#f88344" />
+          <stop offset="65%" stopColor="#e1306c" />
           <stop offset="100%" stopColor="#833ab4" />
-        </radialGradient>
+        </linearGradient>
       </defs>
-      <rect x="2" y="2" width="20" height="20" rx="5.5" stroke="url(#ig-grad)" strokeWidth="2.2" />
-      <circle cx="12" cy="12" r="4.2" stroke="url(#ig-grad)" strokeWidth="2.2" />
-      <circle cx="17.5" cy="6.5" r="1.3" fill="url(#ig-grad)" />
+      <rect x="2" y="2" width="20" height="20" rx="5.5" fill="url(#ps-ig-grad)" />
+      <rect x="5.5" y="5.5" width="13" height="13" rx="3.8" stroke="#FFFFFF" strokeWidth="1.7" />
+      <circle cx="12" cy="12" r="3.1" stroke="#FFFFFF" strokeWidth="1.7" />
+      <circle cx="16.1" cy="7.9" r="0.95" fill="#FFFFFF" />
     </svg>
   );
 }
 
-function YouTubeIcon({ size = 18 }) {
+function YouTubeIcon({ size = 21 }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <rect x="2" y="4" width="20" height="16" rx="4.5" fill="#EF4444" />
-      <polygon points="10,8.5 16,12 10,15.5" fill="#FFFFFF" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="1.5" y="4.5" width="21" height="15" rx="4.2" fill="#EF4444" />
+      <polygon points="10,8.7 16,12 10,15.3" fill="#FFFFFF" />
     </svg>
   );
 }
 
-function FacebookIcon({ size = 16 }) {
+function FacebookIcon({ size = 20 }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <circle cx="12" cy="12" r="10" fill="#2563EB" />
       <path
         d="M13.5 8H15V5.5H13C10.8 5.5 10 6.8 10 9V11H8V13.5H10V19H13V13.5H15.2L15.6 11H13V9.2C13.01 8.5 13.2 8 13.5 8Z"
@@ -50,57 +55,87 @@ function FacebookIcon({ size = 16 }) {
   );
 }
 
+function CustomSizeIcon({ size = 20 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect
+        x="3.5"
+        y="3.5"
+        width="17"
+        height="17"
+        rx="3"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeDasharray="3.2 2.6"
+      />
+    </svg>
+  );
+}
+
+const POPULAR_PRESETS = [
+  {
+    id: 'ig-post',
+    name: 'Instagram Post',
+    dims: '1080 × 1080',
+    width: 1080,
+    height: 1080,
+    featured: true,
+    icon: <InstagramIcon size={20} />,
+  },
+  {
+    id: 'ig-story',
+    name: 'Instagram Story',
+    dims: '1080 × 1920',
+    width: 1080,
+    height: 1920,
+    icon: <Smartphone size={19} color="#c084fc" />,
+  },
+  {
+    id: 'yt-thumb',
+    name: 'YouTube Thumbnail',
+    dims: '1280 × 720',
+    width: 1280,
+    height: 720,
+    icon: <YouTubeIcon size={21} />,
+  },
+  {
+    id: 'fb-cover',
+    name: 'Facebook Cover',
+    dims: '1640 × 664',
+    width: 1640,
+    height: 664,
+    icon: <FacebookIcon size={20} />,
+  },
+  {
+    id: 'custom',
+    name: 'Custom Size',
+    dims: 'Width × Height',
+    width: null,
+    height: null,
+    icon: <CustomSizeIcon size={19} />,
+  },
+];
+
 export function WelcomeScreen({
   onCreateBlankCanvas,
   onOpenFile,
   onOpenImage,
   onLoadFiles,
-  onImportPsdResult,
   isDragOver: externalDragOver = false,
 }) {
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false);
+  const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
   const [customPresetConfig, setCustomPresetConfig] = useState(null);
   const [localDragOver, setLocalDragOver] = useState(false);
 
   const fileInputRef = useRef(null);
 
-  // Popular Presets definitions
-  const POPULAR_PRESETS = [
-    {
-      id: 'ig-post',
-      name: 'Instagram Post',
-      dims: '1080 × 1080',
-      width: 1080,
-      height: 1080,
-      icon: <InstagramIcon size={16} />,
-    },
-    {
-      id: 'ig-story',
-      name: 'Instagram Story',
-      dims: '1080 × 1920',
-      width: 1080,
-      height: 1920,
-      icon: <Smartphone size={16} color="#b8b8b8" />,
-    },
-    {
-      id: 'yt-thumb',
-      name: 'YouTube Thumbnail',
-      dims: '1280 × 720',
-      width: 1280,
-      height: 720,
-      icon: <YouTubeIcon size={18} />,
-    },
-    {
-      id: 'fb-cover',
-      name: 'Facebook Cover',
-      dims: '1640 × 664',
-      width: 1640,
-      height: 664,
-      icon: <FacebookIcon size={16} />,
-    },
-  ];
+  const triggerOpenFile = () => {
+    if (onOpenFile) onOpenFile();
+    else if (onOpenImage) onOpenImage();
+    else if (fileInputRef.current) fileInputRef.current.click();
+  };
 
-  // Handle Preset Click
   const handlePresetClick = (preset) => {
     if (preset.width && preset.height) {
       onCreateBlankCanvas({
@@ -116,7 +151,6 @@ export function WelcomeScreen({
     }
   };
 
-  // Drag and drop handlers on the drop area
   const handleDragOverArea = (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -148,6 +182,13 @@ export function WelcomeScreen({
     }
   };
 
+  const handleCardKeyDown = (e, callback) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      callback();
+    }
+  };
+
   return (
     <div
       className={styles.welcomeScreenWrapper}
@@ -172,73 +213,86 @@ export function WelcomeScreen({
       }}
     >
       <div className={styles.welcomeContent}>
-        {/* TOP: 2 Compact Action Cards */}
-        <div className={styles.compactActionCardsRow} data-testid="welcome-action-cards">
-          {/* Card 1: New Project */}
-          <div
-            className={styles.compactActionCard}
-            onClick={() => {
-              setCustomPresetConfig(null);
-              setIsNewProjectOpen(true);
-            }}
-            data-testid="welcome-card-new-project"
-            id="start-blank-canvas-btn"
-          >
-            <div className={styles.compactActionIconBox}>
-              <Plus size={18} strokeWidth={2.5} />
-            </div>
-            <div className={styles.compactActionTextBox}>
-              <h3 className={styles.compactActionTitle}>New Project</h3>
-              <p className={styles.compactActionDesc}>Create a blank canvas</p>
+        {/* TOP: Hero Section */}
+        <section className={styles.heroSection} aria-label="Photoshop Studio welcome">
+          <div className={styles.heroTextCol}>
+            <h1 className={styles.heroHeading}>
+              Create, <span className={styles.heroGradientText}>Edit &amp; Design</span>
+            </h1>
+            <p className={styles.heroSubtitle}>
+              A powerful online Photoshop-like editor for your images, graphics and creative designs.
+            </p>
+
+            <div className={styles.heroActionsRow} data-testid="welcome-action-cards">
+              <button
+                type="button"
+                className={styles.primaryActionBtn}
+                onClick={() => {
+                  setCustomPresetConfig(null);
+                  setIsNewProjectOpen(true);
+                }}
+                data-testid="welcome-card-new-project"
+                id="start-blank-canvas-btn"
+              >
+                <Plus size={18} strokeWidth={2.4} aria-hidden="true" />
+                <span>New Project</span>
+              </button>
+
+              <button
+                type="button"
+                className={styles.secondaryActionBtn}
+                onClick={triggerOpenFile}
+                data-testid="welcome-card-open-file"
+                id="start-open-file-btn"
+              >
+                <FolderOpen size={17} strokeWidth={2} aria-hidden="true" />
+                <span>Open File</span>
+              </button>
             </div>
           </div>
 
-          {/* Card 2: Open File (Universal Image & PSD) */}
-          <div
-            className={styles.compactActionCard}
-            onClick={() => {
-              if (onOpenFile) onOpenFile();
-              else if (onOpenImage) onOpenImage();
-              else if (fileInputRef.current) fileInputRef.current.click();
-            }}
-            data-testid="welcome-card-open-file"
-            id="start-open-file-btn"
-          >
-            <div className={styles.compactActionIconBox}>
-              <FolderOpen size={18} strokeWidth={2.2} />
-            </div>
-            <div className={styles.compactActionTextBox}>
-              <h3 className={styles.compactActionTitle}>Open File</h3>
-              <p className={styles.compactActionDesc}>Open image or PSD project</p>
-            </div>
+          <div className={styles.heroArtCol}>
+            <img
+              src={heroIllustration}
+              alt="Photoshop Studio artwork with Ps emblem, brush, selection box, and layers"
+              className={styles.heroIllustration}
+            />
           </div>
-        </div>
+        </section>
 
-        {/* CENTER: Main Upload Area (Primary Visual Focus) */}
+        {/* CENTER: Wide Drag & Drop Upload Area */}
         <div
+          role="button"
+          tabIndex={0}
           className={`${styles.mainUploadBox} ${localDragOver || externalDragOver ? styles.mainUploadBoxActive : ''}`}
           onDragOver={handleDragOverArea}
           onDragLeave={handleDragLeaveArea}
           onDrop={handleDropFiles}
-          onClick={() => {
-            if (onOpenFile) onOpenFile();
-            else if (fileInputRef.current) fileInputRef.current.click();
-            else if (onOpenImage) onOpenImage();
-          }}
+          onClick={triggerOpenFile}
+          onKeyDown={(e) => handleCardKeyDown(e, triggerOpenFile)}
           data-testid="welcome-upload-dropzone"
           data-drag-drop-area="true"
           id="welcome-upload-dropzone"
+          aria-label="Drop your files here or browse files from your computer"
         >
-          <div className={styles.uploadIconCircle}>
-            <UploadCloud size={38} className={styles.uploadCloudIcon} />
+          <img
+            src={dropzoneWave}
+            alt=""
+            aria-hidden="true"
+            className={styles.dropzoneWaveBg}
+          />
+
+          <div className={styles.uploadForeground}>
+            <UploadCloud size={40} strokeWidth={1.85} className={styles.uploadCloudIcon} aria-hidden="true" />
+            <h2 className={styles.uploadHeading}>Drop your files here</h2>
+            <p className={styles.uploadSubtext}>
+              or <span className={styles.browseLink}>browse files</span> from your computer
+            </p>
+            <div className={styles.formatsBadge}>
+              <ImageIcon size={13} className={styles.formatsIcon} aria-hidden="true" />
+              <span>Supports PSD, JPG, PNG, WEBP, GIF, BMP, SVG and AVIF</span>
+            </div>
           </div>
-          <h2 className={styles.uploadHeading}>Drop your files here</h2>
-          <p className={styles.uploadSubtext}>
-            or <span className={styles.browseLink}>browse files</span> from your computer
-          </p>
-          <p className={styles.supportedFormatsText}>
-            Supports PSD, JPG, PNG, WEBP, GIF, BMP, SVG and AVIF.
-          </p>
         </div>
 
         <input
@@ -251,17 +305,31 @@ export function WelcomeScreen({
           data-testid="welcome-file-input"
         />
 
-        {/* BOTTOM: Small, Compact Social Media Presets */}
-        <div className={styles.presetsSection}>
+        {/* BOTTOM: Popular Canvas Sizes */}
+        <section className={styles.presetsSection} aria-label="Popular Canvas Sizes">
           <div className={styles.presetsHeaderRow}>
-            <span className={styles.presetsSectionLabel}>Popular Canvas Sizes</span>
+            <div className={styles.presetsTitleGroup}>
+              <Layers size={15} className={styles.presetsHeaderIcon} aria-hidden="true" />
+              <span className={styles.presetsSectionLabel}>Popular Canvas Sizes</span>
+            </div>
+
+            <button
+              type="button"
+              className={styles.viewAllSizesBtn}
+              onClick={() => setIsTemplatesOpen(true)}
+              data-testid="view-all-sizes-btn"
+            >
+              <span>View All Sizes</span>
+              <ArrowRight size={13} aria-hidden="true" />
+            </button>
           </div>
 
           <div className={styles.presetMiniCardsRow} data-testid="popular-presets-row">
             {POPULAR_PRESETS.map((p) => (
-              <div
+              <button
                 key={p.id}
-                className={styles.presetMiniCard}
+                type="button"
+                className={`${styles.presetMiniCard} ${p.featured ? styles.presetMiniCardFeatured : ''}`}
                 onClick={() => handlePresetClick(p)}
                 data-testid={`preset-card-${p.id}`}
                 title={`${p.name} (${p.dims})`}
@@ -271,13 +339,13 @@ export function WelcomeScreen({
                   <span className={styles.presetMiniName}>{p.name}</span>
                   <span className={styles.presetMiniDims}>{p.dims}</span>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
-        </div>
+        </section>
       </div>
 
-      {/* Dialog Modals */}
+      {/* Existing New Project Dialog */}
       <NewProjectModal
         isOpen={isNewProjectOpen}
         initialPreset={customPresetConfig}
@@ -289,6 +357,16 @@ export function WelcomeScreen({
           onCreateBlankCanvas(config);
           setIsNewProjectOpen(false);
           setCustomPresetConfig(null);
+        }}
+      />
+
+      {/* Existing All Canvas Sizes / Templates Dialog */}
+      <TemplatesModal
+        isOpen={isTemplatesOpen}
+        onClose={() => setIsTemplatesOpen(false)}
+        onSelectTemplate={(config) => {
+          onCreateBlankCanvas(config);
+          setIsTemplatesOpen(false);
         }}
       />
     </div>

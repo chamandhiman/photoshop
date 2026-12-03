@@ -1,355 +1,543 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import {
-  FilePlus,
-  X,
-  Lock,
-  Unlock,
+  FilePlus2,
   Sparkles,
+  Clock,
+  Heart,
+  Printer,
+  Globe,
+  Smartphone,
+  LayoutGrid,
+  Link2,
+  Unlink2,
+  Check,
 } from 'lucide-react';
+import { modalStyles, ModalHeader, ModalFooter, useModalBehavior } from '../ModalSystem';
 import styles from './NewProjectModal.module.css';
 
-// Legacy export for backwards compatibility
-export const POPULAR_PRESETS = [];
+const RECENT_STORAGE_KEY = 'ps_studio_recent_presets_v1';
+
+const CATEGORIES = [
+  { id: 'custom', label: 'Custom', icon: Sparkles },
+  { id: 'recent', label: 'Recent', icon: Clock },
+  { id: 'social', label: 'Social Media', icon: Heart },
+  { id: 'print', label: 'Print', icon: Printer },
+  { id: 'web', label: 'Web', icon: Globe },
+  { id: 'mobile', label: 'Mobile', icon: Smartphone },
+  { id: 'presets', label: 'Preset Sizes', icon: LayoutGrid },
+];
+
+const CATEGORY_PRESETS = {
+  social: [
+    { id: 'ig-post', label: 'Instagram Post', w: 1080, h: 1080, unit: 'px', dpi: 72 },
+    { id: 'ig-story', label: 'Instagram Story', w: 1080, h: 1920, unit: 'px', dpi: 72 },
+    { id: 'yt-thumb', label: 'YouTube Thumbnail', w: 1280, h: 720, unit: 'px', dpi: 72 },
+    { id: 'fb-cover', label: 'Facebook Cover', w: 1640, h: 664, unit: 'px', dpi: 72 },
+    { id: 'x-header', label: 'X / Banner', w: 1500, h: 500, unit: 'px', dpi: 72 },
+  ],
+  print: [
+    { id: 'a4-300', label: 'A4 Print', w: 2480, h: 3508, unit: 'px', dpi: 300 },
+    { id: 'letter-300', label: 'US Letter', w: 2550, h: 3300, unit: 'px', dpi: 300 },
+    { id: 'a5-300', label: 'A5 Flyer', w: 1748, h: 2480, unit: 'px', dpi: 300 },
+    { id: 'biz-card', label: 'Business Card', w: 1050, h: 600, unit: 'px', dpi: 300 },
+  ],
+  web: [
+    { id: 'fhd-1080', label: 'Full HD (16:9)', w: 1920, h: 1080, unit: 'px', dpi: 72 },
+    { id: 'web-hero', label: 'Web Hero', w: 1440, h: 900, unit: 'px', dpi: 72 },
+    { id: 'og-card', label: 'Open Graph', w: 1200, h: 630, unit: 'px', dpi: 72 },
+    { id: 'uhd-4k', label: '4K UHD', w: 3840, h: 2160, unit: 'px', dpi: 72 },
+  ],
+  mobile: [
+    { id: 'iphone-15', label: 'iPhone 15 Pro', w: 1179, h: 2556, unit: 'px', dpi: 300 },
+    { id: 'mobile-ui', label: 'Mobile Frame', w: 390, h: 844, unit: 'px', dpi: 72 },
+    { id: 'android-fhd', label: 'Android FHD+', w: 1080, h: 2400, unit: 'px', dpi: 300 },
+    { id: 'ipad-pro', label: 'Tablet Pro', w: 2048, h: 2732, unit: 'px', dpi: 150 },
+  ],
+  presets: [
+    { id: 'square-1080', label: 'Square 1080', w: 1080, h: 1080, unit: 'px', dpi: 72 },
+    { id: 'hd-1920', label: 'HD 1920×1080', w: 1920, h: 1080, unit: 'px', dpi: 72 },
+    { id: 'photo-4x6', label: 'Photo 6×4', w: 1800, h: 1200, unit: 'px', dpi: 300 },
+    { id: 'portrait-4x5', label: 'Portrait 4:5', w: 1080, h: 1350, unit: 'px', dpi: 72 },
+  ],
+};
+
+function pxToUnit(px, unit, dpi = 72) {
+  const num = Number(px) || 0;
+  if (unit === 'in') return Number((num / dpi).toFixed(2));
+  if (unit === 'cm') return Number(((num / dpi) * 2.54).toFixed(2));
+  if (unit === 'mm') return Number(((num / dpi) * 25.4).toFixed(1));
+  return Math.round(num);
+}
+
+function unitToPx(val, unit, dpi = 72) {
+  const num = parseFloat(val);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  if (unit === 'in') return Math.round(num * dpi);
+  if (unit === 'cm') return Math.round((num / 2.54) * dpi);
+  if (unit === 'mm') return Math.round((num / 25.4) * dpi);
+  return Math.round(num);
+}
+
+function loadRecentPresets() {
+  try {
+    const raw = localStorage.getItem(RECENT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentPreset(entry) {
+  try {
+    const cur = loadRecentPresets().filter(
+      (item) => !(item.w === entry.w && item.h === entry.h && item.dpi === entry.dpi)
+    );
+    const next = [entry, ...cur].slice(0, 8);
+    localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function NewProjectModal({ isOpen, onClose, onCreate, initialPreset = null }) {
-  const [docName, setDocName] = useState('Untitled-1');
-  const [width, setWidth] = useState(500);
-  const [height, setHeight] = useState(500);
-  const [unit, setUnit] = useState('px'); // 'px' | 'in' | 'cm'
-  const [dpi, setDpi] = useState(72); // 72 | 150 | 300
+  const dialogRef = useRef(null);
+  const nameInputRef = useRef(null);
+  const colorInputRef = useRef(null);
+
+  const [activeCategory, setActiveCategory] = useState('custom');
+  const [selectedPresetId, setSelectedPresetId] = useState(null);
+  const [name, setName] = useState('Untitled-1');
+  const [widthInput, setWidthInput] = useState('1080');
+  const [heightInput, setHeightInput] = useState('1080');
+  const [unit, setUnit] = useState('px');
+  const [dpi, setDpi] = useState(72);
   const [lockAspect, setLockAspect] = useState(false);
   const [aspectRatio, setAspectRatio] = useState(1);
-  const [bgType, setBgType] = useState('white'); // 'white' | 'transparent' | 'custom'
-  const [customColor, setCustomColor] = useState('#F5F3FF');
+  const [bgType, setBgType] = useState('white');
+  const [customColor, setCustomColor] = useState('#17192b');
+  const [recentPresets, setRecentPresets] = useState(() => loadRecentPresets());
 
-  // Sync initial preset if passed from outside
   useEffect(() => {
-    if (initialPreset) {
-      if (initialPreset.width && initialPreset.height) {
-        setWidth(initialPreset.width);
-        setHeight(initialPreset.height);
-        setAspectRatio(initialPreset.width / initialPreset.height);
-      }
-      if (initialPreset.label) {
-        setDocName(initialPreset.label);
-      }
-    }
-  }, [initialPreset, isOpen]);
+    if (!isOpen) return;
+    setRecentPresets(loadRecentPresets());
+    const initW = initialPreset?.width || 1080;
+    const initH = initialPreset?.height || 1080;
+    const initName = initialPreset?.name || 'Untitled-1';
+    setActiveCategory('custom');
+    setSelectedPresetId(null);
+    setName(initName);
+    setUnit('px');
+    setDpi(initialPreset?.dpi || 72);
+    setWidthInput(String(initW));
+    setHeightInput(String(initH));
+    setLockAspect(false);
+    setAspectRatio(initH > 0 ? initW / initH : 1);
+    setBgType(initialPreset?.isTransparent ? 'transparent' : 'white');
+    setCustomColor('#17192b');
 
-  // Confirm on Enter; Escape is disabled to prevent accidental dismissal
-  useEffect(() => {
-    function handleKeyDown(e) {
-      if (!isOpen) return;
-      if (e.key === 'Escape') {
-        // Modal must not close on Escape
-        e.preventDefault();
-        e.stopPropagation();
-      } else if (e.key === 'Enter') {
-        const tag = document.activeElement?.tagName;
-        if (tag === 'TEXTAREA') return;
-        e.preventDefault();
-        handleSubmit(e);
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, width, height, unit, dpi, bgType, customColor, docName, onCreate]);
+    const t = setTimeout(() => {
+      nameInputRef.current?.focus();
+      nameInputRef.current?.select?.();
+    }, 30);
+    return () => clearTimeout(t);
+  }, [isOpen, initialPreset]);
 
-  if (!isOpen) return null;
+  const widthPx = unitToPx(widthInput, unit, dpi);
+  const heightPx = unitToPx(heightInput, unit, dpi);
+  const isValidDimensions = widthPx >= 1 && widthPx <= 16384 && heightPx >= 1 && heightPx <= 16384;
 
-  const handleWidthChange = (val) => {
-    const num = parseFloat(val) || 0;
-    setWidth(val);
-    if (lockAspect && aspectRatio > 0 && num > 0) {
-      const nextH = Math.round(num / aspectRatio);
-      setHeight(nextH);
-    } else if (num > 0 && height > 0) {
-      setAspectRatio(num / height);
-    }
-  };
-
-  const handleHeightChange = (val) => {
-    const num = parseFloat(val) || 0;
-    setHeight(val);
-    if (lockAspect && aspectRatio > 0 && num > 0) {
-      const nextW = Math.round(num * aspectRatio);
-      setWidth(nextW);
-    } else if (num > 0 && width > 0) {
-      setAspectRatio(width / num);
-    }
-  };
-
-  const handleToggleLockAspect = () => {
-    const next = !lockAspect;
-    setLockAspect(next);
-    if (next) {
-      const w = parseFloat(width) || 1;
-      const h = parseFloat(height) || 1;
-      setAspectRatio(w / h);
-    }
-  };
-
-  const handleUnitChange = (newUnit) => {
-    if (newUnit === unit) return;
-    const curW = parseFloat(width) || 500;
-    const curH = parseFloat(height) || 500;
-
-    // Convert current width/height to px first
-    let pxW = curW;
-    let pxH = curH;
-    if (unit === 'in') {
-      pxW = curW * dpi;
-      pxH = curH * dpi;
-    } else if (unit === 'cm') {
-      pxW = (curW / 2.54) * dpi;
-      pxH = (curH / 2.54) * dpi;
-    }
-
-    // Convert from px to newUnit
-    if (newUnit === 'px') {
-      setWidth(Math.round(pxW));
-      setHeight(Math.round(pxH));
-    } else if (newUnit === 'in') {
-      setWidth(Math.round((pxW / dpi) * 100) / 100);
-      setHeight(Math.round((pxH / dpi) * 100) / 100);
-    } else if (newUnit === 'cm') {
-      setWidth(Math.round(((pxW / dpi) * 2.54) * 100) / 100);
-      setHeight(Math.round(((pxH / dpi) * 2.54) * 100) / 100);
-    }
-    setUnit(newUnit);
-  };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-
-    // Convert to final pixel values
-    const rawW = parseFloat(width) || 500;
-    const rawH = parseFloat(height) || 500;
-
-    let finalW = rawW;
-    let finalH = rawH;
-
-    if (unit === 'in') {
-      finalW = Math.round(rawW * dpi);
-      finalH = Math.round(rawH * dpi);
-    } else if (unit === 'cm') {
-      finalW = Math.round((rawW / 2.54) * dpi);
-      finalH = Math.round((rawH / 2.54) * dpi);
-    } else {
-      finalW = Math.round(rawW);
-      finalH = Math.round(rawH);
-    }
-
-    finalW = Math.max(10, Math.min(10000, finalW));
-    finalH = Math.max(10, Math.min(10000, finalH));
-
+  const submitForm = () => {
+    if (!isValidDimensions) return;
+    const trimmedName = name.trim() || 'Untitled-1';
     const isTransparent = bgType === 'transparent';
-    const bgColor = bgType === 'white' ? '#FFFFFF' : bgType === 'custom' ? customColor : 'transparent';
-    const cleanName = docName.trim() || 'Untitled-1';
+    const finalBgColor =
+      bgType === 'white'
+        ? '#FFFFFF'
+        : bgType === 'black'
+          ? '#000000'
+          : isTransparent
+            ? 'transparent'
+            : customColor;
 
-    onCreate({
-      name: cleanName,
-      width: finalW,
-      height: finalH,
-      bgColor,
+    saveRecentPreset({
+      id: `recent-${widthPx}x${heightPx}-${dpi}`,
+      label: `${widthPx} × ${heightPx}`,
+      w: widthPx,
+      h: heightPx,
+      unit: 'px',
+      dpi,
+    });
+
+    onCreate?.({
+      name: trimmedName,
+      width: widthPx,
+      height: heightPx,
+      bgColor: finalBgColor,
       isTransparent,
       dpi,
       unit,
     });
-    onClose();
+  };
+
+  useModalBehavior({
+    isOpen,
+    dialogRef,
+    trapFocus: true,
+    preventEscapeClose: true,
+    onEnter: submitForm,
+  });
+
+  const visiblePresets = useMemo(() => {
+    if (activeCategory === 'recent') return recentPresets;
+    if (activeCategory === 'custom') return CATEGORY_PRESETS.presets;
+    return CATEGORY_PRESETS[activeCategory] || [];
+  }, [activeCategory, recentPresets]);
+
+  if (!isOpen) return null;
+
+  const handleWidthChange = (rawVal) => {
+    setWidthInput(rawVal);
+    setSelectedPresetId(null);
+    if (lockAspect && aspectRatio > 0) {
+      const n = parseFloat(rawVal);
+      if (Number.isFinite(n) && n > 0) {
+        const nextH = n / aspectRatio;
+        setHeightInput(unit === 'px' ? String(Math.max(1, Math.round(nextH))) : String(Number(nextH.toFixed(2))));
+      }
+    }
+  };
+
+  const handleHeightChange = (rawVal) => {
+    setHeightInput(rawVal);
+    setSelectedPresetId(null);
+    if (lockAspect && aspectRatio > 0) {
+      const n = parseFloat(rawVal);
+      if (Number.isFinite(n) && n > 0) {
+        const nextW = n * aspectRatio;
+        setWidthInput(unit === 'px' ? String(Math.max(1, Math.round(nextW))) : String(Number(nextW.toFixed(2))));
+      }
+    }
+  };
+
+  const handleToggleLock = () => {
+    setLockAspect((prev) => {
+      const next = !prev;
+      if (next) {
+        const w = parseFloat(widthInput);
+        const h = parseFloat(heightInput);
+        if (w > 0 && h > 0) {
+          setAspectRatio(w / h);
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleUnitChange = (nextUnit) => {
+    const curWpx = unitToPx(widthInput, unit, dpi) || 1080;
+    const curHpx = unitToPx(heightInput, unit, dpi) || 1080;
+    setUnit(nextUnit);
+    setWidthInput(String(pxToUnit(curWpx, nextUnit, dpi)));
+    setHeightInput(String(pxToUnit(curHpx, nextUnit, dpi)));
+  };
+
+  const handleSelectPreset = (preset) => {
+    setSelectedPresetId(preset.id);
+    const nextDpi = preset.dpi || 72;
+    setDpi(nextDpi);
+    setWidthInput(String(pxToUnit(preset.w, unit, nextDpi)));
+    setHeightInput(String(pxToUnit(preset.h, unit, nextDpi)));
+    setAspectRatio(preset.h > 0 ? preset.w / preset.h : 1);
+    if (!name || name.startsWith('Untitled')) {
+      setName(preset.label || 'Untitled-1');
+    }
   };
 
   return (
-    <div className={styles.modalBackdrop} data-testid="new-project-modal-backdrop">
+    <div
+      className={modalStyles.modalBackdrop}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="new-project-modal-title"
+      data-testid="new-project-modal"
+    >
       <div
-        className={styles.modalCard}
+        ref={dialogRef}
+        className={`${modalStyles.modalCard} ${styles.newProjectCard}`}
         onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-labelledby="new-project-title"
-        data-testid="new-project-modal"
       >
-        {/* Header */}
-        <div className={styles.modalHeader}>
-          <div className={styles.modalHeaderLeft}>
-            <div className={styles.modalHeaderIcon}>
-              <FilePlus size={15} />
-            </div>
-            <h3 id="new-project-title" className={styles.modalTitle}>
-              New Project
-            </h3>
-          </div>
-          <button
-            type="button"
-            className={styles.closeBtn}
-            onClick={onClose}
-            aria-label="Close"
-            data-testid="new-project-close-btn"
-          >
-            <X size={15} />
-          </button>
-        </div>
+        <ModalHeader
+          icon={FilePlus2}
+          title="New Project"
+          titleId="new-project-modal-title"
+          onClose={onClose}
+          closeTestId="new-project-close-btn"
+        />
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} className={styles.modalBody}>
-          {/* Document Name */}
-          <div className={styles.formSection}>
-            <label className={styles.sectionLabel} htmlFor="doc-name-input">
-              Document Name
-            </label>
-            <input
-              id="doc-name-input"
-              type="text"
-              className={styles.nameInput}
-              value={docName}
-              onChange={(e) => setDocName(e.target.value)}
-              placeholder="Untitled-1"
-              data-testid="input-doc-name"
-            />
-          </div>
+        <form
+          className={styles.formWrapper}
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitForm();
+          }}
+        >
+          <div className={styles.splitBody}>
+            {/* Left Category Sidebar */}
+            <aside className={styles.categorySidebar} aria-label="Preset categories">
+              {CATEGORIES.map((cat) => {
+                const Icon = cat.icon;
+                const isActive = activeCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className={`${styles.categoryBtn} ${isActive ? styles.categoryBtnActive : ''}`}
+                    onClick={() => setActiveCategory(cat.id)}
+                    data-testid={`new-project-cat-${cat.id}`}
+                  >
+                    <Icon size={14} aria-hidden="true" />
+                    <span>{cat.label}</span>
+                  </button>
+                );
+              })}
+            </aside>
 
-          {/* Canvas Dimensions, Lock & Unit Selector */}
-          <div className={styles.formSection}>
-            <label className={styles.sectionLabel}>Canvas Dimensions</label>
-            <div className={styles.dimensionsGrid}>
-              {/* Width */}
-              <div className={styles.dimGroup}>
-                <span className={styles.dimSubLabel}>Width</span>
-                <div className={styles.dimInputWrap}>
-                  <input
-                    type="number"
-                    min="1"
-                    max="10000"
-                    step={unit === 'px' ? '1' : '0.01'}
-                    className={styles.dimInput}
-                    value={width}
-                    onChange={(e) => handleWidthChange(e.target.value)}
-                    id="canvas-custom-width"
-                    data-testid="input-canvas-width"
-                  />
-                  <span className={styles.dimUnitSuffix}>{unit}</span>
-                </div>
-              </div>
-
-              {/* Aspect Ratio Lock */}
-              <button
-                type="button"
-                className={`${styles.lockAspectBtn} ${lockAspect ? styles.lockAspectBtnActive : ''}`}
-                onClick={handleToggleLockAspect}
-                title={lockAspect ? 'Unlock Aspect Ratio' : 'Lock Aspect Ratio'}
-                data-testid="btn-lock-aspect"
-              >
-                {lockAspect ? <Lock size={15} /> : <Unlock size={15} />}
-              </button>
-
-              {/* Height */}
-              <div className={styles.dimGroup}>
-                <span className={styles.dimSubLabel}>Height</span>
-                <div className={styles.dimInputWrap}>
-                  <input
-                    type="number"
-                    min="1"
-                    max="10000"
-                    step={unit === 'px' ? '1' : '0.01'}
-                    className={styles.dimInput}
-                    value={height}
-                    onChange={(e) => handleHeightChange(e.target.value)}
-                    id="canvas-custom-height"
-                    data-testid="input-canvas-height"
-                  />
-                  <span className={styles.dimUnitSuffix}>{unit}</span>
-                </div>
-              </div>
-
-              {/* Unit Selector */}
-              <div className={styles.unitSelectWrap}>
-                <span className={styles.dimSubLabel}>Unit</span>
-                <select
-                  className={styles.unitSelect}
-                  value={unit}
-                  onChange={(e) => handleUnitChange(e.target.value)}
-                  data-testid="select-canvas-unit"
-                >
-                  <option value="px">Pixels (px)</option>
-                  <option value="in">Inches (in)</option>
-                  <option value="cm">Centimeters (cm)</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Resolution / DPI */}
-          <div className={styles.formSection}>
-            <label className={styles.sectionLabel} htmlFor="canvas-dpi-select">
-              Resolution (DPI)
-            </label>
-            <select
-              id="canvas-dpi-select"
-              className={styles.dpiSelect}
-              value={dpi}
-              onChange={(e) => setDpi(Number(e.target.value))}
-              data-testid="select-canvas-dpi"
-            >
-              <option value={72}>72 DPI (Screen/Web)</option>
-              <option value={150}>150 DPI (Medium)</option>
-              <option value={300}>300 DPI (High Print)</option>
-            </select>
-          </div>
-
-          {/* Background Fill */}
-          <div className={styles.formSection}>
-            <label className={styles.sectionLabel}>Background Fill</label>
-            <div className={styles.bgOptionsRow}>
-              <div
-                className={`${styles.bgOptionCard} ${bgType === 'white' ? styles.bgOptionCardActive : ''}`}
-                onClick={() => setBgType('white')}
-                data-testid="bg-option-white"
-              >
-                <div className={`${styles.bgSwatchPreview} ${styles.bgSwatchWhite}`} />
-                <span className={styles.bgOptionTitle}>White</span>
-              </div>
-
-              <div
-                className={`${styles.bgOptionCard} ${bgType === 'transparent' ? styles.bgOptionCardActive : ''}`}
-                onClick={() => setBgType('transparent')}
-                data-testid="bg-option-transparent"
-              >
-                <div className={`${styles.bgSwatchPreview} ${styles.bgSwatchTransparent}`} />
-                <span className={styles.bgOptionTitle}>Transparent</span>
-              </div>
-
-              <div
-                className={`${styles.bgOptionCard} ${bgType === 'custom' ? styles.bgOptionCardActive : ''}`}
-                onClick={() => setBgType('custom')}
-                data-testid="bg-option-custom"
-              >
-                <div
-                  className={styles.bgSwatchPreview}
-                  style={{ backgroundColor: customColor }}
-                />
-                <span className={styles.bgOptionTitle}>Custom Color</span>
-              </div>
-            </div>
-
-            {bgType === 'custom' && (
-              <div className={styles.customColorPickerRow}>
+            {/* Right Main Form & Contextual Presets */}
+            <div className={styles.mainContent}>
+              {/* Document Name */}
+              <div className={styles.fieldRow}>
+                <label className={modalStyles.fieldLabel} htmlFor="new-proj-name">
+                  Document Name
+                </label>
                 <input
-                  type="color"
-                  value={customColor}
-                  onChange={(e) => setCustomColor(e.target.value)}
-                  className={styles.customColorInput}
-                  data-testid="input-custom-bg-color"
+                  id="new-proj-name"
+                  ref={nameInputRef}
+                  type="text"
+                  className={modalStyles.textInput}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  placeholder="Untitled-1"
+                  data-testid="input-doc-name"
                 />
-                <span className={styles.customColorHex}>{customColor.toUpperCase()}</span>
-                <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Pick canvas background color</span>
               </div>
-            )}
+
+              {/* Contextual Preset Chips (keeps all categories & Recent genuinely functional) */}
+              <div className={styles.presetStripWrap}>
+                <div className={styles.presetStripHeader}>
+                  <span>
+                    {CATEGORIES.find((c) => c.id === activeCategory)?.label || 'Presets'} Presets
+                  </span>
+                  {isValidDimensions && (
+                    <span className={styles.pxReadout}>
+                      {widthPx} × {heightPx} px
+                    </span>
+                  )}
+                </div>
+                {visiblePresets.length === 0 ? (
+                  <div className={styles.emptyRecentHint}>
+                    Create a project to save its size under Recent.
+                  </div>
+                ) : (
+                  <div className={styles.presetChipsGrid}>
+                    {visiblePresets.map((p) => {
+                      const isSel = selectedPresetId === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className={`${styles.presetChip} ${isSel ? styles.presetChipActive : ''}`}
+                          onClick={() => handleSelectPreset(p)}
+                          data-testid={`preset-chip-${p.id}`}
+                        >
+                          <span className={styles.presetChipTitle}>{p.label}</span>
+                          <span className={styles.presetChipDims}>
+                            {p.w} × {p.h}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Canvas Dimensions */}
+              <div className={styles.fieldRow}>
+                <label className={modalStyles.fieldLabel}>Canvas Dimensions</label>
+                <div className={styles.dimsGrid}>
+                  <div>
+                    <span className={styles.subLabel}>Width</span>
+                    <div className={modalStyles.inputWithSuffix}>
+                      <input
+                        type="number"
+                        step={unit === 'px' ? '1' : 'any'}
+                        min={unit === 'px' ? '1' : '0.01'}
+                        max="16384"
+                        value={widthInput}
+                        onChange={(e) => handleWidthChange(e.target.value)}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        className={modalStyles.numberInput}
+                        data-testid="input-canvas-width"
+                      />
+                      <span className={modalStyles.inputSuffix}>{unit}</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`${styles.lockBtn} ${lockAspect ? styles.lockBtnActive : ''}`}
+                    onClick={handleToggleLock}
+                    title={lockAspect ? 'Unlock Aspect Ratio' : 'Lock Aspect Ratio'}
+                    aria-label="Toggle Aspect Ratio Lock"
+                    aria-pressed={lockAspect}
+                    data-testid="btn-lock-aspect"
+                  >
+                    {lockAspect ? <Link2 size={14} /> : <Unlink2 size={14} />}
+                  </button>
+
+                  <div>
+                    <span className={styles.subLabel}>Height</span>
+                    <div className={modalStyles.inputWithSuffix}>
+                      <input
+                        type="number"
+                        step={unit === 'px' ? '1' : 'any'}
+                        min={unit === 'px' ? '1' : '0.01'}
+                        max="16384"
+                        value={heightInput}
+                        onChange={(e) => handleHeightChange(e.target.value)}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        className={modalStyles.numberInput}
+                        data-testid="input-canvas-height"
+                      />
+                      <span className={modalStyles.inputSuffix}>{unit}</span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className={styles.subLabel}>Unit</span>
+                    <select
+                      className={modalStyles.selectInput}
+                      value={unit}
+                      onChange={(e) => handleUnitChange(e.target.value)}
+                      data-testid="select-canvas-unit"
+                    >
+                      <option value="px">Pixels (px)</option>
+                      <option value="in">Inches (in)</option>
+                      <option value="cm">Centimeters (cm)</option>
+                      <option value="mm">Millimeters (mm)</option>
+                    </select>
+                  </div>
+                </div>
+                {!isValidDimensions && (
+                  <p className={styles.validationText}>
+                    Canvas dimensions must be between 1 and 16,384 pixels.
+                  </p>
+                )}
+              </div>
+
+              {/* Resolution (DPI) */}
+              <div className={styles.fieldRow}>
+                <label className={modalStyles.fieldLabel} htmlFor="new-proj-dpi">
+                  Resolution (DPI)
+                </label>
+                <div className={styles.dpiRow}>
+                  <select
+                    id="new-proj-dpi"
+                    className={modalStyles.selectInput}
+                    value={dpi}
+                    onChange={(e) => setDpi(Number(e.target.value))}
+                    data-testid="select-canvas-dpi"
+                  >
+                    <option value={72}>72 DPI (Screen/Web)</option>
+                    <option value={150}>150 DPI (Medium Print)</option>
+                    <option value={300}>300 DPI (High-Res Print)</option>
+                  </select>
+                  <div className={styles.dpiQuickChips}>
+                    {[72, 150, 300].map((val) => (
+                      <button
+                        key={val}
+                        type="button"
+                        className={`${styles.dpiChip} ${dpi === val ? styles.dpiChipActive : ''}`}
+                        onClick={() => setDpi(val)}
+                        data-testid={`dpi-chip-${val}`}
+                      >
+                        {val}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Background Fill */}
+              <div className={styles.fieldRow}>
+                <label className={modalStyles.fieldLabel}>Background Fill</label>
+                <div className={styles.bgOptionsRow}>
+                  <button
+                    type="button"
+                    className={`${styles.bgOptionBtn} ${bgType === 'white' ? styles.bgOptionBtnActive : ''}`}
+                    onClick={() => setBgType('white')}
+                    data-testid="bg-option-white"
+                  >
+                    <span className={`${styles.bgSwatch} ${styles.swatchWhite}`} aria-hidden="true" />
+                    <span>White</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`${styles.bgOptionBtn} ${bgType === 'transparent' ? styles.bgOptionBtnActive : ''}`}
+                    onClick={() => setBgType('transparent')}
+                    data-testid="bg-option-transparent"
+                  >
+                    <span className={`${styles.bgSwatch} ${styles.swatchTransparent}`} aria-hidden="true" />
+                    <span>Transparent</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`${styles.bgOptionBtn} ${bgType === 'custom' ? styles.bgOptionBtnActive : ''}`}
+                    onClick={() => {
+                      setBgType('custom');
+                      colorInputRef.current?.click();
+                    }}
+                    data-testid="bg-option-custom"
+                  >
+                    <span
+                      className={styles.bgSwatch}
+                      style={{ backgroundColor: customColor }}
+                      aria-hidden="true"
+                    />
+                    <span>Custom Color</span>
+                  </button>
+
+                  <input
+                    ref={colorInputRef}
+                    type="color"
+                    value={customColor}
+                    onChange={(e) => {
+                      setCustomColor(e.target.value);
+                      setBgType('custom');
+                    }}
+                    className={styles.hiddenColorInput}
+                    aria-label="Custom background color"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
-          {/* Footer */}
-          <div className={styles.modalFooter}>
+          <ModalFooter
+            leftContent={
+              bgType === 'custom' ? (
+                <span className={styles.customHexReadout}>Fill: {customColor.toUpperCase()}</span>
+              ) : null
+            }
+          >
             <button
               type="button"
-              className={styles.cancelBtn}
+              className={modalStyles.btnSecondary}
               onClick={onClose}
               data-testid="new-project-cancel-btn"
             >
@@ -357,14 +545,14 @@ export function NewProjectModal({ isOpen, onClose, onCreate, initialPreset = nul
             </button>
             <button
               type="submit"
-              className={styles.createBtn}
-              id="confirm-create-canvas-btn"
+              className={modalStyles.btnPrimary}
+              disabled={!isValidDimensions}
               data-testid="new-project-submit-btn"
             >
-              <Sparkles size={15} />
+              <Check size={14} />
               <span>Create Project</span>
             </button>
-          </div>
+          </ModalFooter>
         </form>
       </div>
     </div>

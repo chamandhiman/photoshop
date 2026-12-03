@@ -1,326 +1,577 @@
-/* Welcome Screen Shell — Minimal, Compact & Upload-Focused Monochrome Dark */
+/* =============================================================================
+   Photoshop Studio Welcome / Start Screen
+   Matches the deep navy/purple aesthetic while preserving editor chrome.
+   ========================================================================== */
+
 .welcomeScreenWrapper {
   width: 100%;
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
-  background-color: var(--ed-bg-main, #252525);
+  background:
+    radial-gradient(580px 340px at 78% 18%, rgba(139, 92, 246, 0.22) 0%, rgba(79, 70, 229, 0.08) 48%, transparent 74%),
+    radial-gradient(520px 320px at 18% 78%, rgba(99, 102, 241, 0.14) 0%, transparent 72%),
+    linear-gradient(180deg, #0b0c1c 0%, #090a16 100%);
   display: flex;
   align-items: center;
   justify-content: center;
   user-select: none;
-  padding: 1.5rem 1.25rem;
+  padding: 1.75rem 2rem;
   box-sizing: border-box;
 }
 
-/* Central Content Container */
 .welcomeContent {
   width: 100%;
-  max-width: 780px;
+  max-width: 960px;
   margin: auto;
   display: flex;
   flex-direction: column;
-  gap: 1.15rem;
+  gap: 1.5rem;
   position: relative;
   z-index: 1;
 }
 
-/* =========================================================
-   TOP: 2 Compact Action Cards (New Project & Open File)
-   ========================================================= */
-.compactActionCardsRow {
+/* =============================================================================
+   1. Hero Section (Left Text + Actions, Right Illustration)
+   ========================================================================== */
+.heroSection {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 0.75rem;
+  grid-template-columns: minmax(0, 1.12fr) minmax(240px, 0.88fr);
+  align-items: center;
+  gap: 1.5rem;
 }
 
-.compactActionCard {
-  background: var(--ed-bg-surface, #444444);
-  border: 1px solid var(--ed-border, #303030);
-  border-radius: 10px;
-  padding: 0.7rem 0.85rem;
+.heroTextCol {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  min-width: 0;
+}
+
+.heroHeading {
+  margin: 0;
+  font-size: clamp(1.9rem, 3.2vw, 2.6rem);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  color: #f8fafc;
+}
+
+.heroGradientText {
+  background: linear-gradient(90deg, #8b5cf6 0%, #c084fc 48%, #e879f9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.heroSubtitle {
+  margin: 0.65rem 0 1.25rem;
+  max-width: 460px;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: #a3acc7;
+  font-weight: 400;
+}
+
+.heroActionsRow {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+
+.primaryActionBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 44px;
+  padding: 0 1.45rem;
+  border-radius: 10px;
+  border: 1px solid rgba(216, 180, 254, 0.32);
+  background: linear-gradient(135deg, #6d28d9 0%, #9333ea 52%, #d946ef 100%);
+  color: #ffffff;
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   cursor: pointer;
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  box-shadow:
+    0 8px 24px -4px rgba(168, 85, 247, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
 }
 
-.compactActionCard:hover {
-  border-color: var(--ed-border-strong, #555555);
-  background: var(--ed-bg-hover, #505050);
-  transform: translateY(-1.5px);
-  box-shadow: 0 6px 16px -2px rgba(0, 0, 0, 0.35);
+.primaryActionBtn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow:
+    0 12px 28px -4px rgba(168, 85, 247, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
-.compactActionIconBox {
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  border-radius: 8px;
-  background: var(--ed-bg-surface-alt, #383838);
-  border: 1px solid var(--ed-border, #303030);
-  color: var(--ed-text-primary, #ffffff);
+.primaryActionBtn:active {
+  transform: translateY(0);
+}
+
+.secondaryActionBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 44px;
+  padding: 0 1.35rem;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(18, 20, 40, 0.85);
+  color: #f1f5f9;
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.secondaryActionBtn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(168, 85, 247, 0.55);
+  background: rgba(30, 33, 62, 0.92);
+}
+
+.secondaryActionBtn:active {
+  transform: translateY(0);
+}
+
+.primaryActionBtn:focus-visible,
+.secondaryActionBtn:focus-visible,
+.mainUploadBox:focus-visible,
+.presetMiniCard:focus-visible,
+.viewAllSizesBtn:focus-visible {
+  outline: 2px solid #c084fc;
+  outline-offset: 2px;
+}
+
+.heroArtCol {
   display: flex;
   align-items: center;
   justify-content: center;
-  position: relative;
+  min-width: 0;
 }
 
-.psdMiniBadge {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  background: #3e3e3e;
-  border: 1px solid #555555;
-  color: #ffffff;
-  font-size: 0.5rem;
-  font-weight: 800;
-  padding: 1px 3px;
-  border-radius: 3px;
-  letter-spacing: 0.04em;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+.heroIllustration {
+  width: 100%;
+  max-width: 430px;
+  height: auto;
+  display: block;
+  object-fit: contain;
+  -webkit-mask-image: radial-gradient(ellipse 70% 68% at 52% 50%, #000 36%, rgba(0, 0, 0, 0.65) 64%, transparent 92%);
+  mask-image: radial-gradient(ellipse 70% 68% at 52% 50%, #000 36%, rgba(0, 0, 0, 0.65) 64%, transparent 92%);
+  pointer-events: none;
 }
 
-.compactActionTextBox {
-  display: flex;
-  flex-direction: column;
-  text-align: left;
-  overflow: hidden;
-}
-
-.compactActionTitle {
-  font-size: 0.84375rem;
-  font-weight: 700;
-  color: var(--ed-text-primary, #f5f5f5);
-  margin: 0;
-  line-height: 1.25;
-}
-
-.compactActionDesc {
-  font-size: 0.71875rem;
-  color: var(--ed-text-secondary, #888888);
-  margin: 0.1rem 0 0;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* =========================================================
-   CENTER: Main Upload Area (Primary Focus)
-   ========================================================= */
+/* =============================================================================
+   2. Wide Drag & Drop Upload Area
+   ========================================================================== */
 .mainUploadBox {
-  border: 2px dashed #505050;
-  border-radius: 14px;
-  background: var(--ed-bg-surface-alt, #383838);
-  padding: 2.25rem 2rem;
-  min-height: 220px;
+  position: relative;
+  overflow: hidden;
+  border: 1.5px dashed rgba(139, 92, 246, 0.42);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(19, 21, 44, 0.72) 0%, rgba(25, 22, 56, 0.78) 100%);
+  padding: 2rem 1.5rem;
+  min-height: 200px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.25);
-  gap: 0.35rem;
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 12px 32px -12px rgba(0, 0, 0, 0.55);
 }
 
 .mainUploadBox:hover {
-  border-color: #707070;
-  background: var(--ed-bg-surface, #444444);
+  border-color: rgba(192, 132, 252, 0.72);
   transform: translateY(-2px);
-  box-shadow: 0 10px 24px -4px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 36px -12px rgba(124, 58, 237, 0.3);
 }
 
 .mainUploadBoxActive {
-  border-color: #888888;
-  background: var(--ed-bg-hover, #505050);
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.08);
-  transform: scale(1.008);
+  border-color: #c084fc;
+  background: linear-gradient(180deg, rgba(35, 31, 74, 0.88) 0%, rgba(46, 30, 86, 0.9) 100%);
+  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.28);
+  transform: scale(1.006);
 }
 
-.uploadIconCircle {
-  width: 58px;
-  height: 58px;
-  border-radius: 50%;
-  background: var(--ed-bg-surface, #444444);
-  border: 1.5px solid #505050;
+.dropzoneWaveBg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: bottom center;
+  opacity: 0.78;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.uploadForeground {
+  position: relative;
+  z-index: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  margin-bottom: 0.5rem;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  gap: 0.38rem;
 }
 
 .uploadCloudIcon {
-  color: #ffffff;
+  color: #b794f4;
+  margin-bottom: 0.25rem;
+  filter: drop-shadow(0 0 12px rgba(168, 85, 247, 0.4));
 }
 
 .uploadHeading {
   font-size: 1.25rem;
   font-weight: 700;
-  color: var(--ed-text-primary, #f5f5f5);
+  color: #f8fafc;
   letter-spacing: -0.015em;
   margin: 0;
-  line-height: 1.3;
+  line-height: 1.28;
 }
 
 .uploadSubtext {
-  font-size: 0.875rem;
-  color: var(--ed-text-secondary, #999999);
+  font-size: 0.9rem;
+  color: #cbd5e1;
   margin: 0;
 }
 
 .browseLink {
-  color: #ffffff;
+  color: #c084fc;
   font-weight: 600;
   text-decoration: underline;
-  cursor: pointer;
+  text-underline-offset: 3px;
 }
 
-.browseLink:hover {
-  color: #cccccc;
+.mainUploadBox:hover .browseLink {
+  color: #e879f9;
 }
 
-.supportedFormatsText {
+.formatsBadge {
+  margin-top: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(15, 17, 34, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
   font-size: 0.75rem;
-  color: var(--ed-text-muted, #707070);
-  margin: 0.4rem 0 0;
   font-weight: 500;
+  max-width: 100%;
 }
 
-/* =========================================================
-   BOTTOM: Small, Compact Social Media Presets
-   ========================================================= */
+.formatsIcon {
+  color: #a78bfa;
+  flex-shrink: 0;
+}
+
+.hiddenInput {
+  display: none;
+}
+
+/* =============================================================================
+   3. Popular Canvas Sizes (5 Compact Preset Cards)
+   ========================================================================== */
 .presetsSection {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.75rem;
 }
 
 .presetsHeaderRow {
   display: flex;
   align-items: center;
-  padding: 0 0.15rem;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0 0.1rem;
+}
+
+.presetsTitleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.presetsHeaderIcon {
+  color: #c4b5fd;
 }
 
 .presetsSectionLabel {
-  font-size: 0.71875rem;
+  font-size: 0.94rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--ed-text-secondary, #888888);
+  color: #f1f5f9;
+  letter-spacing: -0.01em;
+}
+
+.viewAllSizesBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: none;
+  background: transparent;
+  padding: 0.2rem 0.3rem;
+  color: #c084fc;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: color 0.15s ease;
+}
+
+.viewAllSizesBtn:hover {
+  color: #e879f9;
 }
 
 .presetMiniCardsRow {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.6rem;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.75rem;
 }
 
 .presetMiniCard {
-  background: var(--ed-bg-surface, #444444);
-  border: 1px solid var(--ed-border, #303030);
-  border-radius: 8px;
-  padding: 0.5rem 0.6rem;
+  background: rgba(20, 22, 44, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 12px;
+  padding: 0.85rem 0.95rem;
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55rem;
   cursor: pointer;
-  transition: all 0.16s ease;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  text-align: left;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+.presetMiniCardFeatured {
+  border-color: rgba(168, 85, 247, 0.65);
+  background: linear-gradient(145deg, rgba(88, 28, 135, 0.28) 0%, rgba(20, 22, 44, 0.9) 100%);
+  box-shadow: 0 0 22px -6px rgba(168, 85, 247, 0.45);
 }
 
 .presetMiniCard:hover {
-  border-color: var(--ed-border-strong, #555555);
-  background: var(--ed-bg-hover, #505050);
-  transform: translateY(-1.5px);
-  box-shadow: 0 4px 10px -2px rgba(0, 0, 0, 0.35);
+  transform: translateY(-2px);
+  border-color: rgba(192, 132, 252, 0.68);
+  background: linear-gradient(145deg, rgba(76, 29, 149, 0.26) 0%, rgba(27, 29, 58, 0.92) 100%);
+  box-shadow: 0 8px 22px -6px rgba(139, 92, 246, 0.38);
 }
 
 .presetMiniIcon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  min-width: 22px;
-  color: #b8b8b8;
+  width: 24px;
+  height: 24px;
+  color: #cbd5e1;
 }
 
 .presetMiniText {
   display: flex;
   flex-direction: column;
-  text-align: left;
-  overflow: hidden;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
 }
 
 .presetMiniName {
-  font-size: 0.75rem;
+  font-size: 0.83rem;
   font-weight: 600;
-  color: var(--ed-text-primary, #f5f5f5);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: #f8fafc;
   line-height: 1.25;
+  width: 100%;
 }
 
 .presetMiniDims {
-  font-size: 0.65625rem;
+  font-size: 0.74rem;
   font-weight: 500;
-  color: var(--ed-text-secondary, #888888);
-  margin-top: 0.05rem;
+  color: #94a3b8;
+  margin-top: 0.15rem;
   line-height: 1.2;
 }
 
-/* Hidden File Input */
-.hiddenInput {
-  display: none;
+/* =============================================================================
+   Light Theme Support (when toggled via editor theme switcher)
+   ========================================================================== */
+:global([data-editor-theme='light']) .welcomeScreenWrapper {
+  background:
+    radial-gradient(580px 340px at 78% 18%, rgba(139, 92, 246, 0.14) 0%, transparent 74%),
+    linear-gradient(180deg, #f5f3ff 0%, #eef2ff 100%);
 }
 
-/* =========================================================
-   Responsive Design
-   ========================================================= */
-@media (max-width: 768px) {
+:global([data-editor-theme='light']) .heroHeading,
+:global([data-editor-theme='light']) .uploadHeading,
+:global([data-editor-theme='light']) .presetsSectionLabel,
+:global([data-editor-theme='light']) .presetMiniName {
+  color: #0f172a;
+}
+
+:global([data-editor-theme='light']) .heroSubtitle,
+:global([data-editor-theme='light']) .uploadSubtext,
+:global([data-editor-theme='light']) .presetMiniDims {
+  color: #475569;
+}
+
+:global([data-editor-theme='light']) .secondaryActionBtn {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #cbd5e1;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+:global([data-editor-theme='light']) .secondaryActionBtn:hover {
+  background: #f8fafc;
+  border-color: #8b5cf6;
+}
+
+:global([data-editor-theme='light']) .mainUploadBox {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(124, 58, 237, 0.45);
+}
+
+:global([data-editor-theme='light']) .dropzoneWaveBg {
+  opacity: 0.25;
+}
+
+:global([data-editor-theme='light']) .formatsBadge {
+  background: rgba(241, 245, 249, 0.95);
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+:global([data-editor-theme='light']) .presetMiniCard {
+  background: #ffffff;
+  border-color: #e2e8f0;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+:global([data-editor-theme='light']) .presetMiniCardFeatured {
+  border-color: #8b5cf6;
+  background: #faf5ff;
+}
+
+:global([data-editor-theme='light']) .presetMiniIcon {
+  color: #475569;
+}
+
+:global([data-editor-theme='light']) .heroIllustration {
+  border-radius: 16px;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* =============================================================================
+   Responsive Layout
+   ========================================================================== */
+@media (max-width: 1024px) {
   .welcomeScreenWrapper {
     padding: 1.5rem 1.25rem;
+  }
+
+  .heroSection {
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 0.78fr);
+    gap: 1rem;
+  }
+
+  .heroIllustration {
+    max-width: 310px;
+  }
+
+  .presetMiniCardsRow {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .welcomeScreenWrapper {
+    padding: 1.25rem 1rem 1.75rem;
+    align-items: flex-start;
+  }
+
+  .welcomeContent {
+    gap: 1.25rem;
+  }
+
+  .heroSection {
+    grid-template-columns: 1fr;
+    gap: 1.15rem;
+  }
+
+  .heroTextCol {
     align-items: center;
+    text-align: center;
+  }
+
+  .heroSubtitle {
+    margin: 0.55rem auto 1rem;
+  }
+
+  .heroActionsRow {
+    width: 100%;
     justify-content: center;
   }
-  .welcomeContent {
-    max-width: 340px;
-    width: 100%;
-    margin: auto;
-    gap: 0;
+
+  .primaryActionBtn,
+  .secondaryActionBtn {
+    flex: 1 1 140px;
+    max-width: 210px;
   }
-  .compactActionCardsRow {
-    grid-template-columns: 1fr;
-    gap: 0.9rem;
-    width: 100%;
+
+  .heroIllustration {
+    max-width: 260px;
   }
-  .compactActionCard {
-    padding: 1.1rem 1.2rem;
-    border-radius: 14px;
-    gap: 0.95rem;
-    justify-content: flex-start;
+
+  .mainUploadBox {
+    padding: 1.5rem 1rem;
+    min-height: 170px;
   }
-  .compactActionIconBox {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
+
+  .uploadHeading {
+    font-size: 1.1rem;
+  }
+
+  .formatsBadge {
     border-radius: 10px;
+    padding: 0.4rem 0.7rem;
+    font-size: 0.72rem;
+    line-height: 1.35;
   }
-  .compactActionTitle {
-    font-size: 0.98rem;
+
+  .presetMiniCardsRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
   }
-  .compactActionDesc {
-    font-size: 0.8rem;
+}
+
+@media (max-width: 440px) {
+  .heroActionsRow {
+    flex-direction: column;
   }
-  .mainUploadBox,
-  .presetsSection {
-    display: none;
+
+  .primaryActionBtn,
+  .secondaryActionBtn {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: none;
+    height: 44px;
+  }
+
+  .presetMiniCardsRow {
+    grid-template-columns: 1fr;
   }
 }

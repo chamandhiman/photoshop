@@ -1,3 +1,11 @@
+import {
+  buildPolygonGeometry,
+  buildStarGeometry,
+  getLineEndpointsInLayer,
+  getCustomShapePreset,
+  parseNormalizedSvgPathToVectorPoints,
+} from './shapeGeometry';
+
 /**
  * Vector Path Utilities for Photoshop-style Pen Tool & Vector Shape Node Editing
  */
@@ -317,30 +325,46 @@ export function convertShapeLayerToVectorPoints(layer) {
   }
 
   if (shapeType === 'polygon') {
-    const pts = [];
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3 - Math.PI / 2;
-      pts.push({
-        x: Math.round(w / 2 + (w / 2) * Math.cos(a)),
-        y: Math.round(h / 2 + (h / 2) * Math.sin(a)),
-        type: 'corner',
-      });
-    }
-    return pts;
+    const { vertices } = buildPolygonGeometry(
+      w,
+      h,
+      layer.sides ?? layer.polygonSides ?? 6,
+      0
+    );
+    return vertices.map((v) => ({
+      x: Math.round(v.x),
+      y: Math.round(v.y),
+      type: 'corner',
+    }));
   }
 
   if (shapeType === 'star') {
-    const pts = [];
-    for (let i = 0; i < 10; i++) {
-      const r = i % 2 === 0 ? Math.min(w, h) / 2 : (Math.min(w, h) / 2) * 0.45;
-      const a = (i * Math.PI) / 5 - Math.PI / 2;
-      pts.push({
-        x: Math.round(w / 2 + r * Math.cos(a)),
-        y: Math.round(h / 2 + r * Math.sin(a)),
-        type: 'corner',
-      });
-    }
-    return pts;
+    const { vertices } = buildStarGeometry(
+      w,
+      h,
+      layer.starPoints ?? 5,
+      layer.innerRadius ?? 45,
+      layer.outerRadius ?? 100
+    );
+    return vertices.map((v) => ({
+      x: Math.round(v.x),
+      y: Math.round(v.y),
+      type: 'corner',
+    }));
+  }
+
+  if (shapeType === 'line' || shapeType === 'arrow') {
+    const { x1, y1, x2, y2 } = getLineEndpointsInLayer(layer, w, h);
+    return [
+      { x: Math.round(x1), y: Math.round(y1), type: 'corner' },
+      { x: Math.round(x2), y: Math.round(y2), type: 'corner' },
+    ];
+  }
+
+  if (shapeType === 'custom-shape') {
+    const template =
+      layer.customPathTemplate || getCustomShapePreset(layer.customShapeId).pathTemplate;
+    return parseNormalizedSvgPathToVectorPoints(template, w, h);
   }
 
   if (shapeType === 'rounded-rect' || (shapeType === 'rect' && layer.borderRadius > 0)) {

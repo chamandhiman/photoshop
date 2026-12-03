@@ -74,8 +74,13 @@ export function RightWorkspace({
   // Tools / Canvas Settings for Properties Panel
   activeTool = 'move',
   onSelectTool,
+  shapeToolOptions,
+  onUpdateShapeToolOptions,
+  onAddShape,
   foregroundColor = '#000000',
+  onForegroundColorChange,
   backgroundColor = '#FFFFFF',
+  onBackgroundColorChange,
   lockAspectRatio = true,
   onToggleLockAspect,
   onScalePreset,
@@ -276,6 +281,9 @@ export function RightWorkspace({
                 hasImage={hasImage}
                 activeTool={activeTool}
                 onSelectTool={onSelectTool}
+                shapeToolOptions={shapeToolOptions}
+                onUpdateShapeToolOptions={onUpdateShapeToolOptions}
+                onAddShape={onAddShape}
                 selectedLayer={selectedLayer}
                 selectedLayerId={selectedLayerId}
                 onUpdateLayer={onUpdateLayer}
@@ -287,7 +295,9 @@ export function RightWorkspace({
                 zoom={zoom}
                 layers={layers}
                 foregroundColor={foregroundColor}
+                onForegroundColorChange={onForegroundColorChange}
                 backgroundColor={backgroundColor}
+                onBackgroundColorChange={onBackgroundColorChange}
                 lockAspectRatio={lockAspectRatio}
                 onToggleLockAspect={onToggleLockAspect}
                 onScalePreset={onScalePreset}

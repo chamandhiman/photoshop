@@ -25,12 +25,14 @@
   flex: 1;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: none; /* Firefox */
+  scrollbar-width: none;
+  /* Firefox */
   gap: 2px;
 }
 
 .tabsTrack::-webkit-scrollbar {
-  display: none; /* Chrome, Safari */
+  display: none;
+  /* Chrome, Safari */
 }
 
 /* Individual Document Tab */
@@ -78,27 +80,28 @@
 
 /* Active Document Tab */
 .docTabActive {
-  background-color: var(--ed-bg-surface, #444444);
-  color: var(--ed-text-primary, #ffffff);
+  background-color: var(--ed-bg-surface, #1D2138);
+  color: var(--ed-text-primary, #F5F6FF);
   font-weight: 600;
-  border-color: var(--ed-border, #303030);
-  border-top: 2px solid var(--ed-text-primary, #ffffff);
+  border-color: var(--ed-border, #303650);
+  border-top: 2px solid var(--ed-accent, #873BFA);
   box-shadow: none;
-  height: 31px; /* Slightly taller to connect with toolbar below */
+  height: 31px;
+  /* Slightly taller to connect with toolbar below */
   z-index: 2;
 }
 
 /* Tab Drag-Over Reorder Target */
 .docTabReorderTarget {
-  border-left: 2px solid #ffffff;
-  background-color: #2e2e2e;
+  border-left: 2px solid var(--ed-accent, #873BFA);
+  background-color: var(--ed-bg-hover, #242942);
 }
 
 /* Tab Drag-Over Layer Target (Cross-document layer transfer) */
 .docTabLayerHover {
-  background-color: #2e2e2e !important;
-  border-color: #ffffff !important;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2) !important;
+  background-color: var(--ed-bg-hover, #242942) !important;
+  border-color: var(--ed-accent, #873BFA) !important;
+  box-shadow: 0 0 0 2px var(--ed-accent-soft, rgba(135, 59, 250, 0.25)) !important;
   animation: pulseLayerHover 0.8s infinite alternate;
 }
 
@@ -106,6 +109,7 @@
   from {
     transform: scale(1);
   }
+
   to {
     transform: scale(1.02);
   }
@@ -194,9 +198,9 @@
 }
 
 .newTabBtn:hover {
-  background-color: #2e2e2e;
-  color: #ffffff;
-  border-color: #4a4a4a;
+  background-color: var(--ed-bg-hover, #242942);
+  color: var(--ed-text-primary, #F5F6FF);
+  border-color: var(--ed-accent, #873BFA);
 }
 
 /* New Document Popover Menu */
@@ -275,4 +279,3 @@
   background: #fee2e2;
   color: #dc2626;
 }
-

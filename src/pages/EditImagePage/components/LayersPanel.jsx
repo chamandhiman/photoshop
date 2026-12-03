@@ -30,6 +30,14 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import styles from './LayersPanel.module.css';
+import {
+  buildPolygonGeometry,
+  buildStarGeometry,
+  buildArrowGeometry,
+  getLineEndpointsInLayer,
+  getCustomShapePreset,
+  scaleNormalizedSvgPath,
+} from '../utils/shapeGeometry';
 
 /**
  * Photoshop-Style Add New Layer Icon
@@ -144,15 +152,20 @@ export function LayersPanel({
   const [draggedIdx, setDraggedIdx] = useState(null);
   const [dragOverIdx, setDragOverIdx] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
-  const [lastClickedIdx, setLastClickedIdx] = useState(null);
+  const [lastClickedLayerId, setLastClickedLayerId] = useState(null);
   const touchStartRef = useRef(null);
 
-  // Active selection list
-  const activeSelectedIds = selectedLayerIds.length > 0
-    ? selectedLayerIds
-    : selectedLayerId
-      ? [selectedLayerId]
-      : [];
+  // Deduplicated active selection validated against existing layers
+  const validLayerIds = new Set((layers || []).map((l) => l.id));
+  const rawSelectedIds =
+    selectedLayerIds.length > 0
+      ? selectedLayerIds
+      : selectedLayerId
+        ? [selectedLayerId]
+        : [];
+  const activeSelectedIds = Array.from(new Set(rawSelectedIds)).filter((id) =>
+    validLayerIds.has(id)
+  );
 
   // Hierarchy & group helpers
   const isHiddenByCollapsedGroup = (l) => {
@@ -164,6 +177,11 @@ export function LayersPanel({
     }
     return false;
   };
+
+  const visibleEntries = [...layers]
+    .map((layer, index) => ({ layer, index }))
+    .reverse()
+    .filter(({ layer }) => !isHiddenByCollapsedGroup(layer));
 
   const getLayerDepth = (l) => {
     let depth = 0;
@@ -199,28 +217,34 @@ export function LayersPanel({
     setRenamingId(null);
   };
 
-  const handleRowClick = (e, layer, index) => {
+  const handleRowClick = (e, layer) => {
     e.stopPropagation();
 
     if (e.ctrlKey || e.metaKey) {
-      // Toggle layer in multi-selection
+      // Toggle individual layer in multi-selection
       const exists = activeSelectedIds.includes(layer.id);
       const next = exists
         ? activeSelectedIds.filter((id) => id !== layer.id)
-        : [...activeSelectedIds, layer.id];
+        : Array.from(new Set([...activeSelectedIds, layer.id]));
       onSelectLayers?.(next);
-      setLastClickedIdx(index);
-    } else if (e.shiftKey && lastClickedIdx !== null) {
-      // Range selection
-      const start = Math.min(lastClickedIdx, index);
-      const end = Math.max(lastClickedIdx, index);
-      const rangeIds = layers.slice(start, end + 1).map((l) => l.id);
-      onSelectLayers?.(rangeIds);
+      setLastClickedLayerId(layer.id);
+    } else if (e.shiftKey && lastClickedLayerId) {
+      // Range selection across visible rows in panel display order
+      const anchorVisIdx = visibleEntries.findIndex((item) => item.layer.id === lastClickedLayerId);
+      const targetVisIdx = visibleEntries.findIndex((item) => item.layer.id === layer.id);
+      if (anchorVisIdx !== -1 && targetVisIdx !== -1) {
+        const start = Math.min(anchorVisIdx, targetVisIdx);
+        const end = Math.max(anchorVisIdx, targetVisIdx);
+        const rangeIds = visibleEntries.slice(start, end + 1).map((item) => item.layer.id);
+        onSelectLayers?.(rangeIds);
+      } else {
+        onSelectLayers?.([layer.id]);
+        setLastClickedLayerId(layer.id);
+      }
     } else {
       // Single selection
       onSelectLayers?.([layer.id]);
-      onSelectLayer?.(layer.id);
-      setLastClickedIdx(index);
+      setLastClickedLayerId(layer.id);
     }
   };
 
@@ -285,7 +309,11 @@ export function LayersPanel({
   const canMoveUp = selectedIdx !== -1 && selectedIdx < layers.length - 1;
   const canMoveDown = selectedIdx !== -1 && selectedIdx > 0;
 
-  const currentActiveLayer = layers.find((l) => l.id === (activeSelectedIds[0] || selectedLayerId));
+  const currentActiveId =
+    selectedLayerId && activeSelectedIds.includes(selectedLayerId)
+      ? selectedLayerId
+      : activeSelectedIds[activeSelectedIds.length - 1];
+  const currentActiveLayer = layers.find((l) => l.id === currentActiveId);
 
   const hasLayerStyles = (l) => {
     if (!l?.styles) return false;
@@ -318,6 +346,15 @@ export function LayersPanel({
           <span className={styles.panelCountBadge} data-testid="layers-count-badge">
             {layers.length}
           </span>
+          {activeSelectedIds.length > 0 && (
+            <span
+              className={styles.selectedCountBadge}
+              data-testid="selected-layers-count"
+              title={`${activeSelectedIds.length} selected`}
+            >
+              {activeSelectedIds.length} selected
+            </span>
+          )}
         </div>
       </div>
 
@@ -420,440 +457,549 @@ export function LayersPanel({
             </span>
           </div>
         ) : (
-          [...layers]
-            .map((layer, index) => ({ layer, index }))
-            .reverse()
-            .filter(({ layer }) => !isHiddenByCollapsedGroup(layer))
-            .map(({ layer, index }) => {
-              const isSelected = activeSelectedIds.includes(layer.id);
-              const isRenaming = renamingId === layer.id;
-              const isClipped = Boolean(layer.clippingMask);
-              const hasMask = Boolean(layer.mask);
-              const isEditingMask = activeMaskLayerId === layer.id;
-              const isGroup = layer.type === 'group';
-              const depth = getLayerDepth(layer);
-              const childCount = isGroup
-                ? layers.filter((l) => l.parentId === layer.id).length
-                : 0;
+          visibleEntries.map(({ layer, index }) => {
+            const isSelected = activeSelectedIds.includes(layer.id);
+            const isRenaming = renamingId === layer.id;
+            const isClipped = Boolean(layer.clippingMask);
+            const hasMask = Boolean(layer.mask);
+            const isEditingMask = activeMaskLayerId === layer.id;
+            const isGroup = layer.type === 'group';
+            const depth = getLayerDepth(layer);
+            const childCount = isGroup
+              ? layers.filter((l) => l.parentId === layer.id).length
+              : 0;
 
-              return (
-                <div
-                  key={layer.id}
-                  data-testid={`layer-row-${layer.id}`}
-                  data-layer-id={layer.id}
-                  data-layer-type={layer.type || 'layer'}
-                  data-layer-selected={isSelected ? 'true' : 'false'}
-                  data-layer-hidden={layer.hidden ? 'true' : 'false'}
-                  data-layer-locked={layer.locked ? 'true' : 'false'}
-                  data-layer-clipped={isClipped ? 'true' : 'false'}
-                  data-layer-depth={depth}
-                  data-is-group-child={depth > 0 ? 'true' : 'false'}
-                  className={`${styles.layerRow} ${isGroup ? styles.groupRow : ''} ${depth > 0 ? styles.groupChildRow : ''} ${isSelected ? styles.layerRowSelected : ''
-                    } ${layer.hidden ? styles.layerRowHidden : ''} ${layer.locked ? styles.layerRowLocked : ''
-                    } ${isClipped ? styles.clippedRow : ''} ${dragOverIdx === index ? styles.layerRowDragOver : ''
-                    }`}
-                  style={{
-                    paddingLeft: depth > 0 ? `${10 + depth * 18}px` : undefined,
-                  }}
-                  draggable={!layer.locked}
-                  onDragStart={(e) => {
-                    e.stopPropagation();
-                    const isMulti = selectedLayerIds.length > 1 && selectedLayerIds.includes(layer.id);
-                    const draggedLayers = isMulti
-                      ? layers.filter((l) => selectedLayerIds.includes(l.id))
-                      : [layer];
-                    if (typeof window !== 'undefined') {
-                      window.__isInternalLayerDrag = true;
-                      window.__draggedLayerPayload = {
-                        sourceDocId,
-                        layer: JSON.parse(JSON.stringify(layer)),
-                        layers: JSON.parse(JSON.stringify(draggedLayers)),
-                      };
-                    }
-                    e.dataTransfer.effectAllowed = 'copyMove';
-                    e.dataTransfer.setData('text/plain', String(index));
-                    e.dataTransfer.setData(
-                      'application/x-image-convert-layer',
-                      JSON.stringify({
-                        sourceDocId,
-                        layer: JSON.parse(JSON.stringify(layer)),
-                        layers: JSON.parse(JSON.stringify(draggedLayers)),
-                      })
-                    );
-                    setDraggedIdx(index);
-                  }}
-                  onDragEnd={(e) => {
-                    e.stopPropagation();
+            return (
+              <div
+                key={layer.id}
+                data-testid={`layer-row-${layer.id}`}
+                data-layer-id={layer.id}
+                data-layer-type={layer.type || 'layer'}
+                data-layer-selected={isSelected ? 'true' : 'false'}
+                data-layer-hidden={layer.hidden ? 'true' : 'false'}
+                data-layer-locked={layer.locked ? 'true' : 'false'}
+                data-layer-clipped={isClipped ? 'true' : 'false'}
+                data-layer-depth={depth}
+                data-is-group-child={depth > 0 ? 'true' : 'false'}
+                className={`${styles.layerRow} ${isGroup ? styles.groupRow : ''} ${depth > 0 ? styles.groupChildRow : ''} ${isSelected ? styles.layerRowSelected : ''
+                  } ${layer.hidden ? styles.layerRowHidden : ''} ${layer.locked ? styles.layerRowLocked : ''
+                  } ${isClipped ? styles.clippedRow : ''} ${dragOverIdx === index ? styles.layerRowDragOver : ''
+                  }`}
+                style={{
+                  paddingLeft: depth > 0 ? `${10 + depth * 18}px` : undefined,
+                }}
+                draggable={!layer.locked}
+                onDragStart={(e) => {
+                  e.stopPropagation();
+                  const isMulti = selectedLayerIds.length > 1 && selectedLayerIds.includes(layer.id);
+                  const draggedLayers = isMulti
+                    ? layers.filter((l) => selectedLayerIds.includes(l.id))
+                    : [layer];
+                  if (typeof window !== 'undefined') {
+                    window.__isInternalLayerDrag = true;
+                    window.__draggedLayerPayload = {
+                      sourceDocId,
+                      layer: JSON.parse(JSON.stringify(layer)),
+                      layers: JSON.parse(JSON.stringify(draggedLayers)),
+                    };
+                  }
+                  e.dataTransfer.effectAllowed = 'copyMove';
+                  e.dataTransfer.setData('text/plain', String(index));
+                  e.dataTransfer.setData(
+                    'application/x-image-convert-layer',
+                    JSON.stringify({
+                      sourceDocId,
+                      layer: JSON.parse(JSON.stringify(layer)),
+                      layers: JSON.parse(JSON.stringify(draggedLayers)),
+                    })
+                  );
+                  setDraggedIdx(index);
+                }}
+                onDragEnd={(e) => {
+                  e.stopPropagation();
+                  if (typeof window !== 'undefined') {
+                    window.__isInternalLayerDrag = false;
+                    window.__draggedLayerPayload = null;
+                  }
+                  setDraggedIdx(null);
+                  setDragOverIdx(null);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverIdx !== index) setDragOverIdx(index);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const draggedPayload =
+                    typeof window !== 'undefined' && window.__draggedLayerPayload
+                      ? window.__draggedLayerPayload
+                      : null;
+
+                  // If dropped from another document
+                  if (
+                    draggedPayload &&
+                    draggedPayload.layer &&
+                    draggedPayload.sourceDocId &&
+                    draggedPayload.sourceDocId !== sourceDocId
+                  ) {
+                    onTransferLayer?.(draggedPayload.layer, index);
                     if (typeof window !== 'undefined') {
                       window.__isInternalLayerDrag = false;
                       window.__draggedLayerPayload = null;
                     }
                     setDraggedIdx(null);
                     setDragOverIdx(null);
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    e.dataTransfer.dropEffect = 'move';
-                    if (dragOverIdx !== index) setDragOverIdx(index);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const draggedPayload =
-                      typeof window !== 'undefined' && window.__draggedLayerPayload
-                        ? window.__draggedLayerPayload
-                        : null;
+                    return;
+                  }
 
-                    // If dropped from another document
-                    if (
-                      draggedPayload &&
-                      draggedPayload.layer &&
-                      draggedPayload.sourceDocId &&
-                      draggedPayload.sourceDocId !== sourceDocId
-                    ) {
-                      onTransferLayer?.(draggedPayload.layer, index);
-                      if (typeof window !== 'undefined') {
-                        window.__isInternalLayerDrag = false;
-                        window.__draggedLayerPayload = null;
-                      }
-                      setDraggedIdx(null);
-                      setDragOverIdx(null);
-                      return;
+                  if (typeof window !== 'undefined') {
+                    window.__isInternalLayerDrag = false;
+                    window.__draggedLayerPayload = null;
+                  }
+                  const raw = e.dataTransfer.getData('text/plain');
+                  const src = raw !== '' ? parseInt(raw, 10) : draggedIdx;
+                  if (src !== null && !isNaN(src) && src !== index) {
+                    const srcLayer = layers[src];
+                    let targetParentId = layer.parentId || null;
+                    if (layer.type === 'group' && srcLayer && srcLayer.id !== layer.id) {
+                      targetParentId = layer.id;
                     }
-
-                    if (typeof window !== 'undefined') {
-                      window.__isInternalLayerDrag = false;
-                      window.__draggedLayerPayload = null;
-                    }
-                    const raw = e.dataTransfer.getData('text/plain');
-                    const src = raw !== '' ? parseInt(raw, 10) : draggedIdx;
-                    if (src !== null && !isNaN(src) && src !== index) {
-                      const srcLayer = layers[src];
-                      let targetParentId = layer.parentId || null;
-                      if (layer.type === 'group' && srcLayer && srcLayer.id !== layer.id) {
-                        targetParentId = layer.id;
-                      }
-                      onReorderLayers(src, index, targetParentId);
-                    }
-                    setDraggedIdx(null);
-                    setDragOverIdx(null);
-                  }}
-                  onClick={(e) => handleRowClick(e, layer, index)}
-                  onContextMenu={(e) => handleOpenMenu(e, layer)}
-                >
-                  {/* Indented child guide elbow */}
-                  {depth > 0 && !isClipped && (
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        color: '#94a3b8',
-                        marginRight: '-4px',
-                        userSelect: 'none',
-                      }}
-                    >
-                      ↳
-                    </span>
-                  )}
-
-                  {/* Clipping Mask Downward Elbow Arrow Indicator */}
-                  {isClipped && (
-                    <span className={styles.clippingArrow} data-testid="clipping-mask-arrow" title="Clipped to layer below">
-                      ↳
-                    </span>
-                  )}
-
-                  {/* Drag Handle */}
-                  <div
-                    className={styles.dragHandle}
-                    title="Drag to reorder"
-                    onClick={(e) => e.stopPropagation()}
-                    onDoubleClick={(e) => e.stopPropagation()}
-                    onTouchStart={(e) => {
-                      if (layer.locked) return;
-                      touchStartRef.current = {
-                        startIndex: index,
-                        startY: e.touches[0].clientY,
-                      };
-                    }}
-                    onTouchMove={(e) => {
-                      if (!touchStartRef.current) return;
-                      const deltaY = e.touches[0].clientY - touchStartRef.current.startY;
-                      const offsetIndex = Math.round(deltaY / 44);
-                      const targetIndex = Math.max(
-                        0,
-                        Math.min(layers.length - 1, touchStartRef.current.startIndex - offsetIndex)
-                      );
-                      setDragOverIdx(targetIndex);
-                    }}
-                    onTouchEnd={() => {
-                      if (touchStartRef.current && dragOverIdx !== null) {
-                        onReorderLayers(touchStartRef.current.startIndex, dragOverIdx);
-                      }
-                      touchStartRef.current = null;
-                      setDragOverIdx(null);
+                    onReorderLayers(src, index, targetParentId);
+                  }
+                  setDraggedIdx(null);
+                  setDragOverIdx(null);
+                }}
+                onClick={(e) => handleRowClick(e, layer)}
+                onContextMenu={(e) => handleOpenMenu(e, layer)}
+              >
+                {/* Indented child guide elbow */}
+                {depth > 0 && !isClipped && (
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      color: '#94a3b8',
+                      marginRight: '-4px',
+                      userSelect: 'none',
                     }}
                   >
-                    <GripVertical size={14} />
-                  </div>
+                    ↳
+                  </span>
+                )}
 
-                  {/* Expand/Collapse Chevron Button (For Group Folders) */}
-                  {isGroup && (
-                    <button
-                      type="button"
-                      className={styles.groupExpandBtn}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onToggleGroupExpand) {
-                          onToggleGroupExpand(layer.id);
-                        } else {
-                          onUpdateLayer(layer.id, { expanded: layer.expanded === false ? true : false });
-                        }
-                      }}
-                      onDoubleClick={(e) => e.stopPropagation()}
-                      title={layer.expanded === false ? 'Expand Group' : 'Collapse Group'}
-                      aria-label={layer.expanded === false ? 'Expand Group' : 'Collapse Group'}
-                      data-testid={`group-expand-btn-${layer.id}`}
-                    >
-                      {layer.expanded === false ? (
-                        <ChevronRight size={14} />
-                      ) : (
-                        <ChevronDown size={14} />
-                      )}
-                    </button>
-                  )}
+                {/* Clipping Mask Downward Elbow Arrow Indicator */}
+                {isClipped && (
+                  <span className={styles.clippingArrow} data-testid="clipping-mask-arrow" title="Clipped to layer below">
+                    ↳
+                  </span>
+                )}
 
-                  {/* Group Folder Icon */}
-                  {isGroup && (
-                    <div
-                      className={styles.groupFolderIcon}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectLayer?.(layer.id);
-                      }}
-                      onDoubleClick={(e) => e.stopPropagation()}
-                      data-testid="group-folder-icon"
-                    >
-                      {layer.expanded === false ? (
-                        <Folder size={17} style={{ color: '#b8b8b8' }} />
-                      ) : (
-                        <FolderOpen size={17} style={{ color: '#b8b8b8' }} />
-                      )}
-                    </div>
-                  )}
+                {/* Drag Handle */}
+                <div
+                  className={styles.dragHandle}
+                  title="Drag to reorder"
+                  onClick={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  onTouchStart={(e) => {
+                    if (layer.locked) return;
+                    touchStartRef.current = {
+                      startIndex: index,
+                      startY: e.touches[0].clientY,
+                    };
+                  }}
+                  onTouchMove={(e) => {
+                    if (!touchStartRef.current) return;
+                    const deltaY = e.touches[0].clientY - touchStartRef.current.startY;
+                    const offsetIndex = Math.round(deltaY / 44);
+                    const targetIndex = Math.max(
+                      0,
+                      Math.min(layers.length - 1, touchStartRef.current.startIndex - offsetIndex)
+                    );
+                    setDragOverIdx(targetIndex);
+                  }}
+                  onTouchEnd={() => {
+                    if (touchStartRef.current && dragOverIdx !== null) {
+                      onReorderLayers(touchStartRef.current.startIndex, dragOverIdx);
+                    }
+                    touchStartRef.current = null;
+                    setDragOverIdx(null);
+                  }}
+                >
+                  <GripVertical size={14} />
+                </div>
 
-                  {/* Visibility Toggle */}
+                {/* Expand/Collapse Chevron Button (For Group Folders) */}
+                {isGroup && (
                   <button
                     type="button"
-                    className={styles.iconToggleBtn}
+                    className={styles.groupExpandBtn}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onToggleHide(layer.id);
+                      if (onToggleGroupExpand) {
+                        onToggleGroupExpand(layer.id);
+                      } else {
+                        onUpdateLayer(layer.id, { expanded: layer.expanded === false ? true : false });
+                      }
                     }}
                     onDoubleClick={(e) => e.stopPropagation()}
-                    title={layer.hidden ? (isGroup ? 'Show Group' : 'Show Layer') : (isGroup ? 'Hide Group' : 'Hide Layer')}
-                    aria-label="Toggle Visibility"
-                    data-testid={`layer-eye-${layer.id}`}
+                    title={layer.expanded === false ? 'Expand Group' : 'Collapse Group'}
+                    aria-label={layer.expanded === false ? 'Expand Group' : 'Collapse Group'}
+                    data-testid={`group-expand-btn-${layer.id}`}
                   >
-                    {layer.hidden ? (
-                      <EyeOff size={15} className={styles.dimIcon} />
+                    {layer.expanded === false ? (
+                      <ChevronRight size={14} />
                     ) : (
-                      <Eye size={15} className={styles.activeIcon} />
+                      <ChevronDown size={14} />
                     )}
                   </button>
+                )}
 
-                  {/* Non-Group Layer Checkerboard Thumbnail with Content Preview */}
-                  {!isGroup && (
-                    <div
-                      className={`${styles.layerThumbnail} ${!isEditingMask ? styles.thumbSelectedTarget : ''
-                        }`}
-                      draggable={false}
-                      onDragStart={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectMaskTarget?.(null);
-                        onSelectLayer?.(layer.id);
-                      }}
-                      onDoubleClick={(e) => {
-                        e.stopPropagation();
-                        e.preventDefault();
-                        onSelectMaskTarget?.(null);
-                        onSelectLayer?.(layer.id);
-                        onOpenBlendingOptions?.(layer);
-                      }}
-                      title="Double-click to open Layer Style / Blending Options"
-                      data-testid={`layer-thumb-${layer.id}`}
-                    >
-                      {layer.dataUrl ? (
-                        <img
-                          src={layer.dataUrl}
-                          alt={layer.name || 'Image'}
-                          className={styles.layerThumbImg}
-                        />
-                      ) : layer.type === 'image' || layer.type === 'blank' ? (
-                        <div className={styles.blankLayerThumb} />
-                      ) : layer.type === 'text' ? (
-                        <span className={styles.textBadgeIcon}>T</span>
-                      ) : layer.type === 'shape' ? (() => {
-                        const thumbBg = layer.styles?.colorOverlay?.enabled
+                {/* Group Folder Icon */}
+                {isGroup && (
+                  <div
+                    className={styles.groupFolderIcon}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRowClick(e, layer);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    data-testid="group-folder-icon"
+                  >
+                    {layer.expanded === false ? (
+                      <Folder size={17} style={{ color: '#b8b8b8' }} />
+                    ) : (
+                      <FolderOpen size={17} style={{ color: '#b8b8b8' }} />
+                    )}
+                  </div>
+                )}
+
+                {/* Visibility Toggle */}
+                <button
+                  type="button"
+                  className={styles.iconToggleBtn}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleHide(layer.id);
+                  }}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  title={layer.hidden ? (isGroup ? 'Show Group' : 'Show Layer') : (isGroup ? 'Hide Group' : 'Hide Layer')}
+                  aria-label="Toggle Visibility"
+                  data-testid={`layer-eye-${layer.id}`}
+                >
+                  {layer.hidden ? (
+                    <EyeOff size={15} className={styles.dimIcon} />
+                  ) : (
+                    <Eye size={15} className={styles.activeIcon} />
+                  )}
+                </button>
+
+                {/* Non-Group Layer Checkerboard Thumbnail with Content Preview */}
+                {!isGroup && (
+                  <div
+                    className={`${styles.layerThumbnail} ${!isEditingMask ? styles.thumbSelectedTarget : ''
+                      }`}
+                    draggable={false}
+                    onDragStart={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectMaskTarget?.(null);
+                      handleRowClick(e, layer);
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      onSelectMaskTarget?.(null);
+                      onSelectLayers?.([layer.id]);
+                      setLastClickedLayerId(layer.id);
+                      onOpenBlendingOptions?.(layer);
+                    }}
+                    title="Double-click to open Layer Style / Blending Options"
+                    data-testid={`layer-thumb-${layer.id}`}
+                  >
+                    {layer.dataUrl ? (
+                      <img
+                        src={layer.dataUrl}
+                        alt={layer.name || 'Image'}
+                        className={styles.layerThumbImg}
+                      />
+                    ) : layer.type === 'image' || layer.type === 'blank' ? (
+                      <div className={styles.blankLayerThumb} />
+                    ) : layer.type === 'text' ? (
+                      <span className={styles.textBadgeIcon}>T</span>
+                    ) : layer.type === 'shape' ? (() => {
+                      const thumbBg = layer.styles?.colorOverlay?.enabled
+                        ? layer.styles.colorOverlay.color
+                        : layer.styles?.gradientOverlay?.enabled
+                          ? `linear-gradient(${layer.styles.gradientOverlay.angle ?? 90}deg, ${layer.styles.gradientOverlay.color1 || '#333333'}, ${layer.styles.gradientOverlay.color2 || '#888888'})`
+                          : (layer.fillColor && layer.fillColor !== 'transparent' ? layer.fillColor : 'transparent');
+                      const thumbFillSolid =
+                        layer.styles?.colorOverlay?.enabled
                           ? layer.styles.colorOverlay.color
-                          : layer.styles?.gradientOverlay?.enabled
-                            ? `linear-gradient(${layer.styles.gradientOverlay.angle ?? 90}deg, ${layer.styles.gradientOverlay.color1 || '#333333'}, ${layer.styles.gradientOverlay.color2 || '#888888'})`
-                            : (layer.fillColor && layer.fillColor !== 'transparent' ? layer.fillColor : '#444444');
-                        const thumbOpacity = (layer.opacity ?? 100) / 100;
+                          : (layer.fillColor && layer.fillColor !== 'transparent' ? layer.fillColor : '#c4b5fd');
+                      const thumbStroke = layer.styles?.stroke?.enabled
+                        ? layer.styles.stroke.color
+                        : (layer.strokeColor && layer.strokeColor !== 'transparent' ? layer.strokeColor : '#ffffff');
+                      const thumbOpacity = (layer.opacity ?? 100) / 100;
 
-                        return layer.shapeType === 'circle' ? (
+                      if (layer.shapeType === 'circle') {
+                        return (
                           <div
                             className={styles.circleThumb}
                             style={{
-                              background: thumbBg,
+                              background: thumbBg === 'transparent' ? '#444444' : thumbBg,
                               opacity: thumbOpacity,
-                            }}
-                          />
-                        ) : layer.shapeType === 'rect' || layer.shapeType === 'rounded-rect' ? (
-                          <div
-                            className={styles.rectThumb}
-                            style={{
-                              background: thumbBg,
-                              opacity: thumbOpacity,
-                            }}
-                          />
-                        ) : (
-                          <div
-                            className={styles.shapeSwatch}
-                            style={{
-                              background: thumbBg,
-                              opacity: thumbOpacity,
-                              borderColor: layer.styles?.stroke?.enabled ? layer.styles.stroke.color : (layer.strokeColor || '#ca8a04'),
                             }}
                           />
                         );
-                      })() : (
-                        /* Blank layer */
-                        <div className={styles.blankThumbInner} />
-                      )}
-                    </div>
-                  )}
-
-                  {/* Layer Mask Thumbnail (if present and not group) */}
-                  {!isGroup && hasMask && (
-                    <div
-                      className={`${styles.maskThumbnail} ${isEditingMask ? styles.thumbSelectedTarget : ''
-                        }`}
-                      draggable={false}
-                      onDragStart={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectMaskTarget?.(layer.id);
-                        onSelectLayer?.(layer.id);
-                      }}
-                      onDoubleClick={(e) => {
-                        e.stopPropagation();
-                      }}
-                      title="Layer Mask: click to paint/edit mask"
-                      data-testid={`layer-mask-thumb-${layer.id}`}
-                    >
-                      {layer.mask.dataUrl ? (
-                        <img
-                          src={layer.mask.dataUrl}
-                          alt="Mask"
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        />
-                      ) : (
-                        <div style={{ width: '100%', height: '100%', background: '#ffffff' }} />
-                      )}
-                    </div>
-                  )}
-
-                  {/* Layer Name / Inline Rename Input */}
-                  <div className={styles.nameWrap}>
-                    {isRenaming ? (
-                      <input
-                        type="text"
-                        value={renameValue}
-                        autoFocus
-                        onChange={(e) => setRenameValue(e.target.value)}
-                        onBlur={() => handleCommitRename(layer.id)}
-                        onKeyDown={(e) => {
-                          e.stopPropagation();
-                          if (e.key === 'Enter') handleCommitRename(layer.id);
-                          if (e.key === 'Escape') setRenamingId(null);
-                        }}
-                        className={styles.renameInput}
-                        data-testid="layer-rename-input"
-                      />
-                    ) : (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', overflow: 'hidden' }}>
-                        <span
-                          className={styles.layerNameText}
-                          onDoubleClick={() => handleStartRename(layer)}
-                          title="Double-click to rename"
-                          data-testid={`layer-name-${layer.id}`}
-                        >
-                          {layer.name || (isGroup ? 'Group' : layer.type === 'text' ? layer.text || 'Text Layer' : 'Layer')}
-                        </span>
-                        {isGroup && (
-                          <span className={styles.groupChildCount} data-testid={`group-count-${layer.id}`}>
-                            ({childCount})
-                          </span>
-                        )}
-                        {!isGroup && hasLayerStyles(layer) && (
-                          <span
-                            className={styles.fxBadge}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onOpenBlendingOptions?.(layer);
+                      }
+                      if (layer.shapeType === 'rect' || layer.shapeType === 'rounded-rect') {
+                        return (
+                          <div
+                            className={styles.rectThumb}
+                            style={{
+                              background: thumbBg === 'transparent' ? '#444444' : thumbBg,
+                              opacity: thumbOpacity,
                             }}
-                            title="Layer Styles Active – click to edit"
-                            data-testid={`layer-fx-badge-${layer.id}`}
-                          >
-                            fx
-                          </span>
-                        )}
-                      </div>
+                          />
+                        );
+                      }
+                      if (layer.shapeType === 'polygon') {
+                        const { pathData } = buildPolygonGeometry(
+                          20,
+                          20,
+                          layer.sides ?? layer.polygonSides ?? 6,
+                          Math.min(4, layer.cornerRadius ?? 0),
+                          2,
+                          2
+                        );
+                        return (
+                          <svg width="24" height="24" viewBox="0 0 24 24" style={{ opacity: thumbOpacity }}>
+                            <path
+                              d={pathData}
+                              fill={thumbBg === 'transparent' ? 'none' : thumbFillSolid}
+                              stroke={thumbStroke}
+                              strokeWidth="1.6"
+                            />
+                          </svg>
+                        );
+                      }
+                      if (layer.shapeType === 'star') {
+                        const { pointsAttr } = buildStarGeometry(
+                          20,
+                          20,
+                          layer.starPoints ?? 5,
+                          layer.innerRadius ?? 45,
+                          100,
+                          2,
+                          2
+                        );
+                        return (
+                          <svg width="24" height="24" viewBox="0 0 24 24" style={{ opacity: thumbOpacity }}>
+                            <polygon
+                              points={pointsAttr}
+                              fill={thumbBg === 'transparent' ? 'none' : thumbFillSolid}
+                              stroke={thumbStroke}
+                              strokeWidth="1.4"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        );
+                      }
+                      if (layer.shapeType === 'line') {
+                        const ep = getLineEndpointsInLayer(layer, 18, 18, 3, 3);
+                        return (
+                          <svg width="24" height="24" viewBox="0 0 24 24" style={{ opacity: thumbOpacity }}>
+                            <line
+                              x1={ep.x1}
+                              y1={ep.y1}
+                              x2={ep.x2}
+                              y2={ep.y2}
+                              stroke={thumbStroke}
+                              strokeWidth="2.4"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        );
+                      }
+                      if (layer.shapeType === 'arrow') {
+                        const geom = buildArrowGeometry(
+                          { ...layer, strokeWidth: 2, arrowHeadSize: 6, baseArrowLength: 0 },
+                          18,
+                          18,
+                          3,
+                          3
+                        );
+                        return (
+                          <svg width="24" height="24" viewBox="0 0 24 24" style={{ opacity: thumbOpacity }}>
+                            <line
+                              x1={geom.shaftX1}
+                              y1={geom.shaftY1}
+                              x2={geom.shaftX2}
+                              y2={geom.shaftY2}
+                              stroke={thumbStroke}
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                            />
+                            {geom.startHeadAttr && <polygon points={geom.startHeadAttr} fill={thumbStroke} />}
+                            {geom.endHeadAttr && <polygon points={geom.endHeadAttr} fill={thumbStroke} />}
+                          </svg>
+                        );
+                      }
+                      if (layer.shapeType === 'custom-shape') {
+                        const template =
+                          layer.customPathTemplate ||
+                          getCustomShapePreset(layer.customShapeId).pathTemplate;
+                        const d = scaleNormalizedSvgPath(template, 20, 20, 2, 2);
+                        return (
+                          <svg width="24" height="24" viewBox="0 0 24 24" style={{ opacity: thumbOpacity }}>
+                            <path
+                              d={d}
+                              fill={thumbBg === 'transparent' ? 'none' : thumbFillSolid}
+                              stroke={thumbStroke}
+                              strokeWidth="1.4"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        );
+                      }
+                      return (
+                        <div
+                          className={styles.shapeSwatch}
+                          style={{
+                            background: thumbBg === 'transparent' ? '#444444' : thumbBg,
+                            opacity: thumbOpacity,
+                            borderColor: thumbStroke,
+                          }}
+                        />
+                      );
+                    })() : (
+                      /* Blank layer */
+                      <div className={styles.blankThumbInner} />
                     )}
                   </div>
+                )}
 
-                  {/* Three-Dot Menu Trigger */}
-                  <button
-                    type="button"
-                    className={styles.threeDotBtn}
-                    onClick={(e) => handleOpenMenu(e, layer)}
-                    onDoubleClick={(e) => e.stopPropagation()}
-                    title={isGroup ? 'Group Options' : 'Layer Options & Blending'}
-                    data-testid={`layer-menu-btn-${layer.id}`}
-                  >
-                    <MoreVertical size={14} />
-                  </button>
-
-                  {/* Lock Status Button */}
-                  <button
-                    type="button"
-                    className={styles.iconToggleBtn}
+                {/* Layer Mask Thumbnail (if present and not group) */}
+                {!isGroup && hasMask && (
+                  <div
+                    className={`${styles.maskThumbnail} ${isEditingMask ? styles.thumbSelectedTarget : ''
+                      }`}
+                    draggable={false}
+                    onDragStart={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onToggleLock(layer.id);
+                      onSelectMaskTarget?.(layer.id);
+                      onSelectLayer?.(layer.id);
                     }}
-                    onDoubleClick={(e) => e.stopPropagation()}
-                    title={layer.locked ? (isGroup ? 'Unlock Group' : 'Unlock Layer') : (isGroup ? 'Lock Group' : 'Lock Layer')}
-                    aria-label="Toggle Lock"
-                    data-testid={`layer-lock-${layer.id}`}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                    }}
+                    title="Layer Mask: click to paint/edit mask"
+                    data-testid={`layer-mask-thumb-${layer.id}`}
                   >
-                    {layer.locked ? (
-                      <Lock size={14} className={styles.lockedIcon} />
+                    {layer.mask.dataUrl ? (
+                      <img
+                        src={layer.mask.dataUrl}
+                        alt="Mask"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
                     ) : (
-                      <Unlock size={14} className={styles.unlockedIcon} />
+                      <div style={{ width: '100%', height: '100%', background: '#ffffff' }} />
                     )}
-                  </button>
+                  </div>
+                )}
+
+                {/* Layer Name / Inline Rename Input */}
+                <div className={styles.nameWrap}>
+                  {isRenaming ? (
+                    <input
+                      type="text"
+                      value={renameValue}
+                      autoFocus
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onBlur={() => handleCommitRename(layer.id)}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === 'Enter') handleCommitRename(layer.id);
+                        if (e.key === 'Escape') setRenamingId(null);
+                      }}
+                      className={styles.renameInput}
+                      data-testid="layer-rename-input"
+                    />
+                  ) : (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', overflow: 'hidden' }}>
+                      <span
+                        className={styles.layerNameText}
+                        onDoubleClick={() => handleStartRename(layer)}
+                        title="Double-click to rename"
+                        data-testid={`layer-name-${layer.id}`}
+                      >
+                        {layer.name || (isGroup ? 'Group' : layer.type === 'text' ? layer.text || 'Text Layer' : 'Layer')}
+                      </span>
+                      {isGroup && (
+                        <span className={styles.groupChildCount} data-testid={`group-count-${layer.id}`}>
+                          ({childCount})
+                        </span>
+                      )}
+                      {!isGroup && hasLayerStyles(layer) && (
+                        <span
+                          className={styles.fxBadge}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenBlendingOptions?.(layer);
+                          }}
+                          title="Layer Styles Active – click to edit"
+                          data-testid={`layer-fx-badge-${layer.id}`}
+                        >
+                          fx
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
-              );
-            })
+
+                {/* Three-Dot Menu Trigger */}
+                <button
+                  type="button"
+                  className={styles.threeDotBtn}
+                  onClick={(e) => handleOpenMenu(e, layer)}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  title={isGroup ? 'Group Options' : 'Layer Options & Blending'}
+                  data-testid={`layer-menu-btn-${layer.id}`}
+                >
+                  <MoreVertical size={14} />
+                </button>
+
+                {/* Lock Status Button */}
+                <button
+                  type="button"
+                  className={styles.iconToggleBtn}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleLock(layer.id);
+                  }}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  title={layer.locked ? (isGroup ? 'Unlock Group' : 'Unlock Layer') : (isGroup ? 'Lock Group' : 'Lock Layer')}
+                  aria-label="Toggle Lock"
+                  data-testid={`layer-lock-${layer.id}`}
+                >
+                  {layer.locked ? (
+                    <Lock size={14} className={styles.lockedIcon} />
+                  ) : (
+                    <Unlock size={14} className={styles.unlockedIcon} />
+                  )}
+                </button>
+              </div>
+            );
+          })
         )}
       </div>
 

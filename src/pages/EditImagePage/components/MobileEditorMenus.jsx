@@ -288,10 +288,9 @@ export function MobileHamburgerMenu({
         ];
       case 'more':
         return [
-          { id: 'type-h', label: 'Horizontal Type Tool', icon: Type, disabled: !hasImage, action: () => onToolSelect?.('text') },
-          { id: 'type-v', label: 'Vertical Type Tool', icon: Type, disabled: !hasImage, action: () => onToolSelect?.('vertical-text') },
-          { id: 'type-path', label: 'Type on a Path Tool', icon: Type, disabled: !hasImage, action: () => onToolSelect?.('text-on-path') },
-          { id: 'type-shape', label: 'Text Inside Shape Tool', icon: Type, disabled: !hasImage, action: () => onToolSelect?.('text-in-shape') },
+          { id: 'type-h', label: 'Type Tool', icon: Type, disabled: !hasImage, action: () => onToolSelect?.('text') },
+          { id: 'type-v', label: 'Vertical Type Tool', icon: Type, disabled: !hasImage, action: () => onToolSelect?.('text-vertical') },
+          { id: 'type-mask', label: 'Type Mask Tool', icon: Type, disabled: !hasImage, action: () => onToolSelect?.('text-mask-h') },
           { divider: true },
           { id: 'shortcuts', label: 'Keyboard Shortcuts...', icon: HelpCircle, action: onOpenShortcutsModal },
         ];

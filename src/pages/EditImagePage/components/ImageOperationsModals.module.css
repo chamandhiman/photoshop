@@ -1,0 +1,175 @@
+.compactCard {
+  max-width: 430px;
+}
+
+.specTable {
+  background: var(--ed-modal-section, #191b2d);
+  border: 1px solid var(--ed-modal-border, #303452);
+  border-radius: 9px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.specRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.8rem;
+}
+
+.specLabel {
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  font-weight: 500;
+}
+
+.specValue {
+  color: var(--ed-modal-text, #f5f5ff);
+  font-family: 'IBM Plex Mono', monospace;
+  font-weight: 600;
+  text-align: right;
+  word-break: break-word;
+}
+
+.ppiPresetsRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ppiChip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  background: var(--ed-modal-input, #17192b);
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.12s ease;
+}
+
+.ppiChip:hover {
+  background: var(--ed-modal-hover, #292b47);
+  color: var(--ed-modal-text, #f5f5ff);
+}
+
+.ppiChipActive {
+  background: rgba(135, 59, 250, 0.2);
+  border-color: var(--ed-modal-accent, #873bfa);
+  color: var(--ed-modal-text, #f5f5ff);
+}
+
+.ppiVal {
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.ppiDesc {
+  font-size: 0.68rem;
+  color: var(--ed-modal-text-muted, #777f9e);
+  margin-top: 2px;
+}
+
+.bgList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bgChoiceCard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  background: var(--ed-modal-input, #17192b);
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  font-size: 0.82rem;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.12s ease;
+}
+
+.bgChoiceCard:hover {
+  background: var(--ed-modal-hover, #292b47);
+  color: var(--ed-modal-text, #f5f5ff);
+}
+
+.bgChoiceCardActive {
+  border-color: var(--ed-modal-accent, #873bfa);
+  background: rgba(135, 59, 250, 0.16);
+  color: var(--ed-modal-text, #f5f5ff);
+}
+
+.bgSwatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  flex-shrink: 0;
+}
+
+.checkerSwatch {
+  background-color: #24263b;
+  background-image:
+    linear-gradient(45deg, #3c3f5e 25%, transparent 25%),
+    linear-gradient(-45deg, #3c3f5e 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #3c3f5e 75%),
+    linear-gradient(-45deg, transparent 75%, #3c3f5e 75%);
+  background-size: 8px 8px;
+  background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+}
+
+.bgLabel {
+  flex: 1;
+}
+
+.radioDot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ed-modal-text-muted, #777f9e);
+  flex-shrink: 0;
+}
+
+.radioDotActive {
+  border-color: #c43fe8;
+  background: radial-gradient(circle, #c43fe8 45%, transparent 50%);
+}
+
+.customPickerRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.customColorBtn {
+  width: 38px;
+  height: 34px;
+  border-radius: 7px;
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.hexInput {
+  width: 120px;
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+.hiddenColorInput {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  width: 0;
+  height: 0;
+}

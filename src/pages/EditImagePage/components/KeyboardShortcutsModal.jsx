@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
-import { Keyboard, X } from 'lucide-react';
+import { useState, useMemo, useRef } from 'react';
+import { Keyboard, Search, X } from 'lucide-react';
+import { modalStyles, ModalHeader, ModalFooter, useModalBehavior } from './ModalSystem';
 import styles from './KeyboardShortcutsModal.module.css';
 
 const SHORTCUT_SECTIONS = [
@@ -97,122 +98,150 @@ function KeyCombo({ keys }) {
 }
 
 export function KeyboardShortcutsModal({ isOpen, onClose }) {
-  // Prevent dismissal on Escape as required by the application modal rules
-  useEffect(() => {
-    if (!isOpen) return;
+  const dialogRef = useRef(null);
+  const [filterText, setFilterText] = useState('');
 
-    function handleKeyDown(e) {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    }
+  useModalBehavior({
+    isOpen,
+    dialogRef,
+    trapFocus: true,
+    preventEscapeClose: true,
+  });
 
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isOpen]);
+  const filteredSections = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    if (!q) return SHORTCUT_SECTIONS;
+    return SHORTCUT_SECTIONS.map((sec) => ({
+      ...sec,
+      shortcuts: sec.shortcuts.filter(
+        (s) =>
+          s.desc.toLowerCase().includes(q) ||
+          s.keys.join('+').toLowerCase().includes(q) ||
+          (s.orKeys && s.orKeys.join('+').toLowerCase().includes(q))
+      ),
+    })).filter((sec) => sec.shortcuts.length > 0);
+  }, [filterText]);
 
   if (!isOpen) return null;
 
+  const toolsSec = filteredSections.find((s) => s.id === 'tools');
+  const rightSecs = filteredSections.filter((s) => s.id !== 'tools');
+
   return (
     <div
-      className={styles.modalBackdrop}
+      className={modalStyles.modalBackdrop}
       role="dialog"
       aria-modal="true"
       aria-labelledby="shortcuts-dialog-title"
       data-testid="keyboard-shortcuts-modal"
     >
       <div
-        className={styles.modalCard}
+        ref={dialogRef}
+        className={`${modalStyles.modalCard} ${styles.shortcutsCard}`}
         onClick={(e) => e.stopPropagation()}
         data-testid="shortcuts-modal-card"
       >
-        {/* Header */}
-        <div className={styles.modalHeader}>
-          <div className={styles.headerTitleRow}>
-            <div className={styles.iconCircle}>
-              <Keyboard size={18} className={styles.headerIcon} />
-            </div>
-            <div>
-              <h2 id="shortcuts-dialog-title" className={styles.modalTitle} data-testid="shortcuts-title">
-                Keyboard Shortcuts
-              </h2>
-              <p className={styles.modalSubtitle}>Quick keyboard references for tools and editing</p>
-            </div>
+        <ModalHeader
+          icon={Keyboard}
+          title="Keyboard Shortcuts"
+          subtitle="Quick keyboard references for tools and editing"
+          titleId="shortcuts-dialog-title"
+          onClose={onClose}
+          closeTestId="btn-close-shortcuts-modal"
+        />
+
+        <div className={styles.searchBarRow}>
+          <div className={styles.searchWrap}>
+            <Search size={14} className={styles.searchIcon} />
+            <input
+              type="text"
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+              placeholder="Filter shortcuts (e.g. Crop, Ctrl+T, Brush)..."
+              className={`${modalStyles.textInput} ${styles.searchInput}`}
+              data-testid="shortcuts-filter-input"
+            />
+            {filterText && (
+              <button
+                type="button"
+                className={styles.clearBtn}
+                onClick={() => setFilterText('')}
+                aria-label="Clear filter"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
-          <button
-            type="button"
-            className={styles.closeBtn}
-            onClick={onClose}
-            aria-label="Close keyboard shortcuts dialog"
-            title="Close dialog"
-            data-testid="btn-close-shortcuts-modal"
-          >
-            <X size={16} />
-          </button>
         </div>
 
-        {/* Content Body: Two-column clean grid with organized sections */}
         <div className={styles.modalBody} data-testid="shortcuts-list-container">
-          <div className={styles.columnsGrid}>
-            {/* Column 1: Tools */}
-            <div className={styles.column}>
-              <div className={styles.sectionCard}>
-                <h3 className={styles.sectionHeading}>{SHORTCUT_SECTIONS[0].title}</h3>
-                <ul className={styles.shortcutsList}>
-                  {SHORTCUT_SECTIONS[0].shortcuts.map((s, idx) => (
-                    <li key={idx} className={styles.shortcutRow}>
-                      <span className={styles.shortcutDesc}>{s.desc}</span>
-                      <div className={styles.keysGroup}>
-                        <KeyCombo keys={s.keys} />
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            {/* Column 2: Canvas, Editing, Layers & File */}
-            <div className={styles.column}>
-              {SHORTCUT_SECTIONS.slice(1).map((sec) => (
-                <div key={sec.id} className={styles.sectionCard}>
-                  <h3 className={styles.sectionHeading}>{sec.title}</h3>
-                  <ul className={styles.shortcutsList}>
-                    {sec.shortcuts.map((s, idx) => (
-                      <li key={idx} className={styles.shortcutRow}>
-                        <span className={styles.shortcutDesc}>{s.desc}</span>
-                        <div className={styles.keysGroup}>
-                          <KeyCombo keys={s.keys} />
-                          {s.orKeys && (
-                            <>
-                              <span className={styles.keyOr}>/</span>
-                              <KeyCombo keys={s.orKeys} />
-                            </>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+          {filteredSections.length === 0 ? (
+            <div className={styles.emptyMsg}>No shortcuts match &ldquo;{filterText}&rdquo;.</div>
+          ) : (
+            <div className={styles.columnsGrid}>
+              {toolsSec && (
+                <div className={styles.column}>
+                  <div className={styles.sectionCard}>
+                    <h3 className={styles.sectionHeading}>{toolsSec.title}</h3>
+                    <ul className={styles.shortcutsList}>
+                      {toolsSec.shortcuts.map((s, idx) => (
+                        <li key={idx} className={styles.shortcutRow}>
+                          <span className={styles.shortcutDesc}>{s.desc}</span>
+                          <div className={styles.keysGroup}>
+                            <KeyCombo keys={s.keys} />
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
-              ))}
+              )}
+
+              {rightSecs.length > 0 && (
+                <div className={styles.column}>
+                  {rightSecs.map((sec) => (
+                    <div key={sec.id} className={styles.sectionCard}>
+                      <h3 className={styles.sectionHeading}>{sec.title}</h3>
+                      <ul className={styles.shortcutsList}>
+                        {sec.shortcuts.map((s, idx) => (
+                          <li key={idx} className={styles.shortcutRow}>
+                            <span className={styles.shortcutDesc}>{s.desc}</span>
+                            <div className={styles.keysGroup}>
+                              <KeyCombo keys={s.keys} />
+                              {s.orKeys && (
+                                <>
+                                  <span className={styles.keyOr}>/</span>
+                                  <KeyCombo keys={s.orKeys} />
+                                </>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
+          )}
         </div>
 
-        {/* Footer */}
-        <div className={styles.modalFooter}>
-          <span className={styles.footerHint}>
-            Press <kbd className={styles.footerKbd}>Ctrl</kbd> + <kbd className={styles.footerKbd}>/</kbd> anytime to open this guide
-          </span>
+        <ModalFooter
+          leftContent={
+            <span className={styles.footerHint}>
+              Press <kbd className={styles.footerKbd}>Ctrl</kbd> + <kbd className={styles.footerKbd}>/</kbd> anytime
+            </span>
+          }
+        >
           <button
             type="button"
-            className={styles.closeActionBtn}
+            className={modalStyles.btnPrimary}
             onClick={onClose}
             data-testid="btn-footer-close-shortcuts"
           >
             Close
           </button>
-        </div>
+        </ModalFooter>
       </div>
     </div>
   );

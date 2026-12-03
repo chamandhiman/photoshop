@@ -1,223 +1,28 @@
-.modalBackdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  background: rgba(15, 23, 42, 0.38);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-.modalCard {
-  width: 100%;
-  max-width: 340px;
-  background: var(--ed-bg-surface, #ffffff);
-  border: 1px solid var(--ed-border, #e2e8f0);
-  border-radius: 8px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
-  overflow: hidden;
-}
-
-.modalHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--ed-border, #e2e8f0);
-  background: var(--ed-bg-surface-alt, #f8fafc);
-}
-
-.headerTitleWrap {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.headerIcon {
-  color: var(--ed-text-secondary, #475569);
-}
-
-.modalTitle {
-  margin: 0;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--ed-text-primary, #0f172a);
-}
-
-.closeBtn {
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--ed-text-muted, #64748b);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.closeBtn:hover {
-  background: var(--ed-bg-hover, #f1f5f9);
-  color: var(--ed-text-primary, #0f172a);
-}
-
-.modalForm {
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.duplicateCard {
+  max-width: 400px;
 }
 
 .formRow {
   display: grid;
-  grid-template-columns: 76px 1fr;
+  grid-template-columns: 92px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .fieldLabel {
   font-size: 0.78rem;
   font-weight: 500;
-  color: var(--ed-text-secondary, #475569);
+  color: var(--ed-modal-text-secondary, #a9adc5);
   text-align: right;
 }
 
-.selectInput,
-.textInput {
-  width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 4px;
-  border: 1px solid var(--ed-border-strong, #cbd5e1);
-  background: var(--ed-bg-input, #ffffff);
-  color: var(--ed-text-primary, #0f172a);
-  font-size: 0.78rem;
-  box-sizing: border-box;
-  outline: none;
-}
+@media (max-width: 440px) {
+  .formRow {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
 
-.selectInput:focus,
-.textInput:focus {
-  border-color: var(--ed-text-muted, #64748b);
+  .fieldLabel {
+    text-align: left;
+  }
 }
-
-.errorBanner {
-  font-size: 0.75rem;
-  color: #dc2626;
-  background: rgba(220, 38, 38, 0.08);
-  border: 1px solid rgba(220, 38, 38, 0.25);
-  border-radius: 4px;
-  padding: 6px 8px;
-}
-
-.modalFooter {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding-top: 6px;
-}
-
-.cancelBtn,
-.confirmBtn {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 4px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.cancelBtn {
-  background: transparent;
-  border: 1px solid var(--ed-border, #cbd5e1);
-  color: var(--ed-text-secondary, #475569);
-}
-
-.cancelBtn:hover {
-  background: var(--ed-bg-hover, #f1f5f9);
-  color: var(--ed-text-primary, #0f172a);
-}
-
-.confirmBtn {
-  background: #2b2b2b;
-  border: 1px solid #3f3f3f;
-  color: #ffffff;
-}
-
-.confirmBtn:hover {
-  background: #3a3a3a;
-}
-
-/* Dark Mode — Classic Photoshop Charcoal */
-:global([data-editor-theme='dark']) .modalBackdrop {
-  background: rgba(0, 0, 0, 0.45);
-}
-
-:global([data-editor-theme='dark']) .modalCard {
-  background: #383838;
-  border-color: #4a4a4a;
-}
-
-:global([data-editor-theme='dark']) .modalHeader {
-  background: #323232;
-  border-bottom-color: #454545;
-}
-
-:global([data-editor-theme='dark']) .modalTitle {
-  color: #e8e8e8;
-}
-
-:global([data-editor-theme='dark']) .headerIcon {
-  color: #b8b8b8;
-}
-
-:global([data-editor-theme='dark']) .closeBtn {
-  color: #a0a0a0;
-}
-
-:global([data-editor-theme='dark']) .closeBtn:hover {
-  background: #484848;
-  color: #ffffff;
-}
-
-:global([data-editor-theme='dark']) .fieldLabel {
-  color: #c0c0c0;
-}
-
-:global([data-editor-theme='dark']) .selectInput,
-:global([data-editor-theme='dark']) .textInput {
-  background: #2c2c2c;
-  border-color: #4d4d4d;
-  color: #e4e4e4;
-}
-
-:global([data-editor-theme='dark']) .selectInput:focus,
-:global([data-editor-theme='dark']) .textInput:focus {
-  border-color: #6a6a6a;
-}
-
-:global([data-editor-theme='dark']) .cancelBtn {
-  background: transparent;
-  border-color: #505050;
-  color: #c4c4c4;
-}
-
-:global([data-editor-theme='dark']) .cancelBtn:hover {
-  background: #464646;
-  color: #ffffff;
-}
-
-:global([data-editor-theme='dark']) .confirmBtn {
-  background: #4b4b4b;
-  border-color: #626262;
-  color: #ffffff;
-}
-
-:global([data-editor-theme='dark']) .confirmBtn:hover {
-  background: #585858;
-  border-color: #707070;
-}
-

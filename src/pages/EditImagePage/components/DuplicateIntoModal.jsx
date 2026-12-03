@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
-import { CopyPlus, X } from 'lucide-react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { CopyPlus, Check } from 'lucide-react';
+import { modalStyles, ModalHeader, ModalFooter, useModalBehavior } from './ModalSystem';
 import styles from './DuplicateIntoModal.module.css';
 
 export function DuplicateIntoModal({
@@ -10,6 +11,8 @@ export function DuplicateIntoModal({
   onClose,
   onConfirm,
 }) {
+  const dialogRef = useRef(null);
+
   const uniqueDocs = useMemo(() => {
     const seen = new Set();
     return (documents || []).filter((d) => {
@@ -49,18 +52,13 @@ export function DuplicateIntoModal({
     [selectedDestDoc]
   );
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose?.();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  useModalBehavior({
+    isOpen: Boolean(isOpen && layer),
+    dialogRef,
+    trapFocus: true,
+    preventEscapeClose: false,
+    onEscape: onClose,
+  });
 
   if (!isOpen || !layer) return null;
 
@@ -82,7 +80,7 @@ export function DuplicateIntoModal({
 
   return (
     <div
-      className={styles.modalBackdrop}
+      className={modalStyles.modalBackdrop}
       role="dialog"
       aria-modal="true"
       aria-labelledby="duplicate-into-title"
@@ -91,118 +89,115 @@ export function DuplicateIntoModal({
         if (e.target === e.currentTarget) onClose?.();
       }}
     >
-      <div className={styles.modalCard} onClick={(e) => e.stopPropagation()}>
-        <div className={styles.modalHeader}>
-          <div className={styles.headerTitleWrap}>
-            <CopyPlus size={15} className={styles.headerIcon} />
-            <h3 id="duplicate-into-title" className={styles.modalTitle}>
-              Duplicate Into...
-            </h3>
-          </div>
-          <button
-            type="button"
-            className={styles.closeBtn}
-            onClick={onClose}
-            aria-label="Close"
-            data-testid="duplicate-into-close-btn"
-          >
-            <X size={15} />
-          </button>
-        </div>
+      <div
+        ref={dialogRef}
+        className={`${modalStyles.modalCard} ${styles.duplicateCard}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <ModalHeader
+          icon={CopyPlus}
+          title="Duplicate Into..."
+          subtitle={`Source: ${layer.name || 'Layer'}`}
+          titleId="duplicate-into-title"
+          onClose={onClose}
+          closeTestId="duplicate-into-close-btn"
+        />
 
-        <form onSubmit={handleSubmit} className={styles.modalForm}>
-          <div className={styles.formRow}>
-            <label htmlFor="dup-dest-select" className={styles.fieldLabel}>
-              Destination:
-            </label>
-            <select
-              id="dup-dest-select"
-              className={styles.selectInput}
-              value={destinationDocId}
-              onChange={(e) => {
-                setDestinationDocId(e.target.value);
-                setSelectedArtboardId('');
-                setErrorMsg('');
-              }}
-              data-testid="duplicate-into-destination-select"
-            >
-              {uniqueDocs.map((doc) => (
-                <option key={doc.id} value={doc.id}>
-                  {doc.name}
-                  {doc.id === activeDocumentId ? ' (Current)' : ''}
-                </option>
-              ))}
-              <option value="__new__">New Document...</option>
-            </select>
-          </div>
-
-          {destinationDocId === '__new__' && (
+        <form onSubmit={handleSubmit}>
+          <div className={modalStyles.modalBody}>
             <div className={styles.formRow}>
-              <label htmlFor="dup-new-doc-name" className={styles.fieldLabel}>
-                Doc Name:
-              </label>
-              <input
-                id="dup-new-doc-name"
-                type="text"
-                className={styles.textInput}
-                value={newDocName}
-                onChange={(e) => setNewDocName(e.target.value)}
-                onKeyDown={(e) => e.stopPropagation()}
-                placeholder="Untitled.png"
-                data-testid="duplicate-into-new-doc-name"
-              />
-            </div>
-          )}
-
-          {availableArtboards.length > 0 && (
-            <div className={styles.formRow}>
-              <label htmlFor="dup-artboard-select" className={styles.fieldLabel}>
-                Artboard:
+              <label htmlFor="dup-dest-select" className={styles.fieldLabel}>
+                Destination
               </label>
               <select
-                id="dup-artboard-select"
-                className={styles.selectInput}
-                value={selectedArtboardId}
-                onChange={(e) => setSelectedArtboardId(e.target.value)}
-                data-testid="duplicate-into-artboard-select"
+                id="dup-dest-select"
+                className={modalStyles.selectInput}
+                value={destinationDocId}
+                onChange={(e) => {
+                  setDestinationDocId(e.target.value);
+                  setSelectedArtboardId('');
+                  setErrorMsg('');
+                }}
+                data-testid="duplicate-into-destination-select"
               >
-                <option value="">Default Canvas</option>
-                {availableArtboards.map((ab) => (
-                  <option key={ab.id} value={ab.id}>
-                    {ab.name}
+                {uniqueDocs.map((doc) => (
+                  <option key={doc.id} value={doc.id}>
+                    {doc.name}
+                    {doc.id === activeDocumentId ? ' (Current)' : ''}
                   </option>
                 ))}
+                <option value="__new__">New Document...</option>
               </select>
             </div>
-          )}
 
-          <div className={styles.formRow}>
-            <label htmlFor="dup-layer-name" className={styles.fieldLabel}>
-              Name:
-            </label>
-            <input
-              id="dup-layer-name"
-              type="text"
-              className={styles.textInput}
-              value={layerName}
-              onChange={(e) => setLayerName(e.target.value)}
-              onKeyDown={(e) => e.stopPropagation()}
-              placeholder={layer.name || 'Layer'}
-              autoFocus
-              data-testid="duplicate-into-layer-name"
-            />
+            {destinationDocId === '__new__' && (
+              <div className={styles.formRow}>
+                <label htmlFor="dup-new-doc-name" className={styles.fieldLabel}>
+                  Doc Name
+                </label>
+                <input
+                  id="dup-new-doc-name"
+                  type="text"
+                  className={modalStyles.textInput}
+                  value={newDocName}
+                  onChange={(e) => setNewDocName(e.target.value)}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  placeholder="Untitled.png"
+                  data-testid="duplicate-into-new-doc-name"
+                />
+              </div>
+            )}
+
+            {availableArtboards.length > 0 && (
+              <div className={styles.formRow}>
+                <label htmlFor="dup-artboard-select" className={styles.fieldLabel}>
+                  Artboard
+                </label>
+                <select
+                  id="dup-artboard-select"
+                  className={modalStyles.selectInput}
+                  value={selectedArtboardId}
+                  onChange={(e) => setSelectedArtboardId(e.target.value)}
+                  data-testid="duplicate-into-artboard-select"
+                >
+                  <option value="">Default Canvas</option>
+                  {availableArtboards.map((ab) => (
+                    <option key={ab.id} value={ab.id}>
+                      {ab.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className={styles.formRow}>
+              <label htmlFor="dup-layer-name" className={styles.fieldLabel}>
+                Layer Name
+              </label>
+              <input
+                id="dup-layer-name"
+                type="text"
+                className={modalStyles.textInput}
+                value={layerName}
+                onChange={(e) => setLayerName(e.target.value)}
+                onKeyDown={(e) => e.stopPropagation()}
+                placeholder={layer.name || 'Layer'}
+                autoFocus
+                data-testid="duplicate-into-layer-name"
+              />
+            </div>
+
+            {errorMsg && (
+              <div className={modalStyles.errorBanner} data-testid="duplicate-into-error">
+                {errorMsg}
+              </div>
+            )}
           </div>
 
-          {errorMsg && (
-            <div className={styles.errorBanner} data-testid="duplicate-into-error">
-              {errorMsg}
-            </div>
-          )}
-
-          <div className={styles.modalFooter}>
+          <ModalFooter>
             <button
               type="button"
-              className={styles.cancelBtn}
+              className={modalStyles.btnSecondary}
               onClick={onClose}
               data-testid="duplicate-into-cancel-btn"
             >
@@ -210,12 +205,13 @@ export function DuplicateIntoModal({
             </button>
             <button
               type="submit"
-              className={styles.confirmBtn}
+              className={modalStyles.btnPrimary}
               data-testid="duplicate-into-confirm-btn"
             >
-              Duplicate
+              <Check size={14} />
+              <span>Duplicate</span>
             </button>
-          </div>
+          </ModalFooter>
         </form>
       </div>
     </div>
@@ -223,4 +219,3 @@ export function DuplicateIntoModal({
 }
 
 export default DuplicateIntoModal;
-

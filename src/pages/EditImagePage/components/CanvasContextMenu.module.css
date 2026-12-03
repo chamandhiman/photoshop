@@ -149,41 +149,41 @@
    ========================================================================== */
 :global([data-editor-theme='dark']) .contextMenuCard,
 :global([data-editor-theme='dark']) .submenuCard {
-  background: #383838;
-  border: 1px solid #303030;
-  border-radius: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35);
-  color: #E0E0E0;
+  background: var(--ed-bg-surface, #1D2138);
+  border: 1px solid var(--ed-border, #303650);
+  border-radius: 8px;
+  box-shadow: var(--ed-shadow-lg, 0 12px 28px rgba(0, 0, 0, 0.55));
+  color: var(--ed-text-primary, #F5F6FF);
   padding: 4px 0;
 }
 
 :global([data-editor-theme='dark']) .menuItem {
   padding: 5px 12px;
   font-size: 0.78rem;
-  color: #E0E0E0;
+  color: var(--ed-text-primary, #F5F6FF);
 }
 
 :global([data-editor-theme='dark']) .menuItem:hover,
 :global([data-editor-theme='dark']) .menuItemActive {
-  background-color: #505050;
+  background-color: var(--ed-accent-soft, rgba(135, 59, 250, 0.2));
   color: #ffffff;
 }
 
 :global([data-editor-theme='dark']) .itemIcon {
-  color: #BDBDBD;
+  color: var(--ed-text-secondary, #AAB1CA);
 }
 
 :global([data-editor-theme='dark']) .shortcutBadge {
-  color: #909090;
+  color: var(--ed-text-muted, #7E87A5);
   font-size: 0.72rem;
 }
 
 :global([data-editor-theme='dark']) .chevronIcon {
-  color: #909090;
+  color: var(--ed-text-muted, #7E87A5);
 }
 
 :global([data-editor-theme='dark']) .menuDivider {
-  background-color: #303030;
+  background-color: var(--ed-border, #303650);
   margin: 3px 0;
 }
 

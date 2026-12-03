@@ -313,6 +313,27 @@ export async function parsePsdFile(fileOrBuffer, options = {}) {
     warnings.push(`Document uses ${colorMode} color mode. Converted to sRGB for web canvas editing.`);
   }
 
+  // Extract Photoshop Studio editable vector shapes metadata from XMP if present
+  const remainingVectorShapes = [];
+  const rawXmp = psd.imageResources?.xmpMetadata;
+  if (typeof rawXmp === 'string') {
+    const match = rawXmp.match(/<psstudio:vectorShapes>([^<]+)<\/psstudio:vectorShapes>/);
+    if (match && match[1]) {
+      try {
+        const jsonStr =
+          typeof Buffer !== 'undefined'
+            ? Buffer.from(match[1], 'base64').toString('utf8')
+            : decodeURIComponent(escape(atob(match[1])));
+        const parsed = JSON.parse(jsonStr);
+        if (Array.isArray(parsed)) {
+          remainingVectorShapes.push(...parsed);
+        }
+      } catch {
+        // Ignore malformed custom metadata gracefully
+      }
+    }
+  }
+
   // 3. Recursive Layer Traversal
   const importedLayers = [];
 
@@ -573,8 +594,66 @@ export async function parsePsdFile(fileOrBuffer, options = {}) {
     }
 
     // -------------------------------------------------------------------------
-    // D. Vector / Shape Layer
+    // D. Vector / Shape Layer (native PSD vector OR restored Photoshop Studio vector)
     // -------------------------------------------------------------------------
+    const matchedShapeIdx = remainingVectorShapes.findIndex(
+      (meta) =>
+        meta &&
+        (meta.name || 'Shape') === layerName &&
+        Math.abs((meta.x ?? left) - left) <= 3 &&
+        Math.abs((meta.y ?? top) - top) <= 3
+    );
+    if (matchedShapeIdx !== -1) {
+      const meta = remainingVectorShapes.splice(matchedShapeIdx, 1)[0];
+      stats.shapeLayers++;
+      importedLayers.push({
+        id: generateLayerId(),
+        name: layerName,
+        type: 'shape',
+        shapeType: meta.shapeType || 'rect',
+        x: meta.x ?? left,
+        y: meta.y ?? top,
+        width: meta.width ?? (width > 0 ? width : 100),
+        height: meta.height ?? (height > 0 ? height : 100),
+        fillColor: meta.fillColor ?? '#ffffff',
+        strokeColor: meta.strokeColor ?? '#000000',
+        strokeWidth: meta.strokeWidth ?? 2,
+        borderRadius: (meta.shapeType || 'rect') === 'rect' ? 0 : (meta.borderRadius ?? 16),
+        cornerRadii: (meta.shapeType || 'rect') === 'rect' ? undefined : meta.cornerRadii,
+        sides: meta.sides,
+        polygonSides: meta.polygonSides,
+        cornerRadius: meta.cornerRadius,
+        starPoints: meta.starPoints,
+        innerRadius: meta.innerRadius,
+        outerRadius: meta.outerRadius,
+        lineX1: meta.lineX1,
+        lineY1: meta.lineY1,
+        lineX2: meta.lineX2,
+        lineY2: meta.lineY2,
+        arrowStart: meta.arrowStart,
+        arrowEnd: meta.arrowEnd,
+        arrowHeadSize: meta.arrowHeadSize,
+        baseArrowLength: meta.baseArrowLength,
+        customShapeId: meta.customShapeId,
+        customPathTemplate: meta.customPathTemplate,
+        pathData: meta.pathData,
+        points: meta.points,
+        opacity,
+        blendMode,
+        rotation: meta.rotation || 0,
+        locked: false,
+        hidden: isHidden,
+        isBackground: false,
+        clippingMask: isClipping,
+        mask: maskObj,
+        styles,
+        groupName: groupName || undefined,
+        parentId: parentGroupId || null,
+        groupId: parentGroupId || null,
+      });
+      return;
+    }
+
     if ((rawLayer.vectorMask || rawLayer.vectorStroke) && !rasterDataUrl) {
       stats.shapeLayers++;
       const strokeCol = rawLayer.vectorStroke?.content?.color

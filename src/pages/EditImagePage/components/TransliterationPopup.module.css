@@ -3,11 +3,11 @@
   z-index: 9500;
   min-width: 200px;
   max-width: 340px;
-  background: var(--ed-bg-surface, #1e1e1e);
-  color: var(--ed-text-primary, #f8fafc);
-  border: 1px solid var(--ed-border-strong, #404040);
+  background: var(--ed-modal-bg, #1c1d32);
+  color: var(--ed-modal-text, #f5f5ff);
+  border: 1px solid var(--ed-modal-border, #303452);
   border-radius: 10px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+  box-shadow: var(--ed-modal-shadow, 0 16px 34px rgba(4, 5, 16, 0.58));
   padding: 6px;
   display: flex;
   flex-direction: column;
@@ -21,16 +21,16 @@
   justify-content: space-between;
   padding: 2px 6px;
   font-size: 10px;
-  color: var(--ed-text-muted, #94a3b8);
+  color: var(--ed-modal-text-muted, #777f9e);
 }
 
 .langBadge {
   font-weight: 700;
-  color: var(--ed-accent, #60a5fa);
+  color: #c084fc;
 }
 
 .hint {
-  opacity: 0.75;
+  opacity: 0.8;
 }
 
 .list {
@@ -46,8 +46,8 @@
   padding: 5px 9px;
   border-radius: 6px;
   border: 1px solid transparent;
-  background: var(--ed-bg-surface-alt, #2a2a2a);
-  color: var(--ed-text-primary, #f8fafc);
+  background: var(--ed-modal-section, #191b2d);
+  color: var(--ed-modal-text, #f5f5ff);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -55,19 +55,19 @@
 }
 
 .option:hover {
-  background: var(--ed-bg-hover, #383838);
+  background: var(--ed-modal-hover, #292b47);
 }
 
 .optionActive {
-  background: var(--ed-accent-soft, rgba(59, 130, 246, 0.22));
-  border-color: var(--ed-accent, #3b82f6);
+  background: rgba(135, 59, 250, 0.22);
+  border-color: var(--ed-modal-accent, #873bfa);
   color: #ffffff;
 }
 
 .optionIndex {
   font-size: 11px;
   opacity: 0.65;
-  font-family: system-ui, sans-serif;
+  font-family: 'IBM Plex Mono', monospace;
 }
 
 /* Mobile: dock cleanly above keyboard / bottom bar with large touch targets */
@@ -94,4 +94,3 @@
   font-size: 15px;
   flex-shrink: 0;
 }
-
