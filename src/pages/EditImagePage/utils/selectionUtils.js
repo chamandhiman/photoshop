@@ -99,31 +99,356 @@ export function selectionToMask(selection, docWidth, docHeight) {
  * Builds an SVG path string (d) tracing the outer & inner boundaries
  * of a pixel mask for crisp animated marching ants.
  */
-export function maskToContourPath(mask, width, height, step = 2) {
+export function getSelectionBounds(selection, docWidth, docHeight) {
+  const w = Math.max(1, Math.round(docWidth));
+  const h = Math.max(1, Math.round(docHeight));
+  if (!selection) return { minX: 0, minY: 0, maxX: 0, maxY: 0, empty: true };
+
+  let minX = 0;
+  let minY = 0;
+  let maxX = 0;
+  let maxY = 0;
+
+  if (selection.type === 'lasso' || selection.type === 'polygon') {
+    const pts = selection.points;
+    if (!pts || pts.length < 3) return { minX: 0, minY: 0, maxX: 0, maxY: 0, empty: true };
+    minX = Infinity;
+    minY = Infinity;
+    maxX = -Infinity;
+    maxY = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const px = pts[i].x;
+      const py = pts[i].y;
+      if (px < minX) minX = px;
+      if (py < minY) minY = py;
+      if (px > maxX) maxX = px;
+      if (py > maxY) maxY = py;
+    }
+    minX = Math.max(0, Math.floor(minX));
+    minY = Math.max(0, Math.floor(minY));
+    maxX = Math.min(w, Math.ceil(maxX));
+    maxY = Math.min(h, Math.ceil(maxY));
+  } else {
+    minX = Math.max(0, Math.floor(selection.x || 0));
+    minY = Math.max(0, Math.floor(selection.y || 0));
+    maxX = Math.min(w, Math.ceil((selection.x || 0) + (selection.width || 0)));
+    maxY = Math.min(h, Math.ceil((selection.y || 0) + (selection.height || 0)));
+  }
+
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    empty: maxX <= minX || maxY <= minY,
+  };
+}
+
+function intersectBounds(a, b) {
+  if (!a || !b || a.empty || b.empty) return { minX: 0, minY: 0, maxX: 0, maxY: 0, empty: true };
+  const minX = Math.max(a.minX, b.minX);
+  const minY = Math.max(a.minY, b.minY);
+  const maxX = Math.min(a.maxX, b.maxX);
+  const maxY = Math.min(a.maxY, b.maxY);
+  return { minX, minY, maxX, maxY, empty: maxX <= minX || maxY <= minY };
+}
+
+function applyAlphaOp(cur, incoming, mode) {
+  if (mode === 'set') return incoming;
+  if (mode === 'add') return cur > incoming ? cur : incoming;
+  if (mode === 'subtract') return cur > incoming ? cur - incoming : 0;
+  if (mode === 'intersect') return cur < incoming ? cur : incoming;
+  return incoming;
+}
+
+/**
+ * Rasterizes a selection directly into a target buffer inside `roi` (in doc coordinates),
+ * mapping doc (x, y) to buffer ((x - bufOffsetX) * scaleX, (y - bufOffsetY) * scaleY).
+ */
+function rasterizeSelectionIntoBuffer(
+  selection,
+  outBuf,
+  bufW,
+  bufH,
+  roi,
+  mode = 'set',
+  bufOffsetX = 0,
+  bufOffsetY = 0,
+  scale = 1
+) {
+  if (!selection || !roi || roi.empty) return;
+
+  const bx0 = Math.max(0, Math.floor((roi.minX - bufOffsetX) * scale));
+  const by0 = Math.max(0, Math.floor((roi.minY - bufOffsetY) * scale));
+  const bx1 = Math.min(bufW, Math.ceil((roi.maxX - bufOffsetX) * scale));
+  const by1 = Math.min(bufH, Math.ceil((roi.maxY - bufOffsetY) * scale));
+  if (bx1 <= bx0 || by1 <= by0) return;
+
+  if (selection.type === 'rect') {
+    const rMinX = (selection.x || 0);
+    const rMinY = (selection.y || 0);
+    const rMaxX = rMinX + (selection.width || 0);
+    const rMaxY = rMinY + (selection.height || 0);
+    const x0 = Math.max(bx0, Math.round((rMinX - bufOffsetX) * scale));
+    const y0 = Math.max(by0, Math.round((rMinY - bufOffsetY) * scale));
+    const x1 = Math.min(bx1, Math.round((rMaxX - bufOffsetX) * scale));
+    const y1 = Math.min(by1, Math.round((rMaxY - bufOffsetY) * scale));
+
+    if (mode === 'set' || mode === 'add') {
+      for (let y = y0; y < y1; y++) {
+        outBuf.fill(255, y * bufW + x0, y * bufW + x1);
+      }
+      return;
+    }
+    if (mode === 'subtract') {
+      for (let y = y0; y < y1; y++) {
+        outBuf.fill(0, y * bufW + x0, y * bufW + x1);
+      }
+      return;
+    }
+    // intersect: keep existing inside [x0..x1, y0..y1], zero outside
+    for (let y = by0; y < by1; y++) {
+      const row = y * bufW;
+      if (y < y0 || y >= y1) {
+        outBuf.fill(0, row + bx0, row + bx1);
+      } else {
+        if (x0 > bx0) outBuf.fill(0, row + bx0, row + x0);
+        if (x1 < bx1) outBuf.fill(0, row + x1, row + bx1);
+      }
+    }
+    return;
+  }
+
+  if (selection.type === 'ellipse') {
+    const cx = ((selection.x || 0) + (selection.width || 0) / 2 - bufOffsetX) * scale;
+    const cy = ((selection.y || 0) + (selection.height || 0) / 2 - bufOffsetY) * scale;
+    const rx = Math.abs(((selection.width || 0) / 2) * scale);
+    const ry = Math.abs(((selection.height || 0) / 2) * scale);
+    if (rx <= 0 || ry <= 0) {
+      if (mode === 'intersect') {
+        for (let y = by0; y < by1; y++) outBuf.fill(0, y * bufW + bx0, y * bufW + bx1);
+      }
+      return;
+    }
+    const invRx = 1 / rx;
+    const invRy = 1 / ry;
+    for (let y = by0; y < by1; y++) {
+      const dy = (y + 0.5 - cy) * invRy;
+      const dy2 = dy * dy;
+      const row = y * bufW;
+      if (dy2 > 1) {
+        if (mode === 'intersect') outBuf.fill(0, row + bx0, row + bx1);
+        continue;
+      }
+      const maxDx = Math.sqrt(1 - dy2) * rx;
+      const ex0 = Math.max(bx0, Math.ceil(cx - maxDx - 0.5));
+      const ex1 = Math.min(bx1, Math.floor(cx + maxDx - 0.5) + 1);
+      if (mode === 'set' || mode === 'add') {
+        if (ex1 > ex0) outBuf.fill(255, row + ex0, row + ex1);
+      } else if (mode === 'subtract') {
+        if (ex1 > ex0) outBuf.fill(0, row + ex0, row + ex1);
+      } else if (mode === 'intersect') {
+        if (ex0 > bx0) outBuf.fill(0, row + bx0, row + Math.min(ex0, bx1));
+        if (ex1 < bx1) outBuf.fill(0, row + Math.max(ex1, bx0), row + bx1);
+      }
+    }
+    return;
+  }
+
+  if ((selection.type === 'mask' || selection.type === 'wand') && selection.mask) {
+    const mW = selection.maskWidth || bufW;
+    const mH = selection.maskHeight || bufH;
+    const srcMask = selection.mask;
+    const invScale = 1 / scale;
+    for (let y = by0; y < by1; y++) {
+      const dy = Math.min(mH - 1, Math.max(0, Math.floor(bufOffsetY + y * invScale)));
+      const srcRow = dy * mW;
+      const dstRow = y * bufW;
+      for (let x = bx0; x < bx1; x++) {
+        const dx = Math.min(mW - 1, Math.max(0, Math.floor(bufOffsetX + x * invScale)));
+        const raw = srcMask[srcRow + dx];
+        const v = raw > 1 ? raw : raw ? 255 : 0;
+        outBuf[dstRow + x] = applyAlphaOp(outBuf[dstRow + x], v, mode);
+      }
+    }
+    return;
+  }
+
+  if ((selection.type === 'lasso' || selection.type === 'polygon') && selection.points?.length >= 3) {
+    const cw = Math.max(1, bx1 - bx0);
+    const ch = Math.max(1, by1 - by0);
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    const pts = selection.points;
+    for (let i = 0; i < pts.length; i++) {
+      const px = (pts[i].x - bufOffsetX) * scale - bx0;
+      const py = (pts[i].y - bufOffsetY) * scale - by0;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    const imgData = ctx.getImageData(0, 0, cw, ch).data;
+    for (let y = 0; y < ch; y++) {
+      const dstRow = (by0 + y) * bufW + bx0;
+      const srcRow = y * cw;
+      for (let x = 0; x < cw; x++) {
+        const v = imgData[(srcRow + x) * 4 + 3];
+        outBuf[dstRow + x] = applyAlphaOp(outBuf[dstRow + x], v, mode);
+      }
+    }
+  }
+}
+
+/**
+ * Builds an SVG path string (d) tracing the outer & inner boundaries
+ * of a pixel mask for crisp animated marching ants.
+ * When `bounds` is provided, only scans within [minX..maxX, minY..maxY].
+ */
+export function maskToContourPath(mask, width, height, step = 1, bounds = null) {
   if (!mask || width <= 0 || height <= 0) return '';
   const segs = [];
   const s = Math.max(1, step);
-  for (let y = 0; y < height; y += s) {
+
+  const bMinX = bounds ? Math.max(0, Math.floor(bounds.minX / s) * s) : 0;
+  const bMinY = bounds ? Math.max(0, Math.floor(bounds.minY / s) * s) : 0;
+  const bMaxX = bounds ? Math.min(width, Math.ceil(bounds.maxX / s) * s) : width;
+  const bMaxY = bounds ? Math.min(height, Math.ceil(bounds.maxY / s) * s) : height;
+  if (bMaxX <= bMinX || bMaxY <= bMinY) return '';
+
+  // Merge contiguous horizontal top/bottom boundary runs so SVG stroke-dasharray renders smooth marching ants
+  for (let y = bMinY; y < bMaxY; y += s) {
     const row = y * width;
-    for (let x = 0; x < width; x += s) {
+    let topStart = -1;
+    let botStart = -1;
+    for (let x = bMinX; x < bMaxX; x += s) {
       const inside = mask[row + x] > 127;
-      if (!inside) continue;
-      const topOut = y - s < 0 || mask[(y - s) * width + x] <= 127;
-      const botOut = y + s >= height || mask[(y + s) * width + x] <= 127;
-      const leftOut = x - s < 0 || mask[row + (x - s)] <= 127;
-      const rightOut = x + s >= width || mask[row + (x + s)] <= 127;
-      if (topOut) segs.push(`M${x},${y}h${s}`);
-      if (botOut) segs.push(`M${x},${y + s}h${s}`);
-      if (leftOut) segs.push(`M${x},${y}v${s}`);
-      if (rightOut) segs.push(`M${x + s},${y}v${s}`);
+      const topEdge = inside && (y - s < 0 || mask[(y - s) * width + x] <= 127);
+      const botEdge = inside && (y + s >= height || mask[(y + s) * width + x] <= 127);
+
+      if (topEdge) {
+        if (topStart < 0) topStart = x;
+      } else if (topStart >= 0) {
+        segs.push(`M${topStart},${y}h${x - topStart}`);
+        topStart = -1;
+      }
+
+      if (botEdge) {
+        if (botStart < 0) botStart = x;
+      } else if (botStart >= 0) {
+        segs.push(`M${botStart},${y + s}h${x - botStart}`);
+        botStart = -1;
+      }
     }
+    if (topStart >= 0) segs.push(`M${topStart},${y}h${bMaxX - topStart}`);
+    if (botStart >= 0) segs.push(`M${botStart},${y + s}h${bMaxX - botStart}`);
   }
+
+  // Merge contiguous vertical left/right boundary runs
+  for (let x = bMinX; x < bMaxX; x += s) {
+    let leftStart = -1;
+    let rightStart = -1;
+    for (let y = bMinY; y < bMaxY; y += s) {
+      const row = y * width;
+      const inside = mask[row + x] > 127;
+      const leftEdge = inside && (x - s < 0 || mask[row + (x - s)] <= 127);
+      const rightEdge = inside && (x + s >= width || mask[row + (x + s)] <= 127);
+
+      if (leftEdge) {
+        if (leftStart < 0) leftStart = y;
+      } else if (leftStart >= 0) {
+        segs.push(`M${x},${leftStart}v${y - leftStart}`);
+        leftStart = -1;
+      }
+
+      if (rightEdge) {
+        if (rightStart < 0) rightStart = y;
+      } else if (rightStart >= 0) {
+        segs.push(`M${x + s},${rightStart}v${y - rightStart}`);
+        rightStart = -1;
+      }
+    }
+    if (leftStart >= 0) segs.push(`M${x},${leftStart}v${bMaxY - leftStart}`);
+    if (rightStart >= 0) segs.push(`M${x + s},${rightStart}v${bMaxY - rightStart}`);
+  }
+
   return segs.join('');
+}
+
+/**
+ * Fast 60 FPS live preview contour for boolean selection drags (Add / Subtract / Intersect).
+ * Operates on a bounded <= 280x280 preview grid so even 4000x3000+ docs update in < 2ms.
+ */
+export function computeLiveCombinedPreview(
+  existingSel,
+  newSel,
+  mode = 'replace',
+  docWidth = 800,
+  docHeight = 600,
+  maxPreviewDim = 280
+) {
+  if (!newSel) return null;
+  if (mode === 'replace' || !existingSel) return null;
+
+  const w = Math.max(1, Math.round(docWidth));
+  const h = Math.max(1, Math.round(docHeight));
+  const bA = getSelectionBounds(existingSel, w, h);
+  const bB = getSelectionBounds(newSel, w, h);
+  if (bA.empty) return null;
+
+  const roi =
+    mode === 'add'
+      ? {
+          minX: Math.min(bA.minX, bB.empty ? bA.minX : bB.minX),
+          minY: Math.min(bA.minY, bB.empty ? bA.minY : bB.minY),
+          maxX: Math.max(bA.maxX, bB.empty ? bA.maxX : bB.maxX),
+          maxY: Math.max(bA.maxY, bB.empty ? bA.maxY : bB.maxY),
+          empty: false,
+        }
+      : mode === 'subtract'
+        ? bA
+        : intersectBounds(bA, bB);
+
+  if (!roi || roi.empty) {
+    return { contourPath: '', originX: 0, originY: 0, scale: 1 };
+  }
+
+  const roiW = roi.maxX - roi.minX;
+  const roiH = roi.maxY - roi.minY;
+  const scale = Math.min(1, maxPreviewDim / Math.max(roiW, roiH));
+  const bufW = Math.max(2, Math.ceil(roiW * scale));
+  const bufH = Math.max(2, Math.ceil(roiH * scale));
+  const buf = new Uint8Array(bufW * bufH);
+
+  rasterizeSelectionIntoBuffer(existingSel, buf, bufW, bufH, roi, 'set', roi.minX, roi.minY, scale);
+  if (mode === 'add') {
+    rasterizeSelectionIntoBuffer(newSel, buf, bufW, bufH, bB, 'add', roi.minX, roi.minY, scale);
+  } else if (mode === 'subtract') {
+    const ix = intersectBounds(bA, bB);
+    if (!ix.empty) {
+      rasterizeSelectionIntoBuffer(newSel, buf, bufW, bufH, ix, 'subtract', roi.minX, roi.minY, scale);
+    }
+  } else if (mode === 'intersect') {
+    rasterizeSelectionIntoBuffer(newSel, buf, bufW, bufH, roi, 'intersect', roi.minX, roi.minY, scale);
+  }
+
+  const contourPath = maskToContourPath(buf, bufW, bufH, 1);
+  return {
+    contourPath,
+    originX: roi.minX,
+    originY: roi.minY,
+    scale,
+  };
 }
 
 /**
  * Combines two selections using Photoshop boolean modes:
  * 'replace' | 'add' | 'subtract' | 'intersect'
+ * Optimized to process only the minimal active bounding ROI.
  */
 export function combineSelections(existingSel, newSel, mode = 'replace', docWidth = 800, docHeight = 600) {
   if (!newSel) return existingSel || null;
@@ -131,25 +456,62 @@ export function combineSelections(existingSel, newSel, mode = 'replace', docWidt
 
   const w = Math.max(1, Math.round(docWidth));
   const h = Math.max(1, Math.round(docHeight));
-  const maskA = selectionToMask(existingSel, w, h);
-  const maskB = selectionToMask(newSel, w, h);
-  const outMask = new Uint8Array(w * h);
+  const bA = getSelectionBounds(existingSel, w, h);
+  const bB = getSelectionBounds(newSel, w, h);
 
-  let minX = w, minY = h, maxX = -1, maxY = -1;
+  if (mode === 'add' && bB.empty) return existingSel;
+  if (mode === 'subtract' && bA.empty) return null;
 
-  for (let y = 0; y < h; y++) {
+  let outMask;
+  let searchBounds;
+
+  if (mode === 'intersect') {
+    const ix = intersectBounds(bA, bB);
+    if (ix.empty) return null;
+    outMask = new Uint8Array(w * h);
+    rasterizeSelectionIntoBuffer(existingSel, outMask, w, h, ix, 'set');
+    rasterizeSelectionIntoBuffer(newSel, outMask, w, h, ix, 'intersect');
+    searchBounds = ix;
+  } else if (mode === 'subtract') {
+    const ix = intersectBounds(bA, bB);
+    if (existingSel.type === 'mask' && existingSel.mask?.length === w * h) {
+      if (ix.empty) return existingSel;
+      outMask = new Uint8Array(existingSel.mask);
+    } else {
+      outMask = new Uint8Array(w * h);
+      rasterizeSelectionIntoBuffer(existingSel, outMask, w, h, bA, 'set');
+    }
+    if (!ix.empty) {
+      rasterizeSelectionIntoBuffer(newSel, outMask, w, h, ix, 'subtract');
+    }
+    searchBounds = bA;
+  } else {
+    // 'add'
+    if (existingSel.type === 'mask' && existingSel.mask?.length === w * h) {
+      outMask = new Uint8Array(existingSel.mask);
+    } else {
+      outMask = new Uint8Array(w * h);
+      rasterizeSelectionIntoBuffer(existingSel, outMask, w, h, bA, 'set');
+    }
+    rasterizeSelectionIntoBuffer(newSel, outMask, w, h, bB, 'add');
+    searchBounds = {
+      minX: Math.min(bA.empty ? bB.minX : bA.minX, bB.minX),
+      minY: Math.min(bA.empty ? bB.minY : bA.minY, bB.minY),
+      maxX: Math.max(bA.empty ? bB.maxX : bA.maxX, bB.maxX),
+      maxY: Math.max(bA.empty ? bB.maxY : bA.maxY, bB.maxY),
+      empty: false,
+    };
+  }
+
+  // Find tight bounding box strictly within searchBounds
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = searchBounds.minY; y < searchBounds.maxY; y++) {
     const row = y * w;
-    for (let x = 0; x < w; x++) {
-      const idx = row + x;
-      const a = maskA[idx];
-      const b = maskB[idx];
-      let val = 0;
-      if (mode === 'add') val = a > b ? a : b;
-      else if (mode === 'subtract') val = a > b ? a - b : 0;
-      else if (mode === 'intersect') val = a < b ? a : b;
-
-      if (val > 127) {
-        outMask[idx] = val;
+    for (let x = searchBounds.minX; x < searchBounds.maxX; x++) {
+      if (outMask[row + x] > 127) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -164,8 +526,13 @@ export function combineSelections(existingSel, newSel, mode = 'replace', docWidt
 
   const selW = maxX - minX + 1;
   const selH = maxY - minY + 1;
-  const contourStep = Math.max(1, Math.min(4, Math.round(Math.max(selW, selH) / 180)));
-  const contourPath = maskToContourPath(outMask, w, h, contourStep);
+  const contourStep = Math.max(1, Math.min(4, Math.ceil(Math.max(selW, selH) / 450)));
+  const contourPath = maskToContourPath(outMask, w, h, contourStep, {
+    minX,
+    minY,
+    maxX: maxX + 1,
+    maxY: maxY + 1,
+  });
 
   return {
     type: 'mask',
@@ -173,6 +540,8 @@ export function combineSelections(existingSel, newSel, mode = 'replace', docWidt
     maskWidth: w,
     maskHeight: h,
     contourPath,
+    contourOriginX: minX,
+    contourOriginY: minY,
     x: minX,
     y: minY,
     width: selW,

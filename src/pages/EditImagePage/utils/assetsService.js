@@ -1,8 +1,17 @@
+import {
+  PHOTO_CATEGORIES as PROVIDER_PHOTO_CATEGORIES,
+  getActivePhotoProvider,
+  DemoPhotoProvider,
+  UnsplashPhotoProvider,
+  PHOTO_PROVIDERS,
+  ACTIVE_PHOTO_PROVIDER_ID,
+} from './photoProviders';
+
 /**
  * Assets Library Service
  *
  * Unified data & caching layer for:
- * - Unsplash Photos (via backend /api/unsplash/* proxy)
+ * - Photos via pluggable PhotoProvider (DemoPhotoProvider offline now, UnsplashPhotoProvider ready for production)
  * - Iconify Open-Source Icons (https://api.iconify.design)
  * - Editable Vector Shapes
  * - Searchable SVG Vector Illustrations
@@ -18,7 +27,6 @@ const DEFAULT_PERSISTED_STATE = {
   lastCategory: 'photos',
   favorites: [],
   recentAssets: [],
-  recentFonts: [],
 };
 
 export function loadAssetsPersistedState() {
@@ -26,11 +34,11 @@ export function loadAssetsPersistedState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_PERSISTED_STATE };
     const parsed = JSON.parse(raw);
+    const safeCat = parsed.lastCategory && parsed.lastCategory !== 'fonts' ? parsed.lastCategory : 'photos';
     return {
-      lastCategory: parsed.lastCategory || 'photos',
+      lastCategory: safeCat,
       favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
       recentAssets: Array.isArray(parsed.recentAssets) ? parsed.recentAssets : [],
-      recentFonts: Array.isArray(parsed.recentFonts) ? parsed.recentFonts : [],
     };
   } catch {
     return { ...DEFAULT_PERSISTED_STATE };
@@ -89,120 +97,55 @@ export function recordRecentAsset(asset) {
   return state.recentAssets;
 }
 
-export function getRecentFonts() {
-  return loadAssetsPersistedState().recentFonts;
-}
-
-export function recordRecentFont(fontName) {
-  if (!fontName) return [];
-  const state = loadAssetsPersistedState();
-  const filtered = state.recentFonts.filter((f) => f !== fontName);
-  state.recentFonts = [fontName, ...filtered].slice(0, 20);
-  saveAssetsPersistedState(state);
-  return state.recentFonts;
-}
-
 // ---------------------------------------------------------------------------
-// 2. UNSPLASH PHOTOS API (via backend proxy)
+// 2. PHOTOS PROVIDER DELEGATION (DemoPhotoProvider / UnsplashPhotoProvider)
 // ---------------------------------------------------------------------------
-export const PHOTO_CATEGORIES = [
-  { id: 'all', label: 'All Photos', query: '' },
-  { id: 'nature', label: 'Nature', query: 'nature' },
-  { id: 'people', label: 'People', query: 'people portrait' },
-  { id: 'technology', label: 'Technology', query: 'technology' },
-  { id: 'business', label: 'Business', query: 'business office' },
-  { id: 'food', label: 'Food & Drink', query: 'food drink' },
-  { id: 'travel', label: 'Travel', query: 'travel landscape' },
-  { id: 'architecture', label: 'Architecture', query: 'architecture building' },
-  { id: 'backgrounds', label: 'Backgrounds', query: 'minimal background gradient' },
-  { id: 'textures', label: 'Textures', query: 'texture pattern' },
-];
+export const PHOTO_CATEGORIES = PROVIDER_PHOTO_CATEGORIES;
 
-const unsplashCache = new Map();
+export {
+  getActivePhotoProvider,
+  DemoPhotoProvider,
+  UnsplashPhotoProvider,
+  PHOTO_PROVIDERS,
+  ACTIVE_PHOTO_PROVIDER_ID,
+};
 
-export async function fetchUnsplashPhotos({
+export async function fetchPhotos({
   query = '',
+  category = 'all',
   categoryQuery = '',
   orientation = '',
   page = 1,
-  perPage = 24,
+  perPage = 6,
   orderBy = 'popular',
   signal,
+  providerId = null,
 } = {}) {
-  const effectiveQuery = [query.trim(), categoryQuery.trim()].filter(Boolean).join(' ').trim();
-  const cacheKey = `${effectiveQuery}|${orientation}|${page}|${perPage}|${orderBy}`;
-  if (unsplashCache.has(cacheKey)) {
-    return unsplashCache.get(cacheKey);
-  }
+  const provider = getActivePhotoProvider(providerId);
+  return provider.searchPhotos({
+    query,
+    category,
+    categoryQuery,
+    orientation,
+    page,
+    perPage,
+    orderBy,
+    signal,
+  });
+}
 
-  let url;
-  if (effectiveQuery) {
-    const params = new URLSearchParams({
-      query: effectiveQuery,
-      page: String(page),
-      per_page: String(perPage),
-    });
-    if (orientation) params.set('orientation', orientation);
-    url = `/api/unsplash/search?${params.toString()}`;
-  } else {
-    const params = new URLSearchParams({
-      page: String(page),
-      per_page: String(perPage),
-      order_by: orderBy,
-    });
-    url = `/api/unsplash/photos?${params.toString()}`;
-  }
+export async function trackPhotoDownload(photo, providerId = null) {
+  const resolvedProviderId = providerId || photo?.providerId;
+  const provider = getActivePhotoProvider(resolvedProviderId);
+  return provider.trackDownload(photo);
+}
 
-  let res;
-  try {
-    res = await fetch(url, { signal });
-  } catch (networkErr) {
-    if (networkErr?.name === 'AbortError') throw networkErr;
-    const err = new Error('Unable to reach /api/unsplash. Start the backend API server (npm run dev:server) and ensure UNSPLASH_ACCESS_KEY is configured in server/.env.');
-    err.code = 'UNSPLASH_NETWORK_ERROR';
-    throw err;
-  }
-  const data = await res.json().catch(() => ({}));
-
-  if (!res.ok) {
-    const fallbackMsg =
-      res.status === 503
-        ? 'UNSPLASH_ACCESS_KEY is not configured in server/.env.'
-        : res.status === 502 || res.status === 504 || res.status === 404
-          ? 'Unsplash API proxy unavailable. Ensure npm run dev:server is running and UNSPLASH_ACCESS_KEY is set in server/.env.'
-          : `Unsplash error (${res.status})`;
-    const err = new Error(data.error || fallbackMsg);
-    err.code = data.code || (res.status === 503 ? 'UNSPLASH_NOT_CONFIGURED' : 'UNSPLASH_ERROR');
-    throw err;
-  }
-
-  const normalized = {
-    results: (data.results || []).map((p) => ({
-      ...p,
-      key: `photo:${p.id}`,
-      assetType: 'photo',
-      title: p.alt || 'Unsplash Photo',
-    })),
-    page: data.page || page,
-    totalPages: data.totalPages || 1,
-    total: data.total || (data.results ? data.results.length : 0),
-  };
-
-  unsplashCache.set(cacheKey, normalized);
-  return normalized;
+export async function fetchUnsplashPhotos(params = {}) {
+  return UnsplashPhotoProvider.searchPhotos(params);
 }
 
 export async function triggerUnsplashDownload(downloadLocation) {
-  if (!downloadLocation) return;
-  try {
-    await fetch('/api/unsplash/download', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ downloadLocation }),
-    });
-  } catch {
-    // Non-blocking tracking call
-  }
+  return UnsplashPhotoProvider.trackDownload(downloadLocation);
 }
 
 // ---------------------------------------------------------------------------
@@ -234,21 +177,260 @@ export const ICON_CATEGORIES = [
   { id: 'weather', label: 'Weather & Nature', query: 'sun' },
 ];
 
+const ICONIFY_API_HOSTS = [
+  'https://api.iconify.design',
+  'https://api.simplesvg.com',
+  'https://api.unisvg.com',
+];
+
+const ICONIFY_CDN_HOSTS = [
+  'https://cdn.jsdelivr.net/npm/@iconify-json',
+  'https://unpkg.com/@iconify-json',
+];
+
 const iconSearchCache = new Map();
+const iconCollectionJsonCache = new Map();
 const iconSvgCache = new Map();
+
+const FA_QUERY_ALIAS_MAP = {
+  home: 'house',
+  search: 'magnifying-glass',
+  'check-circle': 'circle-check',
+  'times-circle': 'circle-xmark',
+  times: 'xmark',
+  cog: 'gear',
+  edit: 'pen-to-square',
+  'trash-alt': 'trash-can',
+};
+
+function normalizeFaQueryOrId(raw = '') {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/^(fa-solid|fa-regular|fa-light|fa-thin|fa-duotone|fa-brands|fas|far|fab)\s+/i, '')
+    .replace(/^fa-/i, '');
+  return FA_QUERY_ALIAS_MAP[cleaned.toLowerCase()] || cleaned;
+}
+
+function formatIconLayerTitle(name = '') {
+  const words = String(name || 'icon')
+    .replace(/[-_]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1));
+  const base = words.join(' ') || 'Vector';
+  return /\bicon$/i.test(base) ? base : `${base} Icon`;
+}
+
+async function fetchIconifyJson(pathWithQuery, signal) {
+  let lastErr = null;
+  for (const host of ICONIFY_API_HOSTS) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    try {
+      const res = await fetch(`${host}${pathWithQuery}`, { signal });
+      if (!res.ok) {
+        lastErr = new Error(`Iconify request failed (${res.status})`);
+        continue;
+      }
+      const text = await res.text();
+      if (!text || text.trimStart().startsWith('<')) {
+        lastErr = new Error('Iconify returned non-JSON response');
+        continue;
+      }
+      return JSON.parse(text);
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('Unable to reach Iconify service');
+}
+
+function buildSvgTextFromIconEntry(iconEntry, data) {
+  if (!iconEntry?.body) return null;
+  const w = iconEntry.width || data?.width || 24;
+  const h = iconEntry.height || data?.height || 24;
+  const left = iconEntry.left || data?.left || 0;
+  const top = iconEntry.top || data?.top || 0;
+  const viewBox = `${left} ${top} ${w} ${h}`;
+
+  const transforms = [];
+  if (iconEntry.hFlip) {
+    transforms.push(`translate(${w}, 0) scale(-1, 1)`);
+  }
+  if (iconEntry.vFlip) {
+    transforms.push(`translate(0, ${h}) scale(1, -1)`);
+  }
+  if (iconEntry.rotate) {
+    const deg = (iconEntry.rotate % 4) * 90;
+    if (deg !== 0) transforms.push(`rotate(${deg} ${w / 2} ${h / 2})`);
+  }
+  const inner =
+    transforms.length > 0 ? `<g transform="${transforms.join(' ')}">${iconEntry.body}</g>` : iconEntry.body;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">${inner}</svg>`;
+}
+
+function resolveIconEntryFromBatch(data, name) {
+  if (!data) return null;
+  if (data.icons?.[name]?.body) return data.icons[name];
+  const alias = data.aliases?.[name];
+  if (alias?.parent && data.icons?.[alias.parent]?.body) {
+    return {
+      ...data.icons[alias.parent],
+      ...alias,
+      body: data.icons[alias.parent].body,
+    };
+  }
+  return null;
+}
+
+async function loadIconifyCollectionJson(prefix, signal) {
+  if (iconCollectionJsonCache.has(prefix)) {
+    return iconCollectionJsonCache.get(prefix);
+  }
+  let lastErr = null;
+  for (const host of ICONIFY_CDN_HOSTS) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    try {
+      const res = await fetch(`${host}/${encodeURIComponent(prefix)}/icons.json`, { signal });
+      if (!res.ok) {
+        lastErr = new Error(`Iconify CDN request failed (${res.status})`);
+        continue;
+      }
+      const data = await res.json();
+      if (data && data.icons && typeof data.icons === 'object') {
+        iconCollectionJsonCache.set(prefix, data);
+        return data;
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error(`Unable to load collection ${prefix}`);
+}
+
+function cacheHydratedIconFromData(prefix, name, data) {
+  const entry = resolveIconEntryFromBatch(data, name);
+  const svgText = buildSvgTextFromIconEntry(entry, data);
+  if (!svgText) return false;
+  try {
+    const parsed = parseSvgStringToVectorElements(svgText);
+    if (!parsed.elements || parsed.elements.length === 0) return false;
+    const fullId = `${prefix}:${name}`;
+    iconSvgCache.set(fullId, {
+      ...parsed,
+      svgText,
+      id: fullId,
+      name,
+      prefix,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function hydrateIconifyBatch(fullIds, signal) {
+  const missingByPrefix = new Map();
+  for (const fullId of fullIds) {
+    if (iconSvgCache.has(fullId)) continue;
+    const colonIdx = fullId.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const prefix = fullId.slice(0, colonIdx);
+    const name = fullId.slice(colonIdx + 1);
+    if (!missingByPrefix.has(prefix)) missingByPrefix.set(prefix, []);
+    missingByPrefix.get(prefix).push(name);
+  }
+
+  for (const [prefix, names] of missingByPrefix.entries()) {
+    let hydratedFromCdn = false;
+    try {
+      const colData = await loadIconifyCollectionJson(prefix, signal);
+      for (const name of names) {
+        cacheHydratedIconFromData(prefix, name, colData);
+      }
+      hydratedFromCdn = true;
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+    }
+    if (hydratedFromCdn) continue;
+
+    for (let i = 0; i < names.length; i += 48) {
+      const chunk = names.slice(i, i + 48);
+      try {
+        const data = await fetchIconifyJson(
+          `/${encodeURIComponent(prefix)}.json?icons=${chunk.map(encodeURIComponent).join(',')}`,
+          signal
+        );
+        for (const name of chunk) {
+          cacheHydratedIconFromData(prefix, name, data);
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err;
+      }
+    }
+  }
+}
+
+function searchCollectionJsonNames(data, effectiveQuery, styleVariant, isFaCol) {
+  const allNames = [
+    ...Object.keys(data.icons || {}),
+    ...Object.keys(data.aliases || {}),
+  ];
+  const unique = [...new Set(allNames)];
+  let filtered = unique;
+
+  if (!isFaCol && styleVariant === 'outline') {
+    const outlineMatches = filtered.filter((n) => /outline|line|regular/i.test(n));
+    if (outlineMatches.length > 0) filtered = outlineMatches;
+  } else if (!isFaCol && styleVariant === 'solid') {
+    const solidMatches = filtered.filter((n) => /solid|fill/i.test(n));
+    if (solidMatches.length > 0) filtered = solidMatches;
+  }
+
+  if (!effectiveQuery) {
+    return filtered;
+  }
+
+  const tokens = effectiveQuery
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((t) => t && t !== 'outline' && t !== 'solid');
+  if (tokens.length === 0) return filtered;
+
+  const exact = [];
+  const starts = [];
+  const contains = [];
+  for (const name of filtered) {
+    const lower = name.toLowerCase();
+    if (!tokens.every((t) => lower.includes(t))) continue;
+    if (lower === tokens[0]) exact.push(name);
+    else if (lower.startsWith(tokens[0])) starts.push(name);
+    else contains.push(name);
+  }
+  return [...exact, ...starts, ...contains];
+}
 
 export async function searchIconifyIcons({
   query = '',
   collection = 'all',
   styleVariant = 'all',
-  limit = 64,
+  limit = 48,
   start = 0,
   signal,
 } = {}) {
   let effectiveQuery = (query || '').trim();
-  if (styleVariant === 'outline' && effectiveQuery && !effectiveQuery.includes('outline')) {
+  const isFaCol = collection === 'fa6-solid' || collection === 'fa6-regular';
+  if (isFaCol && effectiveQuery) {
+    effectiveQuery = normalizeFaQueryOrId(effectiveQuery);
+  } else if (!isFaCol && styleVariant === 'outline' && effectiveQuery && !effectiveQuery.includes('outline')) {
     effectiveQuery = `${effectiveQuery} outline`;
-  } else if (styleVariant === 'solid' && effectiveQuery && !effectiveQuery.includes('solid')) {
+  } else if (!isFaCol && styleVariant === 'solid' && effectiveQuery && !effectiveQuery.includes('solid')) {
     effectiveQuery = `${effectiveQuery} solid`;
   }
 
@@ -260,59 +442,89 @@ export async function searchIconifyIcons({
   let icons = [];
   let total = 0;
 
-  if (effectiveQuery) {
-    const params = new URLSearchParams({
-      query: effectiveQuery,
-      limit: String(limit),
-      start: String(start),
-    });
-    if (collection && collection !== 'all') {
-      params.set('prefix', collection);
-    }
-    const res = await fetch(`https://api.iconify.design/search?${params.toString()}`, { signal });
-    if (!res.ok) throw new Error(`Iconify search failed (${res.status})`);
-    const data = await res.json();
-    icons = data.icons || [];
-    total = data.total || icons.length;
-  } else {
-    // Browse a collection on demand when query is empty
-    const targetPrefix = collection && collection !== 'all' ? collection : 'material-symbols';
-    const res = await fetch(`https://api.iconify.design/collection?prefix=${encodeURIComponent(targetPrefix)}`, { signal });
-    if (!res.ok) throw new Error(`Iconify collection failed (${res.status})`);
-    const data = await res.json();
-    const collected = [];
-    if (Array.isArray(data.uncategorized)) {
-      collected.push(...data.uncategorized);
-    }
-    if (data.categories && typeof data.categories === 'object') {
-      for (const catIcons of Object.values(data.categories)) {
-        if (Array.isArray(catIcons)) collected.push(...catIcons);
+  if (collection && collection !== 'all') {
+    const colData = await loadIconifyCollectionJson(collection, signal);
+    const matched = searchCollectionJsonNames(colData, effectiveQuery, styleVariant, isFaCol);
+    total = matched.length;
+    icons = matched.slice(start, start + limit).map((n) => `${collection}:${n}`);
+  } else if (effectiveQuery) {
+    try {
+      const params = new URLSearchParams({
+        query: effectiveQuery,
+        limit: String(limit),
+        start: String(start),
+      });
+      const data = await fetchIconifyJson(`/search?${params.toString()}`, signal);
+      icons = data.icons || [];
+      total = data.total || icons.length;
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      const fallbackPrefixes = ['lucide', 'fa6-solid', 'fa6-regular', 'tabler', 'bi', 'heroicons'];
+      const merged = [];
+      for (const pfx of fallbackPrefixes) {
+        if (merged.length >= start + limit) break;
+        try {
+          const colData = await loadIconifyCollectionJson(pfx, signal);
+          const matched = searchCollectionJsonNames(
+            colData,
+            effectiveQuery,
+            styleVariant,
+            pfx === 'fa6-solid' || pfx === 'fa6-regular'
+          );
+          for (const n of matched.slice(0, 16)) {
+            merged.push(`${pfx}:${n}`);
+          }
+        } catch (cdnErr) {
+          if (cdnErr?.name === 'AbortError') throw cdnErr;
+        }
       }
+      total = merged.length;
+      icons = merged.slice(start, start + limit);
     }
-    const uniqueNames = [...new Set(collected)];
-    total = uniqueNames.length;
-    icons = uniqueNames.slice(start, start + limit).map((n) => `${targetPrefix}:${n}`);
+  } else {
+    const colData = await loadIconifyCollectionJson('lucide', signal);
+    const matched = searchCollectionJsonNames(colData, '', styleVariant, false);
+    total = matched.length;
+    icons = matched.slice(start, start + limit).map((n) => `lucide:${n}`);
+  }
+
+  // Verify & hydrate all candidate icons via batch JSON so previews render real inline SVGs
+  await hydrateIconifyBatch(icons, signal);
+
+  const verifiedResults = [];
+  for (const fullId of icons) {
+    const cachedSvg = iconSvgCache.get(fullId);
+    if (!cachedSvg) continue;
+    const colonIdx = fullId.indexOf(':');
+    const prefix = fullId.slice(0, colonIdx);
+    const name = fullId.slice(colonIdx + 1);
+    const colMeta = ICONIFY_COLLECTIONS.find((c) => c.prefix === prefix);
+    verifiedResults.push({
+      key: `icon:${fullId}`,
+      id: fullId,
+      prefix,
+      name,
+      collectionName: colMeta?.name || prefix,
+      assetType: 'icon',
+      title: formatIconLayerTitle(name),
+      verified: true,
+      viewBox: cachedSvg.viewBox,
+      vbWidth: cachedSvg.vbWidth,
+      vbHeight: cachedSvg.vbHeight,
+      elements: cachedSvg.elements,
+      isMultiColor: cachedSvg.isMultiColor,
+      singlePathData: cachedSvg.singlePathData,
+    });
   }
 
   const normalized = {
-    results: icons.map((fullId) => {
-      const [prefix, name] = fullId.split(':');
-      const colMeta = ICONIFY_COLLECTIONS.find((c) => c.prefix === prefix);
-      return {
-        key: `icon:${fullId}`,
-        id: fullId,
-        prefix,
-        name,
-        collectionName: colMeta?.name || prefix,
-        assetType: 'icon',
-        title: name.replace(/-/g, ' '),
-        previewUrl: `https://api.iconify.design/${prefix}/${name}.svg`,
-      };
-    }),
+    results: verifiedResults,
     total,
   };
 
-  iconSearchCache.set(cacheKey, normalized);
+  if (verifiedResults.length > 0 || icons.length === 0) {
+    iconSearchCache.set(cacheKey, normalized);
+  }
   return normalized;
 }
 
@@ -343,7 +555,7 @@ export function parseSvgStringToVectorElements(svgText) {
   const elements = [];
   const distinctColors = new Set();
 
-  const walk = (node, inheritedFill, inheritedStroke, inheritedStrokeWidth) => {
+  const walk = (node, inheritedFill, inheritedStroke, inheritedStrokeWidth, inheritedTransform) => {
     for (const child of node.children || []) {
       const tag = child.tagName.toLowerCase();
       if (tag === 'defs' || tag === 'title' || tag === 'desc' || tag === 'metadata') continue;
@@ -351,9 +563,11 @@ export function parseSvgStringToVectorElements(svgText) {
       const fill = child.getAttribute('fill') ?? inheritedFill;
       const stroke = child.getAttribute('stroke') ?? inheritedStroke;
       const strokeWidth = child.getAttribute('stroke-width') ?? inheritedStrokeWidth;
+      const nodeTransform = child.getAttribute('transform');
+      const transform = [inheritedTransform, nodeTransform].filter(Boolean).join(' ') || null;
 
       if (tag === 'g') {
-        walk(child, fill, stroke, strokeWidth);
+        walk(child, fill, stroke, strokeWidth, transform);
         continue;
       }
 
@@ -378,6 +592,9 @@ export function parseSvgStringToVectorElements(svgText) {
       if (fill && !attrs.fill) attrs.fill = fill;
       if (stroke && !attrs.stroke) attrs.stroke = stroke;
       if (strokeWidth && !attrs.strokeWidth) attrs.strokeWidth = strokeWidth;
+      if (inheritedTransform) {
+        attrs.transform = [inheritedTransform, attrs.transform].filter(Boolean).join(' ');
+      }
 
       if (attrs.fill && attrs.fill !== 'none' && attrs.fill !== 'currentColor') {
         distinctColors.add(attrs.fill.toLowerCase());
@@ -394,7 +611,8 @@ export function parseSvgStringToVectorElements(svgText) {
     svgEl,
     svgEl.getAttribute('fill') || null,
     svgEl.getAttribute('stroke') || null,
-    svgEl.getAttribute('stroke-width') || null
+    svgEl.getAttribute('stroke-width') || null,
+    null
   );
 
   const isMultiColor = distinctColors.size > 1;
@@ -411,7 +629,11 @@ export function parseSvgStringToVectorElements(svgText) {
   };
 }
 
-export async function fetchIconifySvgAsset(prefix, name, signal) {
+export async function fetchIconifySvgAsset(prefix, rawName, signal) {
+  const name =
+    prefix === 'fa6-solid' || prefix === 'fa6-regular'
+      ? normalizeFaQueryOrId(rawName)
+      : rawName;
   const fullId = `${prefix}:${name}`;
   if (iconSvgCache.has(fullId)) {
     return iconSvgCache.get(fullId);
@@ -419,28 +641,48 @@ export async function fetchIconifySvgAsset(prefix, name, signal) {
 
   let svgText = null;
   try {
-    const jsonUrl = `https://api.iconify.design/${encodeURIComponent(prefix)}.json?icons=${encodeURIComponent(name)}`;
-    const jsonRes = await fetch(jsonUrl, { signal });
-    if (jsonRes.ok) {
-      const data = await jsonRes.json();
-      const iconEntry = data?.icons?.[name];
-      if (iconEntry?.body) {
-        const w = iconEntry.width || data.width || 24;
-        const h = iconEntry.height || data.height || 24;
-        svgText = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${iconEntry.body}</svg>`;
-      }
-    }
-  } catch {
-    // Fall back to direct SVG endpoint below
+    const colData = await loadIconifyCollectionJson(prefix, signal);
+    const entry = resolveIconEntryFromBatch(colData, name);
+    svgText = buildSvgTextFromIconEntry(entry, colData);
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
   }
 
   if (!svgText) {
-    const url = `https://api.iconify.design/${encodeURIComponent(prefix)}/${encodeURIComponent(name)}.svg`;
-    const res = await fetch(url, { signal });
-    if (!res.ok) {
-      throw new Error(`Failed to load SVG for ${fullId} (${res.status})`);
+    try {
+      const data = await fetchIconifyJson(
+        `/${encodeURIComponent(prefix)}.json?icons=${encodeURIComponent(name)}`,
+        signal
+      );
+      const entry = resolveIconEntryFromBatch(data, name);
+      svgText = buildSvgTextFromIconEntry(entry, data);
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
     }
-    svgText = await res.text();
+  }
+
+  if (!svgText) {
+    for (const host of ICONIFY_API_HOSTS) {
+      try {
+        const res = await fetch(
+          `${host}/${encodeURIComponent(prefix)}/${encodeURIComponent(name)}.svg`,
+          { signal }
+        );
+        if (res.ok) {
+          const text = await res.text();
+          if (text && text.includes('<svg')) {
+            svgText = text;
+            break;
+          }
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err;
+      }
+    }
+  }
+
+  if (!svgText) {
+    throw new Error(`Icon ${fullId} is unavailable`);
   }
 
   const parsed = parseSvgStringToVectorElements(svgText);

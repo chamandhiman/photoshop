@@ -63,6 +63,8 @@ import {
   sampleImageDataColor,
   applyColorReplacementDab,
 } from './utils/paintEngine';
+import { useEraserAndSmartBg } from './hooks/useEraserAndSmartBg';
+import { SmartBgRemoveIcon } from './components/LeftToolPanel';
 import { loadGoogleFont, loadAllProjectFonts } from './utils/googleFonts';
 import {
   getDefaultFontForLanguage,
@@ -123,13 +125,15 @@ import {
   insertPointOnSegment,
   splitBezierSegment,
   isPointInPolygon,
+  simplifyAndSmoothFreehandPoints,
 } from './utils/vectorPathUtils';
 import { FileImportLoadingModal } from './components/FileImportLoadingModal/FileImportLoadingModal';
 import { CanvasContextMenu } from './components/CanvasContextMenu';
 import { TransformOverlay } from './components/TransformOverlay';
+import { SelectionOverlay } from './components/SelectionOverlay';
 import { MultiTransformOverlay } from './components/MultiTransformOverlay';
 import { AssetsOverlay } from './components/AssetsOverlay';
-import { triggerUnsplashDownload } from './utils/assetsService';
+import { trackPhotoDownload, recordRecentAsset } from './utils/assetsService';
 import {
   getMatrix3dCss,
   getRoundedRectPath,
@@ -152,6 +156,16 @@ import {
   generateNextLayerName,
   generateDuplicateLayerName,
 } from './utils/shapeGeometry';
+import {
+  executeShapeBooleanOperation,
+  isBooleanCompatibleShapeLayer,
+} from './utils/shapeBoolean';
+import {
+  resolveStrokeConfig,
+  buildShapePathD,
+  drawAdvancedShapeStrokeCanvas2D,
+  buildDocumentSvgString,
+} from './utils/strokeRenderer';
 import './theme.css';
 import styles from './EditImagePage.module.css';
 
@@ -162,9 +176,130 @@ function renderVectorShapeSvg(shape, effectiveFill) {
   const w = Math.max(1, Number(shape?.width) || 1);
   const h = Math.max(1, Number(shape?.height) || 1);
   const st = shape?.shapeType || 'rect';
-  const fill = effectiveFill ?? (shape?.fillColor === 'transparent' ? 'none' : shape?.fillColor || '#ffffff');
-  const stroke = shape?.strokeColor;
-  const strokeWidth = shape?.strokeWidth;
+  const fill = effectiveFill ?? (shape?.fillColor === 'transparent' || shape?.fillColor === 'none' ? 'none' : shape?.fillColor || '#ffffff');
+  const cfg = resolveStrokeConfig(shape);
+  const stroke = cfg.enabled ? cfg.color : 'none';
+  const strokeWidth = cfg.enabled ? cfg.width : 0;
+
+  const needsAdvancedPathRender =
+    st !== 'svg-asset' &&
+    st !== 'line' &&
+    st !== 'arrow' &&
+    cfg.enabled &&
+    (cfg.type !== 'solid' ||
+      cfg.align !== 'center' ||
+      cfg.opacity < 1 ||
+      cfg.linecap !== 'butt' ||
+      cfg.linejoin !== 'round');
+
+  if (needsAdvancedPathRender) {
+    const d = buildShapePathD(shape, w, h);
+    const sx = st === 'custom-path' && shape.pathWidth > 0 ? w / shape.pathWidth : 1;
+    const sy = st === 'custom-path' && shape.pathHeight > 0 ? h / shape.pathHeight : 1;
+    const scaleTransform =
+      Math.abs(sx - 1) > 1e-4 || Math.abs(sy - 1) > 1e-4 ? `scale(${sx}, ${sy})` : undefined;
+    const uid = String(shape.id || 'preview').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const gradId = `stroke-grad-${uid}`;
+    const patId = `stroke-pat-${uid}`;
+    const clipId = `stroke-clip-${uid}`;
+    const maskId = `stroke-out-mask-${uid}`;
+    let strokePaint = cfg.color;
+    if (cfg.type === 'gradient') strokePaint = `url(#${gradId})`;
+    else if (cfg.type === 'pattern') strokePaint = `url(#${patId})`;
+
+    const dashStr = cfg.dashArray ? cfg.dashArray.join(' ') : undefined;
+    const renderStrokeEl = (lw, extraProps = {}) => (
+      <path
+        d={d}
+        fill="none"
+        stroke={strokePaint}
+        strokeWidth={lw}
+        strokeOpacity={cfg.opacity}
+        strokeLinecap={cfg.linecap}
+        strokeLinejoin={cfg.linejoin}
+        strokeDasharray={dashStr}
+        strokeDashoffset={cfg.dashOffset}
+        transform={scaleTransform}
+        {...extraProps}
+      />
+    );
+
+    return (
+      <g>
+        <defs>
+          {cfg.type === 'gradient' && cfg.gradient.type === 'radial' && (
+            <radialGradient id={gradId} cx="50%" cy="50%" r="50%">
+              {[...cfg.gradient.stops].sort((a, b) => a.offset - b.offset).map((s, idx) => (
+                <stop key={idx} offset={`${s.offset}%`} stopColor={s.color} />
+              ))}
+            </radialGradient>
+          )}
+          {cfg.type === 'gradient' && cfg.gradient.type !== 'radial' && (() => {
+            const rad = ((cfg.gradient.angle ?? 90) * Math.PI) / 180;
+            const x1 = Math.round(50 - Math.cos(rad) * 50);
+            const y1 = Math.round(50 - Math.sin(rad) * 50);
+            const x2 = Math.round(50 + Math.cos(rad) * 50);
+            const y2 = Math.round(50 + Math.sin(rad) * 50);
+            return (
+              <linearGradient id={gradId} x1={`${x1}%`} y1={`${y1}%`} x2={`${x2}%`} y2={`${y2}%`}>
+                {[...cfg.gradient.stops].sort((a, b) => a.offset - b.offset).map((s, idx) => (
+                  <stop key={idx} offset={`${s.offset}%`} stopColor={s.color} />
+                ))}
+              </linearGradient>
+            );
+          })()}
+          {cfg.type === 'pattern' && (() => {
+            const pSize = Math.max(6, Math.round((14 + (cfg.pattern.spacing || 0)) * (Math.max(20, cfg.pattern.scale || 100) / 100)));
+            const pHalf = pSize / 2;
+            const pOp = Math.max(0.05, Math.min(1, (cfg.pattern.opacity ?? 100) / 100));
+            return (
+              <pattern
+                id={patId}
+                width={pSize}
+                height={pSize}
+                patternUnits="userSpaceOnUse"
+                patternTransform={cfg.pattern.rotation ? `rotate(${cfg.pattern.rotation})` : undefined}
+              >
+                {cfg.pattern.pattern === 'stripes' ? (
+                  <rect x="0" y="0" width={Math.max(1, pHalf * 0.65)} height={pSize} fill={cfg.color} fillOpacity={pOp} />
+                ) : cfg.pattern.pattern === 'diagonal' ? (
+                  <path d={`M0 ${pSize} L${pSize} 0`} stroke={cfg.color} strokeWidth={Math.max(1, pSize * 0.14)} strokeOpacity={pOp} />
+                ) : cfg.pattern.pattern === 'grid' ? (
+                  <rect x="0.5" y="0.5" width={pSize - 1} height={pSize - 1} fill="none" stroke={cfg.color} strokeWidth="1" strokeOpacity={pOp} />
+                ) : cfg.pattern.pattern === 'checkerboard' ? (
+                  <>
+                    <rect width={pHalf} height={pHalf} fill={cfg.color} fillOpacity={pOp} />
+                    <rect x={pHalf} y={pHalf} width={pHalf} height={pHalf} fill={cfg.color} fillOpacity={pOp} />
+                  </>
+                ) : (
+                  <circle cx={pHalf} cy={pHalf} r={Math.max(1.5, pHalf * 0.42)} fill={cfg.color} fillOpacity={pOp} />
+                )}
+              </pattern>
+            );
+          })()}
+          {cfg.align === 'inside' && shape.closed !== false && (
+            <clipPath id={clipId}>
+              <path d={d} transform={scaleTransform} clipRule={shape.fillRule || 'nonzero'} />
+            </clipPath>
+          )}
+          {cfg.align === 'outside' && shape.closed !== false && (
+            <mask id={maskId}>
+              <rect x={-cfg.width - 10} y={-cfg.width - 10} width={w + cfg.width * 2 + 20} height={h + cfg.width * 2 + 20} fill="#ffffff" />
+              <path d={d} transform={scaleTransform} fill="#000000" fillRule={shape.fillRule || 'nonzero'} />
+            </mask>
+          )}
+        </defs>
+        {cfg.align === 'outside' && shape.closed !== false && (
+          <g mask={`url(#${maskId})`}>{renderStrokeEl(cfg.width * 2)}</g>
+        )}
+        <path d={d} fill={fill} fillRule={shape.fillRule || 'nonzero'} stroke="none" transform={scaleTransform} />
+        {(cfg.align === 'center' || shape.closed === false) && renderStrokeEl(cfg.width)}
+        {cfg.align === 'inside' && shape.closed !== false && (
+          <g clipPath={`url(#${clipId})`}>{renderStrokeEl(cfg.width * 2)}</g>
+        )}
+      </g>
+    );
+  }
 
   if (st === 'rect') {
     return (
@@ -295,7 +430,7 @@ function renderVectorShapeSvg(shape, effectiveFill) {
         x2={ep.x2}
         y2={ep.y2}
         stroke={lineColor}
-        strokeWidth={Math.max(1, strokeWidth || 3)}
+        strokeWidth={strokeWidth ?? 0}
         strokeLinecap="round"
       />
     );
@@ -312,7 +447,7 @@ function renderVectorShapeSvg(shape, effectiveFill) {
             x2={geom.shaftX2}
             y2={geom.shaftY2}
             stroke={arrowColor}
-            strokeWidth={Math.max(1, strokeWidth || 3)}
+            strokeWidth={strokeWidth ?? 0}
             strokeLinecap="round"
           />
         )}
@@ -336,12 +471,20 @@ function renderVectorShapeSvg(shape, effectiveFill) {
     );
   }
   if (st === 'custom-path' && shape.pathData) {
+    const sx = shape.pathWidth > 0 ? w / shape.pathWidth : 1;
+    const sy = shape.pathHeight > 0 ? h / shape.pathHeight : 1;
+    const scaleTransform =
+      Math.abs(sx - 1) > 1e-4 || Math.abs(sy - 1) > 1e-4
+        ? `scale(${sx}, ${sy})`
+        : undefined;
     return (
       <path
         d={shape.pathData}
         fill={fill}
+        fillRule={shape.fillRule || 'nonzero'}
         stroke={stroke}
-        strokeWidth={strokeWidth || 2}
+        strokeWidth={strokeWidth ?? 0}
+        transform={scaleTransform}
       />
     );
   }
@@ -426,6 +569,14 @@ const TYPE_FAMILY_TOOLS = [
   'text-mask-h',
 ];
 
+// Supported Eraser & AI Background Removal family members shown in slot-eraser flyout
+const ERASER_FAMILY_TOOLS = [
+  'eraser',
+  'background-eraser',
+  'magic-eraser',
+  'smart-bg-remover',
+];
+
 export const PEN_CURSORS = {
   pen: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg%3E%3Cpath d='M1 1 L3 7.5 C3.5 10 5.5 12 8 13 L12.5 13.5 L13.5 12.5 L13 8 C12 5.5 10 3.5 7.5 3 Z' fill='%23ffffff' stroke='%23000000' stroke-width='1.5' stroke-linejoin='round'/%3E%3Cpath d='M8 13 L13.5 18.5 L17.5 14.5 L12 9 Z' fill='%23000000' stroke='%23000000' stroke-width='1' stroke-linejoin='round'/%3E%3Cline x1='1.5' y1='1.5' x2='7' y2='7' stroke='%23000000' stroke-width='1.5'/%3E%3Ccircle cx='7' cy='7' r='1.2' fill='%23000000'/%3E%3C/g%3E%3C/svg%3E") 1 1, crosshair`,
 
@@ -446,6 +597,7 @@ export const PEN_CURSORS = {
 
 export const PEN_FAMILY_TOOLS = [
   'pen',
+  'path-curve',
   'freeform-pen',
   'curvature-pen',
   'add-anchor-point',
@@ -956,7 +1108,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     starPoints: 5,
     starInnerRadius: 45,
     starOuterRadius: 100,
-    strokeWidth: 3,
+    strokeWidth: 0,
     arrowStart: false,
     arrowEnd: true,
     arrowHeadSize: 16,
@@ -1062,9 +1214,26 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     } else if (toolId === 'brush') {
       setActiveTab('brush');
       setSidePanelTab('properties');
-    } else if (toolId === 'eraser') {
+    } else if (toolId === 'eraser' || toolId === 'background-eraser' || toolId === 'magic-eraser') {
       setActiveTab('erase');
       setSidePanelTab('properties');
+    } else if (toolId === 'smart-bg-remover') {
+      setActiveTab('smart-bg-remover');
+      setSidePanelTab('properties');
+      const curSelId = selectedLayerIdRef.current;
+      const curSel = (layersRef.current || []).find((l) => l.id === curSelId);
+      if (
+        curSel &&
+        curSel.type === 'image' &&
+        !curSel.locked &&
+        !curSel.hidden &&
+        curSel.dataUrl &&
+        (curSel.id !== 'background' || (layersRef.current || []).length === 1)
+      ) {
+        setTimeout(() => {
+          handleRunSmartBgRemoveRef.current?.(curSel.id);
+        }, 0);
+      }
     } else if (toolId === 'move') {
       setActiveTab('move');
       setSidePanelTab('properties');
@@ -1147,6 +1316,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
   // Selection tools state
   const [activeSelection, setActiveSelection] = useState(null);
+  const selectionOverlayRef = useRef(null);
   const [selectionFeather, setSelectionFeather] = useState(0);
   const [selectionTolerance, setSelectionTolerance] = useState(32);
   const [selectionOpMode, setSelectionOpMode] = useState('replace'); // replace | add | subtract | intersect
@@ -1164,6 +1334,22 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const magneticEdgeMapRef = useRef(null);
   const selectionDrawRef = useRef(null);
   const selectionMoveRef = useRef(null);
+
+  useEffect(() => {
+    const handleWindowBlur = () => {
+      if (selectionDrawRef.current?.active) {
+        const prevSel = selectionDrawRef.current.prevSelection ?? null;
+        selectionDrawRef.current = null;
+        selectionOverlayRef.current?.clearPreview();
+        setActiveSelection(prevSel);
+      }
+      if (selectionMoveRef.current?.active) {
+        selectionMoveRef.current = null;
+      }
+    };
+    window.addEventListener('blur', handleWindowBlur);
+    return () => window.removeEventListener('blur', handleWindowBlur);
+  }, []);
   const [showImageInfoModal, setShowImageInfoModal] = useState(false);
   const [showResolutionModal, setShowResolutionModal] = useState(false);
   const [showCanvasBgModal, setShowCanvasBgModal] = useState(false);
@@ -1353,24 +1539,52 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const [canvasCustomColor, setCanvasCustomColor] = useState('#222222');
 
   // ---------------------------------------------------------------------------
-  // TAB 6: ERASE CONTROLS STATE
+  // TAB 6: PAINT & ERASER FAMILY CONTROLS STATE
   // ---------------------------------------------------------------------------
   const [brushSize, setBrushSize] = useState(36);
   const [brushHardness, setBrushHardness] = useState(80);
   const [brushOpacity, setBrushOpacity] = useState(100);
+  const [eraserSize, setEraserSize] = useState(36);
+  const [eraserHardness, setEraserHardness] = useState(80);
+  const [eraserOpacity, setEraserOpacity] = useState(100);
+  const [bgEraserSize, setBgEraserSize] = useState(40);
+  const [bgEraserHardness, setBgEraserHardness] = useState(75);
+  const [bgEraserTolerance, setBgEraserTolerance] = useState(32);
+  const [bgEraserSampling, setBgEraserSampling] = useState('continuous');
+  const [bgEraserLimits, setBgEraserLimits] = useState('contiguous');
+  const [bgEraserProtectFg, setBgEraserProtectFg] = useState(false);
+  const [magicEraserTolerance, setMagicEraserTolerance] = useState(32);
+  const [magicEraserContiguous, setMagicEraserContiguous] = useState(true);
+  const [magicEraserAntiAlias, setMagicEraserAntiAlias] = useState(true);
+  const [magicEraserFeather, setMagicEraserFeather] = useState(0);
+  const [magicEraserOpacity, setMagicEraserOpacity] = useState(100);
+  const [magicEraserSampleAllLayers, setMagicEraserSampleAllLayers] = useState(false);
+  const [smartBgEdgeRefine, setSmartBgEdgeRefine] = useState(75);
+  const [smartBgStatus, setSmartBgStatus] = useState({
+    active: false,
+    progress: 0,
+    message: '',
+    layerId: null,
+  });
   const [brushFlow, setBrushFlow] = useState(100);
   const [brushBlendMode, setBrushBlendMode] = useState('normal');
-  const [pencilSize, setPencilSize] = useState(4);
+  const [pencilSize, setPencilSize] = useState(2);
   const [pencilOpacity, setPencilOpacity] = useState(100);
+  const [pencilColor, setPencilColor] = useState('#000000');
+  const [pencilStrokeType, setPencilStrokeType] = useState('solid');
+  const [pencilSmoothing, setPencilSmoothing] = useState(35);
+  const [pencilPressure, setPencilPressure] = useState(true);
+  const [pencilLivePreview, setPencilLivePreview] = useState(null);
+  const pencilDrawRef = useRef(null);
+  const pencilRafRef = useRef(null);
   const [colorReplaceSize, setColorReplaceSize] = useState(30);
   const [colorReplaceHardness, setColorReplaceHardness] = useState(80);
   const [colorReplaceTolerance, setColorReplaceTolerance] = useState(32);
   const [colorReplaceOpacity, setColorReplaceOpacity] = useState(100);
   const [colorReplaceSampling, setColorReplaceSampling] = useState('continuous');
   const [colorReplaceLimits, setColorReplaceLimits] = useState('contiguous');
-  const [isErasing, setIsErasing] = useState(false);
   const [cursorPos, setCursorPos] = useState({ x: 0, y: 0, visible: false });
-  const eraseLastPointRef = useRef(null);
+  const handleRunSmartBgRemoveRef = useRef(null);
   const paintStrokeRef = useRef(null);
   const paintRafRef = useRef(null);
 
@@ -3344,6 +3558,63 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     }
   }, [selectedLayerIds, pushHistory]);
 
+  const handleShapeBooleanOperation = useCallback(
+    (opId, keepOriginals = false) => {
+      const currentLayers = layersRef.current || [];
+      const activeIds = selectedLayerIdsRef.current?.length > 1
+        ? selectedLayerIdsRef.current
+        : selectedLayerIdRef.current
+          ? [selectedLayerIdRef.current]
+          : [];
+      if (activeIds.length < 2) return;
+
+      const idSet = new Set(activeIds);
+      const targetLayers = currentLayers.filter((l) => idSet.has(l.id));
+      if (targetLayers.length < 2 || !targetLayers.every(isBooleanCompatibleShapeLayer)) {
+        return;
+      }
+
+      const opRes = executeShapeBooleanOperation(opId, targetLayers, currentLayers);
+      if (!opRes || !opRes.resultLayers || opRes.resultLayers.length === 0) {
+        return;
+      }
+
+      let nextLayers;
+      if (keepOriginals) {
+        let highestIdx = -1;
+        currentLayers.forEach((l, idx) => {
+          if (idSet.has(l.id)) highestIdx = idx;
+        });
+        nextLayers = [...currentLayers];
+        nextLayers.splice(highestIdx + 1, 0, ...opRes.resultLayers);
+      } else {
+        let firstInserted = false;
+        nextLayers = [];
+        let highestIdx = -1;
+        currentLayers.forEach((l, idx) => {
+          if (idSet.has(l.id)) highestIdx = idx;
+        });
+        currentLayers.forEach((l, idx) => {
+          if (idSet.has(l.id)) {
+            if (idx === highestIdx && !firstInserted) {
+              nextLayers.push(...opRes.resultLayers);
+              firstInserted = true;
+            }
+          } else {
+            nextLayers.push(l);
+          }
+        });
+      }
+
+      const newIds = opRes.resultLayers.map((l) => l.id);
+      setLayers(nextLayers);
+      layersRef.current = nextLayers;
+      applyLayerSelection(newIds, newIds[0], nextLayers);
+      pushHistory(null, nextLayers, opRes.historyLabel);
+    },
+    [applyLayerSelection, pushHistory]
+  );
+
   const handleMergeLayers = useCallback(async () => {
     let ids = selectedLayerIds.length > 1 ? [...selectedLayerIds] : selectedLayerId ? [selectedLayerId] : [];
     if (ids.length < 2) {
@@ -3460,7 +3731,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   }, [selectedLayerId, pushHistory]);
 
   const handleSelectMaskTarget = useCallback((layerId, target) => {
-    if (target === 'mask') {
+    if (target === 'mask' || (target === undefined && Boolean(layerId))) {
       setActiveMaskLayerId(layerId);
       applyLayerSelection([layerId], layerId);
     } else {
@@ -3481,11 +3752,10 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     const mCtx = maskCanvas.getContext('2d');
 
     if (mode === 'hide-all') {
-      mCtx.fillStyle = '#000000';
-      mCtx.fillRect(0, 0, w, h);
+      // Mask alpha = 0 hides the layer cleanly across CSS maskImage, PNG destination-in, and PSD R-channel export
+      mCtx.clearRect(0, 0, w, h);
     } else if (mode === 'reveal-selection' && activeSelection) {
-      mCtx.fillStyle = '#000000';
-      mCtx.fillRect(0, 0, w, h);
+      mCtx.clearRect(0, 0, w, h);
       mCtx.fillStyle = '#ffffff';
       const relX = activeSelection.x - (layer.x || 0);
       const relY = activeSelection.y - (layer.y || 0);
@@ -3517,12 +3787,12 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             const mx = px + lx;
             if (mx < 0 || mx >= mW) continue;
             const mv = activeSelection.mask[my * mW + mx];
-            if (mv > 127) {
+            if (mv > 0) {
               const di = (py * w + px) * 4;
               pxData[di] = 255;
               pxData[di + 1] = 255;
               pxData[di + 2] = 255;
-              pxData[di + 3] = 255;
+              pxData[di + 3] = mv;
             }
           }
         }
@@ -3541,23 +3811,59 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     } else if (mode === 'hide-selection' && activeSelection) {
       mCtx.fillStyle = '#ffffff';
       mCtx.fillRect(0, 0, w, h);
-      mCtx.fillStyle = '#000000';
       const relX = activeSelection.x - (layer.x || 0);
       const relY = activeSelection.y - (layer.y || 0);
-      if (activeSelection.type === 'rect') {
-        mCtx.fillRect(relX, relY, activeSelection.width, activeSelection.height);
-      } else if (activeSelection.type === 'ellipse') {
-        mCtx.beginPath();
-        mCtx.ellipse(
-          relX + activeSelection.width / 2,
-          relY + activeSelection.height / 2,
-          activeSelection.width / 2,
-          activeSelection.height / 2,
-          0,
-          0,
-          Math.PI * 2
-        );
-        mCtx.fill();
+      if ((activeSelection.type === 'mask' || activeSelection.type === 'wand') && activeSelection.mask) {
+        const mW = activeSelection.maskWidth || w;
+        const mH = activeSelection.maskHeight || h;
+        const imgD = mCtx.getImageData(0, 0, w, h);
+        const pxData = imgD.data;
+        const lx = Math.round(layer.x || 0);
+        const ly = Math.round(layer.y || 0);
+        for (let py = 0; py < h; py++) {
+          const my = py + ly;
+          if (my < 0 || my >= mH) continue;
+          for (let px = 0; px < w; px++) {
+            const mx = px + lx;
+            if (mx < 0 || mx >= mW) continue;
+            const mv = activeSelection.mask[my * mW + mx];
+            if (mv > 0) {
+              const di = (py * w + px) * 4;
+              pxData[di + 3] = Math.max(0, pxData[di + 3] - mv);
+            }
+          }
+        }
+        mCtx.putImageData(imgD, 0, 0);
+      } else {
+        mCtx.save();
+        mCtx.globalCompositeOperation = 'destination-out';
+        mCtx.fillStyle = '#ffffff';
+        if (activeSelection.type === 'rect') {
+          mCtx.fillRect(relX, relY, activeSelection.width, activeSelection.height);
+        } else if (activeSelection.type === 'ellipse') {
+          mCtx.beginPath();
+          mCtx.ellipse(
+            relX + activeSelection.width / 2,
+            relY + activeSelection.height / 2,
+            activeSelection.width / 2,
+            activeSelection.height / 2,
+            0,
+            0,
+            Math.PI * 2
+          );
+          mCtx.fill();
+        } else if (activeSelection.points) {
+          mCtx.beginPath();
+          activeSelection.points.forEach((pt, i) => {
+            const px = pt.x - (layer.x || 0);
+            const py = pt.y - (layer.y || 0);
+            if (i === 0) mCtx.moveTo(px, py);
+            else mCtx.lineTo(px, py);
+          });
+          mCtx.closePath();
+          mCtx.fill();
+        }
+        mCtx.restore();
       }
     } else {
       mCtx.fillStyle = '#ffffff';
@@ -4272,7 +4578,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     const newShapeId = createUniqueLayerId('shape', layersRef.current);
     const newShape = {
       id: newShapeId,
-      name: generateNextLayerName('Vector Shape', layersRef.current),
+      name: generateNextLayerName(isClosed ? 'Vector Shape' : 'Curve', layersRef.current),
       type: 'shape',
       shapeType: 'custom-path',
       pathData,
@@ -4966,6 +5272,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             height: h,
             zoom: fitZoom,
             pan: { x: 0, y: 0 },
+            isTransparent: true,
+            canvasBgOption: 'transparent',
             originalFile: selectedFile,
             origWidth: w,
             origHeight: h,
@@ -5142,6 +5450,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         resolution: docDpi,
         zoom: fitZoom,
         pan: { x: 0, y: 0 },
+        isTransparent: Boolean(isTransparent),
+        canvasBgOption: isTransparent ? 'transparent' : (bgColor === '#000000' ? 'black' : (!bgColor || /^#?ffffff$/i.test(bgColor) ? 'white' : 'custom')),
+        canvasCustomColor: !isTransparent && bgColor ? bgColor : '#222222',
         originalFile: syntheticFile,
         origWidth: w,
         origHeight: h,
@@ -5406,40 +5717,32 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     }
 
     if (asset.assetType === 'photo') {
-      if (asset.downloadLocation) {
-        triggerUnsplashDownload(asset.downloadLocation);
-      }
+      trackPhotoDownload(asset);
+      recordRecentAsset(asset);
+      window.dispatchEvent(new CustomEvent('assets-recent-updated'));
+
       const sourceUrl = asset.regularUrl || asset.fullUrl || asset.thumbUrl || asset.url;
       if (!sourceUrl) return;
 
       const { dataUrl, width: imgW, height: imgH } = await loadRemoteImageAsDataUrl(sourceUrl);
       const current = layersRef.current || [];
 
-      // Check if we should fill selected shape(s)
+      // Fill explicitly selected unlocked shape layer(s) when present unless forceIndependent is set
       const activeIds = selectedLayerIdsRef.current && selectedLayerIdsRef.current.length > 0
         ? selectedLayerIdsRef.current
         : (selectedLayerIdRef.current ? [selectedLayerIdRef.current] : []);
-      let targetShapes = current.filter((l) => activeIds.includes(l.id) && l.type === 'shape' && !l.locked);
+      const targetShapes = current.filter((l) => activeIds.includes(l.id) && l.type === 'shape' && !l.locked);
 
-      // Also if dropped directly over a shape when no shape was selected, or when shapes ARE selected
-      if (targetShapes.length === 0 && hasDropPos) {
-        const hitShape = [...current].reverse().find(
-          (l) =>
-            l.type === 'shape' &&
-            !l.hidden &&
-            !l.locked &&
-            options.dropX >= (l.x || 0) &&
-            options.dropX <= (l.x || 0) + (l.width || 0) &&
-            options.dropY >= (l.y || 0) &&
-            options.dropY <= (l.y || 0) + (l.height || 0)
-        );
-        if (hitShape) targetShapes = [hitShape];
-      }
+      const preferredBase = (
+        asset.filename ||
+        asset.title ||
+        asset.alt ||
+        (asset.isDemo === false ? 'stock-photo.jpg' : 'sample-photo.jpg')
+      ).trim();
 
       if (targetShapes.length > 0 && !options.forceIndependent) {
         let nextLayers = [...current];
         const insertedIds = [];
-        const baseName = asset.title || asset.alt || 'Unsplash Photo';
 
         for (const shape of targetShapes) {
           const shapeIdx = nextLayers.findIndex((l) => l.id === shape.id);
@@ -5455,7 +5758,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           const clippedId = createUniqueLayerId('image', nextLayers);
           const clippedLayer = {
             id: clippedId,
-            name: `${baseName} (Clipped)`,
+            name: `${preferredBase} (Clipped)`,
             type: 'image',
             dataUrl,
             x: coverX,
@@ -5491,7 +5794,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         }
       }
 
-      // Normal independent image layer (no shape selected)
+      // Independent editable image layer preserving aspect ratio
       const maxAllowedW = Math.max(80, Math.round(canvasW * 0.7));
       const maxAllowedH = Math.max(80, Math.round(canvasH * 0.7));
       const scale = Math.min(maxAllowedW / imgW, maxAllowedH / imgH, 1);
@@ -5504,8 +5807,20 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         ? Math.round(options.dropY - finalH / 2)
         : Math.max(0, Math.round((canvasH - finalH) / 2));
 
+      const existingNames = new Set(current.map((l) => String(l.name || '').toLowerCase()));
+      let cleanName = preferredBase;
+      if (existingNames.has(cleanName.toLowerCase())) {
+        const dotIdx = preferredBase.lastIndexOf('.');
+        const stem = dotIdx > 0 ? preferredBase.slice(0, dotIdx) : preferredBase;
+        const ext = dotIdx > 0 ? preferredBase.slice(dotIdx) : '';
+        let suffix = 2;
+        while (existingNames.has(`${stem} (${suffix})${ext}`.toLowerCase())) {
+          suffix += 1;
+        }
+        cleanName = `${stem} (${suffix})${ext}`;
+      }
+
       const newId = createUniqueLayerId('image', current);
-      const cleanName = asset.title || asset.alt || 'Unsplash Photo';
       const newImageLayer = {
         id: newId,
         name: cleanName,
@@ -5529,7 +5844,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       layersRef.current = nextLayers;
       applyLayerSelection([newId], newId, nextLayers);
       setActiveTool('move');
-      pushHistory(null, nextLayers, `Add Photo (${cleanName})`);
+      pushHistory(null, nextLayers, `Insert Photo (${cleanName})`);
     }
   }, [currentWidth, currentHeight, foregroundColor, loadRemoteImageAsDataUrl, applyLayerSelection, pushHistory]);
 
@@ -8544,6 +8859,14 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         return;
       }
 
+      try {
+        if (e.pointerId !== undefined) {
+          e.currentTarget?.setPointerCapture?.(e.pointerId);
+        }
+      } catch {
+        // ignore pointer capture error
+      }
+      selectionOverlayRef.current?.clearPreview();
       selectionDrawRef.current = {
         type: activeTool,
         startX: clickX,
@@ -8727,7 +9050,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         setSelectedVectorNodeIndex(null);
       }
 
-      // Case 3: Start brand new pen path
+      // Case 3: Start brand new pen / path-curve path
       const startAnchorId = `anchor-start-${Date.now()}`;
       const currentPoints = [{ id: startAnchorId, x: clickX, y: clickY, type: 'corner', isStartAnchor: true }];
       const newPath = {
@@ -8738,8 +9061,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       };
       setPenPath(newPath);
       penPathRef.current = newPath;
+      const isFreehandTool = activeTool === 'freeform-pen' || activeTool === 'path-curve';
       penDragRef.current = {
-        type: 'drag-bezier',
+        type: activeTool === 'freeform-pen' ? 'freehand-draw' : 'drag-bezier',
+        canBecomeFreehand: isFreehandTool,
+        freehandSamples: [{ x: clickX, y: clickY }],
         pointIndex: 0,
         anchorX: clickX,
         anchorY: clickY,
@@ -8924,10 +9250,48 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       return;
     }
 
-    // Paint tools (Brush, Pencil, Color Replacement)
-    if (['brush', 'pencil', 'color-replacement'].includes(activeTool)) {
+    // Freehand Vector Pencil Tool (creates independent editable vector stroke layers)
+    if (activeTool === 'pencil') {
+      e.stopPropagation();
+      try {
+        if (e.pointerId !== undefined) e.currentTarget?.setPointerCapture?.(e.pointerId);
+      } catch {
+        // ignore
+      }
+      const initialPressure = pencilPressure && e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 1;
+      const startSamples = [{ x: clickX, y: clickY, pressure: initialPressure }];
+      pencilDrawRef.current = {
+        active: true,
+        samples: startSamples,
+        pointerId: e.pointerId,
+      };
+      setPencilLivePreview({
+        d: `M ${clickX} ${clickY} L ${clickX + 0.5} ${clickY + 0.5}`,
+      });
+      return;
+    }
+
+    // Paint tools (Brush, Color Replacement)
+    if (['brush', 'color-replacement'].includes(activeTool)) {
       e.stopPropagation();
       handlePaintStart(e);
+      return;
+    }
+
+    // Eraser family & Smart Background Remover tools
+    if (activeTool === 'eraser' || activeTool === 'background-eraser') {
+      e.stopPropagation();
+      handleEraseStart(e);
+      return;
+    }
+    if (activeTool === 'magic-eraser') {
+      e.stopPropagation();
+      handleMagicEraseClick(e);
+      return;
+    }
+    if (activeTool === 'smart-bg-remover') {
+      e.stopPropagation();
+      handleSmartBgCanvasClick(e);
       return;
     }
 
@@ -9028,12 +9392,38 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       handleEyedropperSample(e, false);
     }
 
+    if (pencilDrawRef.current?.active) {
+      setCursorPos({ x: e.clientX, y: e.clientY, visible: true });
+      const samples = pencilDrawRef.current.samples;
+      const last = samples[samples.length - 1];
+      if (!last || Math.hypot(curX - last.x, curY - last.y) >= 2) {
+        const ptPressure = pencilPressure && e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 1;
+        samples.push({ x: curX, y: curY, pressure: ptPressure });
+        if (!pencilRafRef.current) {
+          pencilRafRef.current = requestAnimationFrame(() => {
+            pencilRafRef.current = null;
+            if (!pencilDrawRef.current?.active) return;
+            const tol = Math.max(0.8, (pencilSmoothing / 100) * 8);
+            const smooth = simplifyAndSmoothFreehandPoints(pencilDrawRef.current.samples, tol, 0.28);
+            const d = generateSvgPath(smooth, false);
+            setPencilLivePreview({ d });
+          });
+        }
+      }
+      return;
+    }
+
     if (paintStrokeRef.current?.active) {
       handlePaintMove(e);
       return;
     }
 
-    if (['brush', 'pencil', 'color-replacement'].includes(activeTool)) {
+    if (eraserStrokeRef.current?.active) {
+      handleEraseMove(e);
+      return;
+    }
+
+    if (['brush', 'pencil', 'color-replacement', 'eraser', 'background-eraser'].includes(activeTool)) {
       setCursorPos({ x: e.clientX, y: e.clientY, visible: true });
     }
 
@@ -9111,7 +9501,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           feather: selectionFeather,
         };
         selectionDrawRef.current.finalSelection = draftLasso;
-        setActiveSelection(draftLasso);
+        selectionOverlayRef.current?.updatePreview(
+          draftLasso,
+          selectionDrawRef.current.opMode || 'replace',
+          selectionDrawRef.current.prevSelection
+        );
       } else {
         selectionDrawRef.current.currentX = curX;
         selectionDrawRef.current.currentY = curY;
@@ -9121,7 +9515,10 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         let rawW = Math.abs(curX - sX);
         let rawH = Math.abs(curY - sY);
 
-        if (e.shiftKey || (selectionDrawRef.current.type === 'marquee-rect' && marqueeStyle === 'fixed-ratio')) {
+        const shouldConstrainSquare =
+          (e.shiftKey && selectionDrawRef.current.opMode === 'replace') ||
+          (selectionDrawRef.current.type === 'marquee-rect' && marqueeStyle === 'fixed-ratio');
+        if (shouldConstrainSquare) {
           const ratio = marqueeStyle === 'fixed-ratio' && marqueeFixedH > 0 ? marqueeFixedW / marqueeFixedH : 1;
           if (rawW / Math.max(1, rawH) > ratio) rawH = Math.round(rawW / ratio);
           else rawW = Math.round(rawH * ratio);
@@ -9149,7 +9546,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           feather: selectionFeather,
         };
         selectionDrawRef.current.finalSelection = draftShapeSel;
-        setActiveSelection(draftShapeSel);
+        selectionOverlayRef.current?.updatePreview(
+          draftShapeSel,
+          selectionDrawRef.current.opMode || 'replace',
+          selectionDrawRef.current.prevSelection
+        );
       }
       return;
     }
@@ -9160,7 +9561,30 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
       if (penDragRef.current?.active) {
         const idx = penDragRef.current.pointIndex;
-        if (penDragRef.current.type === 'drag-bezier') {
+        if (
+          penDragRef.current.type === 'freehand-draw' ||
+          (penDragRef.current.type === 'drag-bezier' &&
+            penDragRef.current.canBecomeFreehand &&
+            penDragRef.current.pointIndex === 0 &&
+            (penPathRef.current?.points?.length || 0) === 1 &&
+            Math.hypot(curX - penDragRef.current.anchorX, curY - penDragRef.current.anchorY) >= 12)
+        ) {
+          penDragRef.current.type = 'freehand-draw';
+          const samples = penDragRef.current.freehandSamples || [];
+          const lastSample = samples[samples.length - 1];
+          if (!lastSample || Math.hypot(curX - lastSample.x, curY - lastSample.y) >= 4) {
+            samples.push({ x: curX, y: curY });
+            penDragRef.current.freehandSamples = samples;
+            setPenPath((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    points: samples.map((pt, i) => ({ id: `fh-${i}`, x: pt.x, y: pt.y, type: 'corner' })),
+                  }
+                : prev
+            );
+          }
+        } else if (penDragRef.current.type === 'drag-bezier') {
           const dx = curX - penDragRef.current.anchorX;
           const dy = curY - penDragRef.current.anchorY;
           setPenPath((prev) => {
@@ -9573,6 +9997,94 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       return;
     }
 
+    if (pencilDrawRef.current?.active) {
+      const drawState = pencilDrawRef.current;
+      pencilDrawRef.current = null;
+      if (pencilRafRef.current) {
+        cancelAnimationFrame(pencilRafRef.current);
+        pencilRafRef.current = null;
+      }
+      setPencilLivePreview(null);
+      try {
+        if (e?.pointerId !== undefined) e.currentTarget?.releasePointerCapture?.(e.pointerId);
+      } catch {
+        // ignore
+      }
+      if (e?.type === 'pointercancel') return;
+
+      const rawSamples = drawState.samples || [];
+      if (rawSamples.length === 0) return;
+
+      const tol = Math.max(0.8, (pencilSmoothing / 100) * 8);
+      let docPoints = simplifyAndSmoothFreehandPoints(rawSamples, tol, 0.28);
+      if (docPoints.length === 1) {
+        docPoints = [
+          docPoints[0],
+          { ...docPoints[0], id: `${docPoints[0].id}-end`, x: docPoints[0].x + 1, y: docPoints[0].y + 1 },
+        ];
+      }
+
+      const minX = Math.min(...docPoints.map((pt) => pt.x));
+      const minY = Math.min(...docPoints.map((pt) => pt.y));
+      const maxX = Math.max(...docPoints.map((pt) => pt.x));
+      const maxY = Math.max(...docPoints.map((pt) => pt.y));
+      const w = Math.max(2, maxX - minX);
+      const h = Math.max(2, maxY - minY);
+
+      const localPoints = docPoints.map((pt) => ({
+        ...pt,
+        x: pt.x - minX,
+        y: pt.y - minY,
+        cp1: pt.cp1 ? { x: pt.cp1.x - minX, y: pt.cp1.y - minY } : undefined,
+        cp2: pt.cp2 ? { x: pt.cp2.x - minX, y: pt.cp2.y - minY } : undefined,
+      }));
+      const pathData = generateSvgPath(localPoints, false);
+
+      const avgPressure = pencilPressure
+        ? rawSamples.reduce((acc, s) => acc + (s.pressure ?? 1), 0) / rawSamples.length
+        : 1;
+      const effectiveStrokeW = Math.max(
+        0.5,
+        Math.round((Number(pencilSize) || 2) * (avgPressure < 0.99 ? Math.max(0.3, avgPressure) : 1) * 2) / 2
+      );
+
+      const curLayers = layersRef.current || [];
+      const newId = createUniqueLayerId('shape', curLayers);
+      const newStrokeLayer = {
+        id: newId,
+        name: generateNextLayerName('Pencil Stroke', curLayers),
+        type: 'shape',
+        shapeType: 'custom-path',
+        pathData,
+        pathWidth: w,
+        pathHeight: h,
+        points: localPoints,
+        closed: false,
+        x: minX,
+        y: minY,
+        width: w,
+        height: h,
+        fillColor: 'transparent',
+        strokeColor: pencilColor || '#000000',
+        strokeWidth: effectiveStrokeW,
+        strokeOpacity: pencilOpacity ?? 100,
+        strokeType: pencilStrokeType || 'solid',
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        opacity: 100,
+        blendMode: 'normal',
+        locked: false,
+        hidden: false,
+      };
+
+      const nextLayers = [...curLayers, newStrokeLayer];
+      setLayers(nextLayers);
+      layersRef.current = nextLayers;
+      applyLayerSelection([newId], newId, nextLayers);
+      pushHistory(null, nextLayers, 'Pencil Stroke');
+      return;
+    }
+
     if (selectionMoveRef.current?.active) {
       selectionMoveRef.current.active = false;
       selectionMoveRef.current = null;
@@ -9582,8 +10094,19 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       const dragType = penDragRef.current.type;
       const dragIdx = penDragRef.current.pointIndex;
       const hasDragged = penDragRef.current.hasDragged;
+      const freehandSamples = penDragRef.current.freehandSamples;
       penDragRef.current.active = false;
       penDragRef.current = null;
+      if (dragType === 'freehand-draw') {
+        if (Array.isArray(freehandSamples) && freehandSamples.length >= 3) {
+          const smoothPts = simplifyAndSmoothFreehandPoints(freehandSamples, 5, 0.28);
+          handleClosePenPathRef.current?.(smoothPts, false);
+        } else {
+          setPenPath(null);
+          penPathRef.current = null;
+        }
+        return;
+      }
       if (dragType === 'convert-drag') {
         if (!hasDragged) {
           const curShape = selectedLayerRef.current?.type === 'shape' ? selectedLayerRef.current : null;
@@ -9618,7 +10141,19 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       if (drawState.type === 'polygonal-lasso' || drawState.type === 'magnetic-lasso') {
         return;
       }
+      try {
+        if (e?.pointerId !== undefined) {
+          e.currentTarget?.releasePointerCapture?.(e.pointerId);
+        }
+      } catch {
+        // ignore pointer release error
+      }
       selectionDrawRef.current = null;
+      selectionOverlayRef.current?.clearPreview();
+      if (e?.type === 'pointercancel') {
+        setActiveSelection(drawState.prevSelection || null);
+        return;
+      }
       const finalSel = drawState.finalSelection;
       if (drawState.type === 'object-selection' && finalSel && finalSel.width >= 4 && finalSel.height >= 4) {
         buildCompositeSelectionCanvas().then((comp) => {
@@ -9757,6 +10292,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       return;
     }
 
+    if (eraserStrokeRef.current?.active) {
+      handleEraseEnd(e);
+      return;
+    }
+
     if (canvasMarqueeRef.current?.active) {
       const sX = canvasMarqueeRef.current.startX;
       const sY = canvasMarqueeRef.current.startY;
@@ -9884,7 +10424,15 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       e.target?.dataset?.documentViewport === 'true' ||
       (layersRef.current.length > 1 && e.target?.closest?.('[data-layer-id="background"]'))
     ) {
-      if (isPenTool || isShapeDrawingTool || isSelectionTool || activeTool === 'brush' || activeTab === 'erase') {
+      if (
+        isPenTool ||
+        isShapeDrawingTool ||
+        isSelectionTool ||
+        activeTool === 'brush' ||
+        activeTool === 'pencil' ||
+        activeTab === 'erase' ||
+        ERASER_FAMILY_TOOLS.includes(activeTool)
+      ) {
         return;
       }
       if (!activeBlendingLayer) {
@@ -10499,96 +11047,68 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     img.src = state.dataUrl;
   };
 
-  const handleEraseStart = (e) => {
-    if (activeTab !== 'erase' || !activeCanvas || !stageRef.current) return;
-    setIsErasing(true);
-
-    const rect = stageRef.current.getBoundingClientRect();
-    const effZoom = zoom || 1;
-    const imgX = (e.clientX - rect.left) / effZoom;
-    const imgY = (e.clientY - rect.top) / effZoom;
-
-    eraseLastPointRef.current = { x: imgX, y: imgY };
-    applyEraseStamp(imgX, imgY);
-  };
-
-  const applyEraseStamp = (x, y) => {
-    if (!activeCanvas) return;
-    const ctx = activeCanvas.getContext('2d');
-    ctx.save();
-    ctx.globalCompositeOperation = 'destination-out';
-    const radius = Math.max(1, brushSize / 2);
-
-    if (brushHardness < 95) {
-      const grad = ctx.createRadialGradient(
-        x,
-        y,
-        radius * (brushHardness / 100),
-        x,
-        y,
-        radius
-      );
-      grad.addColorStop(0, `rgba(0, 0, 0, ${brushOpacity / 100})`);
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = grad;
-    } else {
-      ctx.fillStyle = `rgba(0, 0, 0, ${brushOpacity / 100})`;
-    }
-
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    setCurrentDataUrl(activeCanvas.toDataURL('image/png'));
-  };
-
-  const handleEraseMove = (e) => {
-    if (!stageRef.current) return;
-    const rect = stageRef.current.getBoundingClientRect();
-    const effZoom = zoom || 1;
-    const imgX = (e.clientX - rect.left) / effZoom;
-    const imgY = (e.clientY - rect.top) / effZoom;
-
-    // Track cursor ring position
-    setCursorPos({ x: e.clientX, y: e.clientY, visible: true });
-
-    if (!isErasing || !eraseLastPointRef.current) return;
-
-    // Interpolate points along stroke for smoothness
-    const p1 = eraseLastPointRef.current;
-    const dist = Math.hypot(imgX - p1.x, imgY - p1.y);
-    const step = Math.max(1, brushSize / 5);
-    const numSteps = Math.ceil(dist / step);
-
-    for (let i = 1; i <= numSteps; i++) {
-      const t = i / numSteps;
-      const interpX = p1.x + (imgX - p1.x) * t;
-      const interpY = p1.y + (imgY - p1.y) * t;
-      applyEraseStamp(interpX, interpY);
-    }
-
-    eraseLastPointRef.current = { x: imgX, y: imgY };
-  };
-
-  const handleEraseEnd = () => {
-    if (!isErasing) return;
-    setIsErasing(false);
-    eraseLastPointRef.current = null;
-    pushHistory(activeCanvas, layers, 'Erase Stroke');
-  };
-
-  const handleClearEraserChanges = () => {
-    if (history.length === 0) return;
-    const originalCanvas = history[0].canvas;
-    const newCanvas = document.createElement('canvas');
-    newCanvas.width = originalCanvas.width;
-    newCanvas.height = originalCanvas.height;
-    const ctx = newCanvas.getContext('2d');
-    ctx.drawImage(originalCanvas, 0, 0);
-
-    pushHistory(newCanvas, layersRef.current, 'Clear Eraser Changes');
-  };
+  const {
+    eraserStrokeRef,
+    handleEraseStart,
+    handleEraseMove,
+    handleEraseEnd,
+    handleMagicEraseClick,
+    handleRunSmartBgRemove,
+    handleCancelSmartBgRemove,
+    handleSmartBgCanvasClick,
+    handleToggleLayerMaskEnabled,
+    handleInvertLayerMask,
+    handleApplyLayerMask,
+    handleClearEraserChanges,
+  } = useEraserAndSmartBg({
+    stageRef,
+    zoomRef,
+    layersRef,
+    setLayers,
+    selectedLayerId,
+    selectedLayerIdRef,
+    activeTool,
+    activeSelection,
+    activeMaskLayerId,
+    setActiveMaskLayerId,
+    activeCanvas,
+    currentWidth,
+    currentHeight,
+    currentDataUrl,
+    setCurrentDataUrl,
+    canvasBgOption,
+    setCanvasBgOption,
+    canvasCustomColor,
+    foregroundColorRef,
+    backgroundColorRef,
+    eraserSize,
+    eraserHardness,
+    eraserOpacity,
+    bgEraserSize,
+    bgEraserHardness,
+    bgEraserTolerance,
+    bgEraserSampling,
+    bgEraserLimits,
+    bgEraserProtectFg,
+    magicEraserTolerance,
+    magicEraserContiguous,
+    magicEraserAntiAlias,
+    magicEraserFeather,
+    magicEraserOpacity,
+    magicEraserSampleAllLayers,
+    smartBgEdgeRefine,
+    setSmartBgStatus,
+    history,
+    pushHistory,
+    applyLayerSelection,
+    handleSelectLayer,
+    markActiveDocDirty,
+    setError,
+    setCursorPos,
+    findHitLayersAtPoint,
+    isLayerEffectivelyHidden,
+  });
+  handleRunSmartBgRemoveRef.current = handleRunSmartBgRemove;
 
   // ---------------------------------------------------------------------------
   // PHOTOSHOP-STYLE BLANK LAYER CREATION & STACK OPERATIONS
@@ -11053,7 +11573,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         : null;
     const baseDim = Math.max(60, Math.round(Math.min(cW, cH) * 0.22));
     const isStrokeOnly = shapeType === 'line' || shapeType === 'arrow';
-    const strokeW = Math.max(isStrokeOnly ? 1 : 0, shapeToolOptions.strokeWidth ?? 3);
+    const strokeW = Math.max(0, Number(shapeToolOptions.strokeWidth ?? 0));
 
     const extraGeometry = {};
     if (shapeType === 'polygon') {
@@ -11290,10 +11810,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     const startStrokeColor = isStrokeOnly
       ? foregroundColor || '#ffffff'
       : backgroundColor || '#FFFFFF';
-    const startStrokeWidth = Math.max(
-      isStrokeOnly ? 1 : 0,
-      Number(shapeToolOptions.strokeWidth ?? (isStrokeOnly ? 3 : 2))
-    );
+    const startStrokeWidth = Math.max(0, Number(shapeToolOptions.strokeWidth ?? 0));
 
     const toolGeom = {
       borderRadius: activeTool === 'rounded-rect' ? (shapeToolOptions.roundedRectRadius ?? 16) : 0,
@@ -12044,24 +12561,29 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
     if (effectivePath) {
       try {
-        ctx.save();
-        if (x !== 0 || y !== 0) {
-          ctx.translate(x, y);
-        }
         const p = new Path2D(effectivePath);
-        if (effectiveFill && effectiveFill !== 'transparent') {
-          ctx.fillStyle = effectiveFill;
-          ctx.fill(p);
-        }
-        if (strokeWidth > 0 && strokeColor && strokeColor !== 'transparent') {
-          ctx.strokeStyle = strokeColor;
-          ctx.lineWidth = strokeWidth;
-          ctx.stroke(p);
-        }
-        ctx.restore();
+        drawAdvancedShapeStrokeCanvas2D(ctx, shape, x, y, w, h, p, effectiveFill);
         return;
       } catch (err) {
-        ctx.restore();
+        // Fallback
+      }
+    }
+
+    const strokeCfg = resolveStrokeConfig(shape);
+    if (
+      shapeType !== 'svg-asset' &&
+      shapeType !== 'line' &&
+      shapeType !== 'arrow' &&
+      typeof Path2D !== 'undefined' &&
+      strokeCfg.enabled &&
+      (strokeCfg.type !== 'solid' || strokeCfg.align !== 'center' || strokeCfg.opacity < 1)
+    ) {
+      try {
+        const d = buildShapePathD(shape, w, h);
+        const p = new Path2D(d);
+        drawAdvancedShapeStrokeCanvas2D(ctx, shape, x, y, w, h, p, effectiveFill);
+        return;
+      } catch {
         // Fallback
       }
     }
@@ -12888,8 +13410,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         panX: pan.x,
         panY: pan.y,
       };
-    } else if (activeTab === 'erase') {
-      handleEraseStart(e);
+    } else if (ERASER_FAMILY_TOOLS.includes(activeTool)) {
+      // Do not deselect active layer when clicking workspace margin with an eraser tool
+      return;
     } else if ((activeTool === 'move' || !activeTool) && e.target === viewportRef.current && stageRef.current) {
       if (activeTextDraftRef.current) {
         commitOrDiscardDraft();
@@ -12952,7 +13475,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         x: panStartRef.current.panX + dx,
         y: panStartRef.current.panY + dy,
       });
-    } else if (activeTab === 'erase') {
+    } else if (eraserStrokeRef.current?.active) {
       handleEraseMove(e);
     }
   };
@@ -12965,7 +13488,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       }
     }
     if (isPanning) setIsPanning(false);
-    if (activeTab === 'erase') handleEraseEnd();
+    if (eraserStrokeRef.current?.active) handleEraseEnd();
   };
 
   // ---------------------------------------------------------------------------
@@ -13287,8 +13810,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       let dropY = null;
       if (stageRef.current) {
         const rect = stageRef.current.getBoundingClientRect();
-        dropX = Math.round((e.clientX - rect.left) / zoom);
-        dropY = Math.round((e.clientY - rect.top) / zoom);
+        const effZoom = zoomRef.current || zoom || 1;
+        dropX = Math.round((e.clientX - rect.left) / effZoom);
+        dropY = Math.round((e.clientY - rect.top) / effZoom);
       }
 
       Promise.resolve(handleInsertAsset(assetPayload, { dropX, dropY })).then(() => {
@@ -13446,6 +13970,24 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             onSaveProject={handleSaveProject}
             onSaveProjectAs={handleSaveProjectAs}
             onExportPsd={handleExportPsd}
+            onExportSvg={() => {
+              const svgStr = buildDocumentSvgString(
+                layersRef.current || [],
+                currentWidth || 800,
+                currentHeight || 600,
+                canvasBgOption,
+                canvasCustomColor
+              );
+              const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `${(fileName || 'photoshop-studio').replace(/\.[^.]+$/, '')}.svg`;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}
             onOpenExportAs={handleOpenExportAs}
             onAddImageLayer={handleTriggerAddImageLayer}
             onDownload={handleDownload}
@@ -13554,6 +14096,13 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onToggleLockAspect={() => setLockAspectRatio((p) => !p)}
               onAlignLayers={handleAlignSelectedLayers}
               onDistributeLayers={handleDistributeSelectedLayers}
+              canCombineShapes={(() => {
+                const activeIds = selectedLayerIds.length > 1 ? selectedLayerIds : [];
+                if (activeIds.length < 2) return false;
+                const sel = layers.filter((l) => activeIds.includes(l.id));
+                return sel.length >= 2 && sel.every(isBooleanCompatibleShapeLayer);
+              })()}
+              onShapeBooleanOp={handleShapeBooleanOperation}
               onMergeLayers={handleMergeLayers}
               onFreeTransform={(layer) => {
                 if (layer?.id && layer.id !== selectedLayerId) {
@@ -13647,6 +14196,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               perspectiveShowGrid={perspectiveShowGrid}
               onTogglePerspectiveGrid={() => setPerspectiveShowGrid((p) => !p)}
               onResetPerspectiveCrop={handleResetPerspectiveCrop}
+              onResetPerspectiveCrop={handleResetPerspectiveCrop}
               onApplyPerspectiveCrop={handleApplyPerspectiveCrop}
               onCancelPerspectiveCrop={handleCancelPerspectiveCrop}
               resizeWidth={resizeWidth}
@@ -13719,6 +14269,14 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onPencilOpacityChange={(valOrEvt) =>
                 setPencilOpacity(Number(valOrEvt?.target ? valOrEvt.target.value : valOrEvt))
               }
+              pencilColor={pencilColor}
+              onPencilColorChange={setPencilColor}
+              pencilStrokeType={pencilStrokeType}
+              onPencilStrokeTypeChange={setPencilStrokeType}
+              pencilSmoothing={pencilSmoothing}
+              onPencilSmoothingChange={setPencilSmoothing}
+              pencilPressure={pencilPressure}
+              onPencilPressureChange={setPencilPressure}
               colorReplaceSize={colorReplaceSize}
               onColorReplaceSizeChange={(valOrEvt) =>
                 setColorReplaceSize(Number(valOrEvt?.target ? valOrEvt.target.value : valOrEvt))
@@ -13759,6 +14317,65 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onSpotHealSpacingChange={(valOrEvt) =>
                 setSpotHealSpacing(Number(valOrEvt?.target ? valOrEvt.target.value : valOrEvt))
               }
+              eraserSize={eraserSize}
+              onEraserSizeChange={(valOrEvt) =>
+                setEraserSize(Number(valOrEvt?.target ? valOrEvt.target.value : valOrEvt))
+              }
+              eraserHardness={eraserHardness}
+              onEraserHardnessChange={(valOrEvt) =>
+                setEraserHardness(Number(valOrEvt?.target ? valOrEvt.target.value : valOrEvt))
+              }
+              eraserOpacity={eraserOpacity}
+              onEraserOpacityChange={(valOrEvt) =>
+                setEraserOpacity(Number(valOrEvt?.target ? valOrEvt.target.value : valOrEvt))
+              }
+              bgEraserSize={bgEraserSize}
+              onBgEraserSizeChange={(valOrEvt) =>
+                setBgEraserSize(Number(valOrEvt?.target ? valOrEvt.target.value : valOrEvt))
+              }
+              bgEraserHardness={bgEraserHardness}
+              onBgEraserHardnessChange={(valOrEvt) =>
+                setBgEraserHardness(Number(valOrEvt?.target ? valOrEvt.target.value : valOrEvt))
+              }
+              bgEraserTolerance={bgEraserTolerance}
+              onBgEraserToleranceChange={(valOrEvt) =>
+                setBgEraserTolerance(Number(valOrEvt?.target ? valOrEvt.target.value : valOrEvt))
+              }
+              bgEraserSampling={bgEraserSampling}
+              onBgEraserSamplingChange={setBgEraserSampling}
+              bgEraserLimits={bgEraserLimits}
+              onBgEraserLimitsChange={setBgEraserLimits}
+              bgEraserProtectFg={bgEraserProtectFg}
+              onBgEraserProtectFgChange={setBgEraserProtectFg}
+              magicEraserTolerance={magicEraserTolerance}
+              onMagicEraserToleranceChange={(valOrEvt) =>
+                setMagicEraserTolerance(Number(valOrEvt?.target ? valOrEvt.target.value : valOrEvt))
+              }
+              magicEraserContiguous={magicEraserContiguous}
+              onMagicEraserContiguousChange={setMagicEraserContiguous}
+              magicEraserAntiAlias={magicEraserAntiAlias}
+              onMagicEraserAntiAliasChange={setMagicEraserAntiAlias}
+              magicEraserFeather={magicEraserFeather}
+              onMagicEraserFeatherChange={(valOrEvt) =>
+                setMagicEraserFeather(Number(valOrEvt?.target ? valOrEvt.target.value : valOrEvt))
+              }
+              magicEraserOpacity={magicEraserOpacity}
+              onMagicEraserOpacityChange={(valOrEvt) =>
+                setMagicEraserOpacity(Number(valOrEvt?.target ? valOrEvt.target.value : valOrEvt))
+              }
+              magicEraserSampleAllLayers={magicEraserSampleAllLayers}
+              onMagicEraserSampleAllLayersChange={setMagicEraserSampleAllLayers}
+              smartBgEdgeRefine={smartBgEdgeRefine}
+              onSmartBgEdgeRefineChange={(valOrEvt) =>
+                setSmartBgEdgeRefine(Number(valOrEvt?.target ? valOrEvt.target.value : valOrEvt))
+              }
+              smartBgProcessing={smartBgStatus.active}
+              onRunSmartBgRemove={() => handleRunSmartBgRemove()}
+              onToggleLayerMaskEnabled={() => handleToggleLayerMaskEnabled()}
+              onInvertLayerMask={() => handleInvertLayerMask()}
+              onApplyLayerMask={() => handleApplyLayerMask()}
+              onDeleteLayerMask={handleDeleteLayerMask}
+              activeMaskLayerId={activeMaskLayerId}
               onClearEraser={handleClearEraserChanges}
               gradientState={gradientToolState}
               onGradientChange={handleGradientChange}
@@ -13891,19 +14508,30 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                     overflow: 'visible',
                     cursor: isPenTool
                       ? penCursor
-                      : ['brush', 'pencil', 'color-replacement', 'eraser', 'spot-healing'].includes(activeTool)
-                        ? (selectedLayer && (selectedLayer.locked || selectedLayer.hidden || ['text', 'shape', 'group'].includes(selectedLayer.type))
+                      : ['brush', 'pencil', 'color-replacement', 'spot-healing', 'eraser', 'background-eraser'].includes(activeTool)
+                        ? (selectedLayer && (
+                          selectedLayer.locked ||
+                          selectedLayer.hidden ||
+                          (['text', 'shape', 'group'].includes(selectedLayer.type) &&
+                            !(activeTool === 'eraser' && activeMaskLayerId === selectedLayer.id && selectedLayer.mask))
+                        )
+                          ? 'not-allowed'
+                          : 'none')
+                        : activeTool === 'magic-eraser'
+                          ? (selectedLayer && (selectedLayer.locked || selectedLayer.hidden || ['text', 'shape', 'group'].includes(selectedLayer.type))
                             ? 'not-allowed'
-                            : 'none')
-                        : activeTool === 'eyedropper' || activeTool === 'patch'
-                          ? (activeTool === 'patch' && patchState?.isDragging ? 'grabbing' : 'crosshair')
-                          : (isSelectionTool || isCropTool)
-                            ? 'crosshair'
-                            : (activeTool === 'text' || activeTool === 'text-vertical')
-                              ? 'text'
-                              : isMoveTool
-                                ? 'default'
-                                : undefined,
+                            : 'crosshair')
+                          : activeTool === 'smart-bg-remover'
+                            ? (smartBgStatus.active ? 'wait' : 'pointer')
+                            : activeTool === 'eyedropper' || activeTool === 'patch'
+                              ? (activeTool === 'patch' && patchState?.isDragging ? 'grabbing' : 'crosshair')
+                              : (isSelectionTool || isCropTool)
+                                ? 'crosshair'
+                                : (activeTool === 'text' || activeTool === 'text-vertical')
+                                  ? 'text'
+                                  : isMoveTool
+                                    ? 'default'
+                                    : undefined,
                   }}
                   onClick={handleStageClick}
                   onPointerDown={handleStagePointerDown}
@@ -14056,18 +14684,22 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                             WebkitMaskSize: '100% 100%',
                             clipPath: layer.clippingMask && baseClipLayer ? `url(#clip-${baseClipLayer.id})` : undefined,
                             WebkitClipPath: layer.clippingMask && baseClipLayer ? `url(#clip-${baseClipLayer.id})` : undefined,
-                            cursor: activeTab === 'erase'
+                            cursor: (activeTab === 'erase' || activeTool === 'eraser' || activeTool === 'background-eraser')
                               ? 'none'
-                              : isCropTool
+                              : activeTool === 'magic-eraser'
                                 ? 'crosshair'
-                                : isPenTool
-                                  ? penCursor
-                                  : isSelectionTool
+                                : activeTool === 'smart-bg-remover'
+                                  ? (smartBgStatus.active ? 'wait' : 'pointer')
+                                  : isCropTool
                                     ? 'crosshair'
-                                    : layer.locked
-                                      ? 'default'
-                                      : 'move',
-                            pointerEvents: (layer.locked || layer.type === 'group' || layer.isGroup || (layer.id === 'background' && layers.length > 1) || activeTab === 'erase' || ['brush', 'pencil', 'color-replacement', 'eraser', 'eyedropper', 'patch', 'spot-healing'].includes(activeTool) || isCropTool || isPenTool || isSelectionTool) ? 'none' : 'auto',
+                                    : isPenTool
+                                      ? penCursor
+                                      : isSelectionTool
+                                        ? 'crosshair'
+                                        : layer.locked
+                                          ? 'default'
+                                          : 'move',
+                            pointerEvents: (layer.locked || layer.type === 'group' || layer.isGroup || (layer.id === 'background' && layers.length > 1) || activeTab === 'erase' || ['brush', 'pencil', 'color-replacement', 'eraser', 'background-eraser', 'magic-eraser', 'smart-bg-remover', 'eyedropper', 'patch', 'spot-healing'].includes(activeTool) || isCropTool || isPenTool || isSelectionTool) ? 'none' : 'auto',
                           }}
                           onClick={(e) => {
                             if (layer.locked || layer.type === 'group' || layer.isGroup || (layer.id === 'background' && layers.length > 1) || Date.now() - lastMarqueeDragEndTimeRef.current < 250) return;
@@ -15216,75 +15848,47 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                       />
                     )}
 
-                    {/* 6. SELECTION TOOLS: Active Selection Animated Marching Ants SVG Overlay */}
-                    {!isCropTool && activeSelection && (
-                      <svg
-                        data-testid="marching-ants-overlay"
-                        className={styles.marchingAntsSvg}
-                        aria-label="Active selection marching ants"
-                      >
-                        {activeSelection.type === 'rect' && (
-                          <>
-                            <rect
-                              x={activeSelection.x}
-                              y={activeSelection.y}
-                              width={activeSelection.width}
-                              height={activeSelection.height}
-                              className={styles.marchingAntsOutline}
-                            />
-                            <rect
-                              x={activeSelection.x}
-                              y={activeSelection.y}
-                              width={activeSelection.width}
-                              height={activeSelection.height}
-                              className={styles.marchingAntsOutlineDark}
-                            />
-                          </>
-                        )}
-                        {activeSelection.type === 'ellipse' && (
-                          <>
-                            <ellipse
-                              cx={activeSelection.x + activeSelection.width / 2}
-                              cy={activeSelection.y + activeSelection.height / 2}
-                              rx={activeSelection.width / 2}
-                              ry={activeSelection.height / 2}
-                              className={styles.marchingAntsOutline}
-                            />
-                            <ellipse
-                              cx={activeSelection.x + activeSelection.width / 2}
-                              cy={activeSelection.y + activeSelection.height / 2}
-                              rx={activeSelection.width / 2}
-                              ry={activeSelection.height / 2}
-                              className={styles.marchingAntsOutlineDark}
-                            />
-                          </>
-                        )}
-                        {(activeSelection.type === 'lasso' || activeSelection.type === 'polygon') && activeSelection.points && (
-                          <>
-                            <polygon
-                              points={activeSelection.points.map((p) => `${p.x},${p.y}`).join(' ')}
-                              className={styles.marchingAntsOutline}
-                            />
-                            <polygon
-                              points={activeSelection.points.map((p) => `${p.x},${p.y}`).join(' ')}
-                              className={styles.marchingAntsOutlineDark}
-                            />
-                          </>
-                        )}
-                        {(activeSelection.type === 'mask' || activeSelection.type === 'wand') && activeSelection.contourPath && (
-                          <>
-                            <path
-                              d={activeSelection.contourPath}
-                              className={styles.marchingAntsOutline}
-                            />
-                            <path
-                              d={activeSelection.contourPath}
-                              className={styles.marchingAntsOutlineDark}
-                            />
-                          </>
-                        )}
-                      </svg>
-                    )}
+                    {/* 6. SELECTION TOOLS: Isolated 60 FPS Marching Ants Overlay */}
+                    <SelectionOverlay
+                      ref={selectionOverlayRef}
+                      activeSelection={activeSelection}
+                      zoom={zoom}
+                      docWidth={currentWidth}
+                      docHeight={currentHeight}
+                      isCropTool={isCropTool}
+                      styles={styles}
+                    />
+
+                    {/* Live Freehand Pencil Stroke Preview */}
+                    {activeTool === 'pencil' && pencilLivePreview?.d && (() => {
+                      const liveCfg = resolveStrokeConfig({
+                        strokeWidth: pencilSize,
+                        strokeColor: pencilColor,
+                        strokeOpacity: pencilOpacity,
+                        strokeType: pencilStrokeType,
+                        strokeLinecap: 'round',
+                        strokeLinejoin: 'round',
+                      });
+                      return (
+                        <svg
+                          data-testid="pencil-live-preview"
+                          width={currentWidth}
+                          height={currentHeight}
+                          style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'visible', zIndex: 45 }}
+                        >
+                          <path
+                            d={pencilLivePreview.d}
+                            fill="none"
+                            stroke={liveCfg.color}
+                            strokeWidth={liveCfg.width}
+                            strokeOpacity={liveCfg.opacity}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeDasharray={liveCfg.dashArray ? liveCfg.dashArray.join(' ') : undefined}
+                          />
+                        </svg>
+                      );
+                    })()}
 
                     {/* High-Fidelity Vector Path Canvas Overlay (Photoshop-style Pen & Node Editing) */}
                     {(VECTOR_PATH_TOOLS.includes(activeTool) || Boolean(penPath?.points?.length)) && (
@@ -15407,38 +16011,129 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                 </div>
               )}
 
-              {/* Floating Circular Brush / Pencil / Color Replacement / Spot Healing / Eraser Cursor */}
-              {(activeTab === 'erase' ||
-                activeTool === 'brush' ||
+              {/* Floating Circular Brush / Pencil / Color Replacement / Spot Healing / Eraser / Background Eraser Cursor */}
+              {(activeTool === 'brush' ||
                 activeTool === 'pencil' ||
                 activeTool === 'color-replacement' ||
                 activeTool === 'spot-healing' ||
-                activeTool === 'eraser') &&
-                cursorPos.visible && (
-                  <div
-                    className={styles.eraserCursorRing}
+                activeTool === 'eraser' ||
+                activeTool === 'background-eraser') &&
+                cursorPos.visible && (() => {
+                  const cursorDiameter =
+                    (activeTool === 'pencil'
+                      ? pencilSize
+                      : activeTool === 'color-replacement'
+                        ? colorReplaceSize
+                        : activeTool === 'spot-healing'
+                          ? spotHealSize
+                          : activeTool === 'eraser'
+                            ? eraserSize
+                            : activeTool === 'background-eraser'
+                              ? bgEraserSize
+                              : brushSize) * zoom;
+                  return (
+                    <div
+                      className={styles.eraserCursorRing}
+                      data-testid="brush-cursor-ring"
+                      style={{
+                        left: cursorPos.x,
+                        top: cursorPos.y,
+                        width: cursorDiameter,
+                        height: cursorDiameter,
+                      }}
+                    >
+                      {activeTool === 'background-eraser' && (
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 12 12"
+                          style={{
+                            position: 'absolute',
+                            left: '50%',
+                            top: '50%',
+                            transform: 'translate(-50%, -50%)',
+                            pointerEvents: 'none',
+                            filter: 'drop-shadow(0 0 1px rgba(0, 0, 0, 0.85))',
+                          }}
+                        >
+                          <line x1="6" y1="1" x2="6" y2="11" stroke="#ffffff" strokeWidth="1.25" />
+                          <line x1="1" y1="6" x2="11" y2="6" stroke="#ffffff" strokeWidth="1.25" />
+                        </svg>
+                      )}
+                    </div>
+                  );
+                })()}
+
+              {/* Smart Background Remover Lightweight Non-Blocking Progress Pill */}
+              {smartBgStatus.active && (
+                <div
+                  data-testid="smart-bg-progress"
+                  role="status"
+                  aria-live="polite"
+                  style={{
+                    position: 'fixed',
+                    top: '116px',
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '8px 14px',
+                    borderRadius: '10px',
+                    background: 'rgba(15, 23, 42, 0.94)',
+                    border: '1px solid rgba(139, 92, 246, 0.55)',
+                    boxShadow: '0 10px 28px rgba(0, 0, 0, 0.45)',
+                    color: '#f8fafc',
+                    fontSize: '12px',
+                    zIndex: 1400,
+                    backdropFilter: 'blur(8px)',
+                  }}
+                >
+                  <SmartBgRemoveIcon size={16} style={{ color: '#a78bfa', flexShrink: 0 }} />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '215px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+                      <span style={{ fontWeight: 600 }}>{smartBgStatus.message || 'Removing background...'}</span>
+                      <span style={{ color: '#c4b5fd', fontVariantNumeric: 'tabular-nums' }}>
+                        {smartBgStatus.progress}%
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        height: '4px',
+                        width: '100%',
+                        borderRadius: '999px',
+                        background: 'rgba(148, 163, 184, 0.25)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          height: '100%',
+                          width: `${Math.max(5, Math.min(100, smartBgStatus.progress))}%`,
+                          background: 'linear-gradient(90deg, #7c3aed, #a855f7)',
+                          transition: 'width 180ms ease',
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCancelSmartBgRemove}
+                    data-testid="smart-bg-cancel-btn"
                     style={{
-                      left: cursorPos.x,
-                      top: cursorPos.y,
-                      width:
-                        (activeTool === 'pencil'
-                          ? pencilSize
-                          : activeTool === 'color-replacement'
-                            ? colorReplaceSize
-                            : activeTool === 'spot-healing'
-                              ? spotHealSize
-                              : brushSize) * zoom,
-                      height:
-                        (activeTool === 'pencil'
-                          ? pencilSize
-                          : activeTool === 'color-replacement'
-                            ? colorReplaceSize
-                            : activeTool === 'spot-healing'
-                              ? spotHealSize
-                              : brushSize) * zoom,
+                      background: 'rgba(255, 255, 255, 0.08)',
+                      border: '1px solid rgba(255, 255, 255, 0.16)',
+                      color: '#e2e8f0',
+                      borderRadius: '6px',
+                      padding: '3px 8px',
+                      fontSize: '11px',
+                      cursor: 'pointer',
                     }}
-                  />
-                )}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
 
               {/* Floating Eyedropper Color Preview Swatch */}
               {activeTool === 'eyedropper' && eyedropperPreview.visible && (
@@ -15614,6 +16309,44 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onBrushHardnessChange={setBrushHardness}
               brushOpacity={brushOpacity}
               onBrushOpacityChange={setBrushOpacity}
+              eraserSize={eraserSize}
+              onEraserSizeChange={setEraserSize}
+              eraserHardness={eraserHardness}
+              onEraserHardnessChange={setEraserHardness}
+              eraserOpacity={eraserOpacity}
+              onEraserOpacityChange={setEraserOpacity}
+              bgEraserSize={bgEraserSize}
+              onBgEraserSizeChange={setBgEraserSize}
+              bgEraserHardness={bgEraserHardness}
+              onBgEraserHardnessChange={setBgEraserHardness}
+              bgEraserTolerance={bgEraserTolerance}
+              onBgEraserToleranceChange={setBgEraserTolerance}
+              bgEraserSampling={bgEraserSampling}
+              onBgEraserSamplingChange={setBgEraserSampling}
+              bgEraserLimits={bgEraserLimits}
+              onBgEraserLimitsChange={setBgEraserLimits}
+              bgEraserProtectFg={bgEraserProtectFg}
+              onBgEraserProtectFgChange={setBgEraserProtectFg}
+              magicEraserTolerance={magicEraserTolerance}
+              onMagicEraserToleranceChange={setMagicEraserTolerance}
+              magicEraserContiguous={magicEraserContiguous}
+              onMagicEraserContiguousChange={setMagicEraserContiguous}
+              magicEraserAntiAlias={magicEraserAntiAlias}
+              onMagicEraserAntiAliasChange={setMagicEraserAntiAlias}
+              magicEraserFeather={magicEraserFeather}
+              onMagicEraserFeatherChange={setMagicEraserFeather}
+              magicEraserOpacity={magicEraserOpacity}
+              onMagicEraserOpacityChange={setMagicEraserOpacity}
+              magicEraserSampleAllLayers={magicEraserSampleAllLayers}
+              onMagicEraserSampleAllLayersChange={setMagicEraserSampleAllLayers}
+              smartBgEdgeRefine={smartBgEdgeRefine}
+              onSmartBgEdgeRefineChange={setSmartBgEdgeRefine}
+              smartBgProcessing={smartBgStatus.active}
+              onRunSmartBgRemove={() => handleRunSmartBgRemove()}
+              onToggleLayerMaskEnabled={() => handleToggleLayerMaskEnabled()}
+              onInvertLayerMask={() => handleInvertLayerMask()}
+              onApplyLayerMask={() => handleApplyLayerMask()}
+              onClearEraser={handleClearEraserChanges}
               sourceDocId={activeDocumentId}
               onTransferLayer={handleTransferLayerToActiveDoc}
               onDuplicateInto={setDuplicateIntoTargetLayer}
@@ -15883,34 +16616,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         onClose={() => setIsAssetsOpen(false)}
         onInsertAsset={handleInsertAsset}
         selectedShapeCount={selectedShapeLayers.length}
-        onApplyFont={(fontName) => {
-          const cur = (layersRef.current || []).find((l) => l.id === selectedLayerIdRef.current);
-          if (cur && cur.type === 'text') {
-            handleUpdateLayer(cur.id, { fontFamily: fontName }, true);
-          } else {
-            const cW = currentWidth || 1000;
-            const cH = currentHeight || 800;
-            const textId = createUniqueLayerId('text', layersRef.current);
-            const newTextLayer = {
-              id: textId,
-              name: `Text (${fontName})`,
-              type: 'text',
-              text: 'Sample Text',
-              x: Math.round(cW / 2 - 100),
-              y: Math.round(cH / 2 - 24),
-              width: 220,
-              height: 48,
-              autoWidth: true,
-              ...DEFAULT_TEXT_STYLE,
-              fontFamily: fontName,
-            };
-            const nextLayers = [...(layersRef.current || []), newTextLayer];
-            setLayers(nextLayers);
-            layersRef.current = nextLayers;
-            applyLayerSelection([textId], textId, nextLayers);
-            pushHistory(null, nextLayers, `Add Text (${fontName})`);
-          }
-        }}
       />
       {/* Duplicate Layer Into Another Document Modal */}
       <DuplicateIntoModal

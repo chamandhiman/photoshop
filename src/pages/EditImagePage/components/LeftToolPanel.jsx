@@ -12,7 +12,6 @@ import {
   Layout,
   Pipette,
   Bandage,
-  Eraser,
   Paintbrush,
   PaintBucket,
   Type,
@@ -29,6 +28,7 @@ import {
   Spline,
   Sparkles,
   Pen,
+  Pencil,
   ImagePlus,
 } from 'lucide-react';
 import styles from './LeftToolPanel.module.css';
@@ -54,6 +54,141 @@ export const MarqueeRectIcon = ({ size = 18, className, ...props }) => (
       strokeDasharray="3 2.5"
       strokeLinecap="round"
       strokeLinejoin="round"
+    />
+  </svg>
+);
+
+export const EraserToolIcon = ({ size = 18, className, ...props }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    {...props}
+  >
+    <path
+      d="M5.2 14.8L14.2 5.8C15 5 16.3 5 17.1 5.8L19.7 8.4C20.5 9.2 20.5 10.5 19.7 11.3L12 19H6.8L5.2 17.4C4.4 16.6 4.4 15.6 5.2 14.8Z"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M9.4 10.6L14.6 15.8"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+    />
+    <path
+      d="M6.8 19H20"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+export const BackgroundEraserIcon = ({ size = 18, className, ...props }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    {...props}
+  >
+    {/* Tilted eraser over transparent checkerboard cells */}
+    <path
+      d="M4.2 11.5L11.2 4.5C11.9 3.8 13.1 3.8 13.8 4.5L16.3 7C17 7.7 17 8.9 16.3 9.6L10.3 15.6H6.2L4.2 13.6C3.5 12.9 3.5 12.2 4.2 11.5Z"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M7.8 7.9L12.6 12.7"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+    />
+    {/* Checkerboard cutout indicator (bottom-right) */}
+    <rect x="13" y="13" width="3.5" height="3.5" fill="currentColor" fillOpacity="0.85" />
+    <rect x="16.5" y="16.5" width="3.5" height="3.5" fill="currentColor" fillOpacity="0.85" />
+    <rect x="13" y="13" width="7" height="7" rx="1" stroke="currentColor" strokeWidth="1.4" />
+  </svg>
+);
+
+export const MagicEraserIcon = ({ size = 18, className, ...props }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    {...props}
+  >
+    {/* Compact eraser body */}
+    <path
+      d="M4 15.3L10.8 8.5C11.5 7.8 12.6 7.8 13.3 8.5L15.5 10.7C16.2 11.4 16.2 12.5 15.5 13.2L9.7 19H5.8L4 17.2C3.4 16.6 3.4 15.9 4 15.3Z"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M7.5 11.8L12.1 16.4"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+    />
+    {/* Magic four-point sparkles */}
+    <path
+      d="M17.5 3.5L18.2 5.6L20.3 6.3L18.2 7L17.5 9.1L16.8 7L14.7 6.3L16.8 5.6L17.5 3.5Z"
+      fill="currentColor"
+    />
+    <path
+      d="M19.2 12.2L19.6 13.4L20.8 13.8L19.6 14.2L19.2 15.4L18.8 14.2L17.6 13.8L18.8 13.4L19.2 12.2Z"
+      fill="currentColor"
+    />
+    <path d="M5 19H12.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+  </svg>
+);
+
+export const SmartBgRemoveIcon = ({ size = 18, className, ...props }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    {...props}
+  >
+    {/* Dashed smart extraction frame */}
+    <rect
+      x="3.5"
+      y="4"
+      width="15"
+      height="16"
+      rx="2"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeDasharray="3 2"
+    />
+    {/* Foreground subject cutout silhouette */}
+    <circle cx="11" cy="9.7" r="2.2" fill="currentColor" />
+    <path
+      d="M6.8 17.5C7.1 14.8 8.8 13.6 11 13.6C13.2 13.6 14.9 14.8 15.2 17.5H6.8Z"
+      fill="currentColor"
+    />
+    {/* AI segmentation sparkle */}
+    <path
+      d="M19.5 3.2L20.2 5.1L22.1 5.8L20.2 6.5L19.5 8.4L18.8 6.5L16.9 5.8L18.8 5.1L19.5 3.2Z"
+      fill="currentColor"
     />
   </svg>
 );
@@ -186,6 +321,17 @@ export const FreeformPenIcon = ({ size = 18, className, ...props }) => (
       strokeWidth="1.5"
       strokeLinecap="round"
     />
+  </svg>
+);
+
+export const PathCurveToolIcon = ({ size = 18, className, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} {...props}>
+    <path d="M4 18C4 10 10 6 20 6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    <path d="M4 18L4 10M20 6L13 6" stroke="currentColor" strokeWidth="1.1" strokeDasharray="2 1.5" opacity="0.7" />
+    <rect x="2.3" y="16.3" width="3.4" height="3.4" rx="0.6" fill="currentColor" />
+    <rect x="18.3" y="4.3" width="3.4" height="3.4" rx="0.6" fill="currentColor" />
+    <circle cx="4" cy="10" r="1.4" stroke="currentColor" strokeWidth="1.2" fill="none" />
+    <circle cx="13" cy="6" r="1.4" stroke="currentColor" strokeWidth="1.2" fill="none" />
   </svg>
 );
 
@@ -462,17 +608,24 @@ export function LeftToolPanel({
           defaultTool: 'brush',
           tools: [
             { id: 'brush', label: 'Brush Tool', shortcut: 'B', icon: Paintbrush },
-            { id: 'pencil', label: 'Pencil Tool', shortcut: 'B', icon: Pen },
             { id: 'color-replacement', label: 'Color Replacement Tool', shortcut: 'B', icon: Paintbrush },
+          ],
+        },
+        {
+          id: 'slot-pencil',
+          defaultTool: 'pencil',
+          tools: [
+            { id: 'pencil', label: 'Pencil Tool', shortcut: 'N', icon: Pencil },
           ],
         },
         {
           id: 'slot-eraser',
           defaultTool: 'eraser',
           tools: [
-            { id: 'eraser', label: 'Eraser Tool', shortcut: 'E', icon: Eraser },
-            { id: 'background-eraser', label: 'Background Eraser', shortcut: 'E', icon: Eraser },
-            { id: 'magic-eraser', label: 'Magic Eraser', shortcut: 'E', icon: Wand2 },
+            { id: 'eraser', label: 'Eraser Tool', shortcut: 'E', icon: EraserToolIcon },
+            { id: 'background-eraser', label: 'Background Eraser', shortcut: 'E', icon: BackgroundEraserIcon },
+            { id: 'magic-eraser', label: 'Magic Eraser', shortcut: 'E', icon: MagicEraserIcon },
+            { id: 'smart-bg-remover', label: 'Smart Background Remover', shortcut: '', icon: SmartBgRemoveIcon },
           ],
         },
         {
@@ -495,6 +648,7 @@ export function LeftToolPanel({
           defaultTool: 'pen',
           tools: [
             { id: 'pen', label: 'Pen Tool', shortcut: 'P', icon: PenNibIcon },
+            { id: 'path-curve', label: 'Path / Curve Tool', shortcut: 'P', icon: PathCurveToolIcon },
             { id: 'freeform-pen', label: 'Freeform Pen Tool', shortcut: '', icon: FreeformPenIcon },
             { id: 'curvature-pen', label: 'Curvature Pen Tool', shortcut: '', icon: CurvaturePenIcon },
             { id: 'add-anchor-point', label: 'Add Anchor Point Tool', shortcut: '', icon: AddAnchorIcon },

@@ -121,6 +121,44 @@ export function RightWorkspace({
   onBrushHardnessChange,
   brushOpacity,
   onBrushOpacityChange,
+  eraserSize,
+  onEraserSizeChange,
+  eraserHardness,
+  onEraserHardnessChange,
+  eraserOpacity,
+  onEraserOpacityChange,
+  bgEraserSize,
+  onBgEraserSizeChange,
+  bgEraserHardness,
+  onBgEraserHardnessChange,
+  bgEraserTolerance,
+  onBgEraserToleranceChange,
+  bgEraserSampling,
+  onBgEraserSamplingChange,
+  bgEraserLimits,
+  onBgEraserLimitsChange,
+  bgEraserProtectFg,
+  onBgEraserProtectFgChange,
+  magicEraserTolerance,
+  onMagicEraserToleranceChange,
+  magicEraserContiguous,
+  onMagicEraserContiguousChange,
+  magicEraserAntiAlias,
+  onMagicEraserAntiAliasChange,
+  magicEraserFeather,
+  onMagicEraserFeatherChange,
+  magicEraserOpacity,
+  onMagicEraserOpacityChange,
+  magicEraserSampleAllLayers,
+  onMagicEraserSampleAllLayersChange,
+  smartBgEdgeRefine,
+  onSmartBgEdgeRefineChange,
+  smartBgProcessing,
+  onRunSmartBgRemove,
+  onToggleLayerMaskEnabled,
+  onInvertLayerMask,
+  onApplyLayerMask,
+  onClearEraser,
   mobileOpenTab = null,
   onCloseMobilePanel,
 }) {
@@ -338,6 +376,46 @@ export function RightWorkspace({
                 onBrushHardnessChange={onBrushHardnessChange}
                 brushOpacity={brushOpacity}
                 onBrushOpacityChange={onBrushOpacityChange}
+                eraserSize={eraserSize}
+                onEraserSizeChange={onEraserSizeChange}
+                eraserHardness={eraserHardness}
+                onEraserHardnessChange={onEraserHardnessChange}
+                eraserOpacity={eraserOpacity}
+                onEraserOpacityChange={onEraserOpacityChange}
+                bgEraserSize={bgEraserSize}
+                onBgEraserSizeChange={onBgEraserSizeChange}
+                bgEraserHardness={bgEraserHardness}
+                onBgEraserHardnessChange={onBgEraserHardnessChange}
+                bgEraserTolerance={bgEraserTolerance}
+                onBgEraserToleranceChange={onBgEraserToleranceChange}
+                bgEraserSampling={bgEraserSampling}
+                onBgEraserSamplingChange={onBgEraserSamplingChange}
+                bgEraserLimits={bgEraserLimits}
+                onBgEraserLimitsChange={onBgEraserLimitsChange}
+                bgEraserProtectFg={bgEraserProtectFg}
+                onBgEraserProtectFgChange={onBgEraserProtectFgChange}
+                magicEraserTolerance={magicEraserTolerance}
+                onMagicEraserToleranceChange={onMagicEraserToleranceChange}
+                magicEraserContiguous={magicEraserContiguous}
+                onMagicEraserContiguousChange={onMagicEraserContiguousChange}
+                magicEraserAntiAlias={magicEraserAntiAlias}
+                onMagicEraserAntiAliasChange={onMagicEraserAntiAliasChange}
+                magicEraserFeather={magicEraserFeather}
+                onMagicEraserFeatherChange={onMagicEraserFeatherChange}
+                magicEraserOpacity={magicEraserOpacity}
+                onMagicEraserOpacityChange={onMagicEraserOpacityChange}
+                magicEraserSampleAllLayers={magicEraserSampleAllLayers}
+                onMagicEraserSampleAllLayersChange={onMagicEraserSampleAllLayersChange}
+                smartBgEdgeRefine={smartBgEdgeRefine}
+                onSmartBgEdgeRefineChange={onSmartBgEdgeRefineChange}
+                smartBgProcessing={smartBgProcessing}
+                onRunSmartBgRemove={onRunSmartBgRemove}
+                onToggleLayerMaskEnabled={onToggleLayerMaskEnabled}
+                onInvertLayerMask={onInvertLayerMask}
+                onApplyLayerMask={onApplyLayerMask}
+                onDeleteLayerMask={onDeleteLayerMask}
+                activeMaskLayerId={activeMaskLayerId}
+                onClearEraser={onClearEraser}
               />
             </div>
           )}

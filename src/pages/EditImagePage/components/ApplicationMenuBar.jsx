@@ -59,6 +59,7 @@ export function ApplicationMenuBar({
   onSaveProject,
   onSaveProjectAs,
   onExportPsd,
+  onExportSvg,
   onOpenExportAs,
   onAddImageLayer,
   onDownload,
@@ -411,6 +412,21 @@ export function ApplicationMenuBar({
                     <span>Export as PSD</span>
                   </div>
                 </button>
+
+                {onExportSvg && (
+                  <button
+                    type="button"
+                    className={styles.dropdownItem}
+                    disabled={!hasImage}
+                    onClick={() => handleItemClick(onExportSvg)}
+                    data-testid="menu-file-export-svg"
+                  >
+                    <div className={styles.itemLabelGroup}>
+                      <FileImage size={13} className={styles.itemIcon} />
+                      <span>Export as SVG</span>
+                    </div>
+                  </button>
+                )}
 
                 <div className={styles.dropdownDivider} />
 

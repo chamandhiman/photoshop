@@ -22,7 +22,7 @@
 .overlayModal {
   pointer-events: auto;
   width: min(880px, 92vw);
-  height: min(640px, 84vh);
+  height: min(704px, 88vh);
   background: var(--ed-modal-bg, #1c1d32);
   color: var(--ed-modal-text, #f5f5ff);
   border: 1px solid var(--ed-modal-border, #303452);
@@ -110,6 +110,19 @@
   font-size: 0.94rem;
   font-weight: 600;
   color: var(--ed-modal-text, #f5f5ff);
+}
+
+.dragWindowPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--ed-modal-border, #303452);
+  background: var(--ed-modal-btn-secondary-bg, #252740);
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  font-size: 0.72rem;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .shapeFillBanner {
@@ -284,6 +297,21 @@
   text-decoration: none;
 }
 
+.demoLibraryBadge {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(135, 59, 250, 0.34);
+  background: rgba(135, 59, 250, 0.14);
+  color: #d8b4fe;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
 .unsplashCredit strong {
   color: var(--ed-modal-text, #f5f5ff);
   font-weight: 600;
@@ -387,10 +415,43 @@
   color: var(--ed-modal-text, #f5f5ff);
 }
 
+.photoStatusBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.photoResultSummary {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ed-modal-text, #f5f5ff);
+}
+
+.photoAttributionNote {
+  font-size: 0.69rem;
+  color: var(--ed-modal-text-muted, #777f9e);
+}
+
+.textLinkBtn {
+  border: none;
+  background: transparent;
+  color: #c084fc;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.textLinkBtn:hover {
+  text-decoration: underline;
+}
+
 .photosGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 
 .mixedGrid {
@@ -401,23 +462,43 @@
 
 .photoCard {
   position: relative;
-  aspect-ratio: 4 / 3;
+  display: flex;
+  flex-direction: column;
   border-radius: 10px;
   overflow: hidden;
-  background: var(--ed-modal-input, #17192b);
+  background: var(--ed-modal-section, #191b2d);
   cursor: pointer;
-  border: 2px solid transparent;
-  transition: transform 0.12s ease, border-color 0.12s ease;
+  border: 2px solid var(--ed-modal-border, #303452);
+  outline: none;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .photoCard:hover {
-  transform: translateY(-1px);
-  border-color: rgba(135, 59, 250, 0.5);
+  transform: translateY(-2px);
+  border-color: rgba(155, 92, 255, 0.65);
+  box-shadow: 0 8px 18px rgba(4, 6, 18, 0.36);
 }
 
+.photoCard:hover .photoThumb {
+  transform: scale(1.035);
+}
+
+.photoCard:focus-visible {
+  border-color: #9b5cff;
+  box-shadow: 0 0 0 2px rgba(155, 92, 255, 0.3);
+}
+
+.photoCardSelected,
 .cardSelected {
-  border-color: var(--ed-modal-accent, #873bfa);
-  box-shadow: 0 0 0 1px var(--ed-modal-accent, #873bfa);
+  border-color: #9b5cff;
+  box-shadow: 0 0 0 1px #9b5cff, 0 8px 20px rgba(135, 59, 250, 0.25);
+}
+
+.photoThumbWrap {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: var(--ed-modal-input, #17192b);
 }
 
 .photoThumb {
@@ -425,6 +506,33 @@
   height: 100%;
   object-fit: cover;
   display: block;
+  transition: transform 0.22s ease;
+}
+
+.photoAttributionBar {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 9px 6px;
+  background: var(--ed-modal-section, #191b2d);
+  border-top: 1px solid rgba(48, 52, 82, 0.7);
+}
+
+.photoCardTitle {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--ed-modal-text, #f5f5ff);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.photoSampleCredit {
+  font-size: 0.65rem;
+  color: var(--ed-modal-text-muted, #777f9e);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .photoAttribution {
@@ -443,28 +551,23 @@
 }
 
 .attrLink {
-  font-size: 0.68rem;
-  color: #ffffff;
-  text-decoration: none;
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: #c084fc;
+  text-decoration: underline;
 }
 
 .attrLink:hover {
-  text-decoration: underline;
+  color: #e9d5ff;
 }
 
 .favBtn {
   position: absolute;
   top: 7px;
-  right: 7px;
-  width: 26px;
-  height: 26px;
+  left: 7px;
+  width: 24px;
+  height: 24px;
   border-radius: 9999px;
   border: none;
-  background: rgba(15, 18, 36, 0.72);
+  background: rgba(15, 18, 36, 0.76);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -487,19 +590,77 @@
 .selectedCheck {
   position: absolute;
   top: 7px;
-  left: 7px;
+  right: 7px;
   width: 22px;
   height: 22px;
-  border-radius: 6px;
-  background: var(--ed-modal-accent, #873bfa);
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #873bfa 0%, #c43fe8 100%);
+  border: 1.5px solid #ffffff;
   color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.paginationBar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 0 2px;
+}
+
+.pageNavBtn,
+.pageNumBtn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  font-size: 0.78rem;
+  font-weight: 500;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.pageNavBtn {
+  border-color: var(--ed-modal-input-border, #363954);
+  background: var(--ed-modal-section, #191b2d);
+}
+
+.pageNavBtn:hover:not(:disabled),
+.pageNumBtn:hover:not(.pageNumBtnActive) {
+  background: var(--ed-modal-hover, #292b47);
+  color: var(--ed-modal-text, #f5f5ff);
+}
+
+.pageNavBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pageNumBtnActive {
+  background: linear-gradient(135deg, #873bfa 0%, #c43fe8 100%);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 3px 10px rgba(135, 59, 250, 0.35);
+}
+
+.pageEllipsis {
+  color: var(--ed-modal-text-muted, #777f9e);
+  font-size: 0.78rem;
+  padding: 0 3px;
 }
 
 .photoSkeleton {
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 16 / 10;
   border-radius: 10px;
   background: linear-gradient(90deg, var(--ed-modal-section, #191b2d) 25%, var(--ed-modal-hover, #292b47) 50%, var(--ed-modal-section, #191b2d) 75%);
   background-size: 200% 100%;
@@ -538,14 +699,14 @@
 }
 
 .iconThumb {
-  width: 26px;
-  height: 26px;
-  object-fit: contain;
-  filter: brightness(0) invert(0.92);
+  width: 28px;
+  height: 28px;
+  display: block;
+  color: var(--ed-modal-text, #f1f5f9);
 }
 
 :global([data-editor-theme='light']) .iconThumb {
-  filter: none;
+  color: #1e293b;
 }
 
 .iconLabel {
@@ -888,8 +1049,14 @@
   transition: filter 0.14s ease;
 }
 
-.addBtn:hover {
+.addBtn:hover:not(:disabled) {
   filter: brightness(1.08);
+}
+
+.addBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
 }
 
 @media (max-width: 720px) {
@@ -899,6 +1066,9 @@
     height: 92dvh;
     max-height: 92dvh;
     border-radius: 14px 14px 0 0;
+  }
+  .dragWindowPill {
+    display: none;
   }
   .sidebar {
     display: none;

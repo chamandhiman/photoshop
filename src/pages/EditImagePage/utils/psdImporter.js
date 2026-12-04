@@ -408,12 +408,47 @@ export async function parsePsdFile(fileOrBuffer, options = {}) {
     // Extract raster image dataUrl
     const rasterDataUrl = canvasToDataUrl(rawLayer.canvas || rawLayer.imageData);
 
-    // Extract layer mask
+    // Extract layer mask and convert ag-psd grayscale R channel to RGBA alpha mask (255,255,255,a)
     let maskObj = null;
     if (rawLayer.mask || rawLayer.realMask) {
       const m = rawLayer.mask || rawLayer.realMask;
-      const maskCanvas = m.canvas || m.imageData;
-      const maskUrl = canvasToDataUrl(maskCanvas);
+      const maskSource = m.canvas || m.imageData;
+      let maskUrl = null;
+      if (maskSource) {
+        const mw = maskSource.width || width || docWidth;
+        const mh = maskSource.height || height || docHeight;
+        if (mw > 0 && mh > 0) {
+          const conv = document.createElement('canvas');
+          conv.width = mw;
+          conv.height = mh;
+          const convCtx = conv.getContext('2d');
+          if (convCtx) {
+            if (typeof ImageData !== 'undefined' && maskSource instanceof ImageData) {
+              convCtx.putImageData(maskSource, 0, 0);
+            } else {
+              convCtx.drawImage(maskSource, 0, 0, mw, mh);
+            }
+            const imgData = convCtx.getImageData(0, 0, mw, mh);
+            const d = imgData.data;
+            let hasAlphaVariation = false;
+            for (let i = 3; i < d.length; i += 4) {
+              if (d[i] < 255) {
+                hasAlphaVariation = true;
+                break;
+              }
+            }
+            for (let i = 0; i < d.length; i += 4) {
+              const alphaVal = hasAlphaVariation ? d[i + 3] : d[i];
+              d[i] = 255;
+              d[i + 1] = 255;
+              d[i + 2] = 255;
+              d[i + 3] = alphaVal;
+            }
+            convCtx.putImageData(imgData, 0, 0);
+            maskUrl = canvasToDataUrl(conv);
+          }
+        }
+      }
       if (maskUrl) {
         maskObj = {
           enabled: !m.disabled,

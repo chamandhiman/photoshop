@@ -1,6 +1,12 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { buildStopsCss } from './GradientEditorWindow';
-import { GradientToolIcon } from './LeftToolPanel';
+import {
+  GradientToolIcon,
+  EraserToolIcon,
+  BackgroundEraserIcon,
+  MagicEraserIcon,
+  SmartBgRemoveIcon,
+} from './LeftToolPanel';
 import {
   MousePointer,
   Crop as CropIcon,
@@ -17,7 +23,7 @@ import {
   Hexagon,
   ArrowRight,
   Paintbrush,
-  Eraser,
+  Pencil,
   Lock,
   Unlock,
   AlignLeft,
@@ -224,6 +230,8 @@ export function ContextualToolbar({
   onToggleLockAspect,
   onAlignLayers,
   onDistributeLayers,
+  canCombineShapes = false,
+  onShapeBooleanOp,
   onMergeLayers,
   onDeleteSelectedLayers,
   marqueeSelectionMode = 'intersect',
@@ -367,7 +375,7 @@ export function ContextualToolbar({
     starPoints: 5,
     starInnerRadius: 45,
     starOuterRadius: 100,
-    strokeWidth: 3,
+    strokeWidth: 0,
     arrowStart: false,
     arrowEnd: true,
     arrowHeadSize: 16,
@@ -391,10 +399,18 @@ export function ContextualToolbar({
   onBrushFlowChange,
   brushBlendMode = 'normal',
   onBrushBlendModeChange,
-  pencilSize = 4,
+  pencilSize = 2,
   onPencilSizeChange,
   pencilOpacity = 100,
   onPencilOpacityChange,
+  pencilColor = '#000000',
+  onPencilColorChange,
+  pencilStrokeType = 'solid',
+  onPencilStrokeTypeChange,
+  pencilSmoothing = 35,
+  onPencilSmoothingChange,
+  pencilPressure = true,
+  onPencilPressureChange,
   colorReplaceSize = 30,
   onColorReplaceSizeChange,
   colorReplaceHardness = 80,
@@ -423,6 +439,45 @@ export function ContextualToolbar({
   onSpotHealSampleAllLayersChange,
   spotHealSpacing = 25,
   onSpotHealSpacingChange,
+  eraserSize = 36,
+  onEraserSizeChange,
+  eraserHardness = 80,
+  onEraserHardnessChange,
+  eraserOpacity = 100,
+  onEraserOpacityChange,
+  bgEraserSize = 40,
+  onBgEraserSizeChange,
+  bgEraserHardness = 75,
+  onBgEraserHardnessChange,
+  bgEraserTolerance = 32,
+  onBgEraserToleranceChange,
+  bgEraserSampling = 'continuous',
+  onBgEraserSamplingChange,
+  bgEraserLimits = 'contiguous',
+  onBgEraserLimitsChange,
+  bgEraserProtectFg = false,
+  onBgEraserProtectFgChange,
+  magicEraserTolerance = 32,
+  onMagicEraserToleranceChange,
+  magicEraserContiguous = true,
+  onMagicEraserContiguousChange,
+  magicEraserAntiAlias = true,
+  onMagicEraserAntiAliasChange,
+  magicEraserFeather = 0,
+  onMagicEraserFeatherChange,
+  magicEraserOpacity = 100,
+  onMagicEraserOpacityChange,
+  magicEraserSampleAllLayers = false,
+  onMagicEraserSampleAllLayersChange,
+  smartBgEdgeRefine = 75,
+  onSmartBgEdgeRefineChange,
+  smartBgProcessing = false,
+  onRunSmartBgRemove,
+  onToggleLayerMaskEnabled,
+  onInvertLayerMask,
+  onApplyLayerMask,
+  onDeleteLayerMask,
+  activeMaskLayerId = null,
   onClearEraser,
   // Gradient Tool props
   gradientState = {
@@ -454,11 +509,13 @@ export function ContextualToolbar({
   const textStrokeColorRef = useRef(null);
   const textBgColorRef = useRef(null);
   const brushColorRef = useRef(null);
+  const pencilColorRef = useRef(null);
   const canvasColorRef = useRef(null);
   const fgInputRef = useRef(null);
   const bgInputRef = useRef(null);
 
   // Classify active selection and layer types
+  const [keepShapeOriginals, setKeepShapeOriginals] = useState(false);
   const isMultiSelected = selectedLayerIds && selectedLayerIds.length > 1;
   const isShapeLayer = Boolean(selectedLayer && selectedLayer.type === 'shape');
   const isTextLayer = Boolean(selectedLayer && selectedLayer.type === 'text');
@@ -495,15 +552,18 @@ export function ContextualToolbar({
   else if (activeTool === 'resize') effectiveView = 'resize';
   else if (activeTool === 'rotate') effectiveView = 'rotate';
   else if (activeTool === 'canvas') effectiveView = 'canvas';
+  else if (activeTool === 'pencil') effectiveView = 'pencil';
   else if (
     activeTool === 'brush' ||
-    activeTool === 'pencil' ||
     activeTool === 'color-replacement' ||
-    activeTool === 'eraser'
+    activeTool === 'eraser' ||
+    activeTool === 'background-eraser'
   ) {
     effectiveView = 'brush-eraser';
   }
-  else if (activeTool === 'pen') effectiveView = 'pen';
+  else if (activeTool === 'magic-eraser') effectiveView = 'magic-eraser';
+  else if (activeTool === 'smart-bg-remover') effectiveView = 'smart-bg-remover';
+  else if (['pen', 'path-curve', 'freeform-pen', 'curvature-pen'].includes(activeTool)) effectiveView = 'pen';
   else if (activeTool === 'patch') effectiveView = 'patch';
   else if (activeTool === 'eyedropper') effectiveView = 'eyedropper';
   else if (activeTool === 'spot-healing') effectiveView = 'spot-healing';
@@ -891,6 +951,97 @@ export function ContextualToolbar({
 
             <div className={styles.vDivider} aria-hidden="true" />
 
+            {canCombineShapes && onShapeBooleanOp && (
+              <>
+                <div className={styles.btnGroup} title="Vector Shape Combine & Pathfinder Operations" data-testid="shape-boolean-toolbar">
+                  <button
+                    type="button"
+                    className={styles.iconBtn}
+                    onClick={() => onShapeBooleanOp('unite', keepShapeOriginals)}
+                    title="Unite / Combine Shapes"
+                    data-testid="shape-op-unite"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path d="M2 2h7v3h5v9H5v-3H2V2z" fill="currentColor" opacity="0.9" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.iconBtn}
+                    onClick={() => onShapeBooleanOp('subtract', keepShapeOriginals)}
+                    title="Subtract Front Shape"
+                    data-testid="shape-op-subtract"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path d="M2 2h8v3H5v5H2V2z" fill="currentColor" opacity="0.9" />
+                      <rect x="6" y="6" width="8" height="8" stroke="currentColor" strokeWidth="1.2" strokeDasharray="2 1.5" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.iconBtn}
+                    onClick={() => onShapeBooleanOp('intersect', keepShapeOriginals)}
+                    title="Intersect Shape Areas"
+                    data-testid="shape-op-intersect"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <rect x="2" y="2" width="8" height="8" stroke="currentColor" strokeWidth="1.1" opacity="0.55" />
+                      <rect x="6" y="6" width="8" height="8" stroke="currentColor" strokeWidth="1.1" opacity="0.55" />
+                      <rect x="6" y="6" width="4" height="4" fill="currentColor" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.iconBtn}
+                    onClick={() => onShapeBooleanOp('exclude', keepShapeOriginals)}
+                    title="Exclude Overlapping Shapes"
+                    data-testid="shape-op-exclude"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path fillRule="evenodd" clipRule="evenodd" d="M2 2h8v4h4v8H6v-4H2V2zm4 4v4h4V6H6z" fill="currentColor" opacity="0.9" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.iconBtn}
+                    onClick={() => onShapeBooleanOp('divide', keepShapeOriginals)}
+                    title="Divide Shapes at Intersections"
+                    data-testid="shape-op-divide"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <rect x="2" y="2" width="8" height="8" stroke="currentColor" strokeWidth="1.2" />
+                      <rect x="6" y="6" width="8" height="8" stroke="currentColor" strokeWidth="1.2" />
+                      <path d="M6 6h4v4H6z" fill="currentColor" opacity="0.45" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.iconBtn}
+                    onClick={() => onShapeBooleanOp('trim', keepShapeOriginals)}
+                    title="Trim Overlapping Regions"
+                    data-testid="shape-op-trim"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path d="M2 2h8v4H6v4H2V2z" fill="currentColor" opacity="0.55" />
+                      <rect x="6" y="6" width="8" height="8" fill="currentColor" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.iconBtn} ${keepShapeOriginals ? styles.iconBtnActive : ''}`}
+                    onClick={() => setKeepShapeOriginals((v) => !v)}
+                    title={keepShapeOriginals ? 'Keep Original Shapes: ON' : 'Keep Original Shapes: OFF (Click to preserve source shapes)'}
+                    aria-pressed={keepShapeOriginals}
+                    data-testid="shape-op-keep-originals"
+                  >
+                    <Layers size={12} />
+                  </button>
+                </div>
+
+                <div className={styles.vDivider} aria-hidden="true" />
+              </>
+            )}
+
             {onMergeLayers && (
               <button
                 type="button"
@@ -925,27 +1076,6 @@ export function ContextualToolbar({
             <div className={styles.toolBadge} data-testid="contextual-tool-badge">
               <LayoutGrid size={13} className={styles.toolBadgeIcon} />
               <span>Shape</span>
-            </div>
-
-            {/* Shape Type Selector */}
-            <div className={styles.inputFieldGroup} title="Shape Type">
-              <span className={styles.inputLabel}>Shape:</span>
-              <select
-                value={selectedLayer.shapeType || 'rect'}
-                onChange={(e) => handleShapeTypeChange(e.target.value)}
-                className={styles.selectInsideGroup}
-                style={{ minWidth: '95px' }}
-                data-testid="select-shape-type"
-              >
-                {SHAPE_OPTIONS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-                {selectedLayer.shapeType === 'custom-path' && (
-                  <option value="custom-path">Vector Path</option>
-                )}
-              </select>
             </div>
 
             <div className={styles.vDivider} aria-hidden="true" />
@@ -1027,29 +1157,42 @@ export function ContextualToolbar({
             </div>
 
             {/* Stroke Width */}
-            <div className={styles.inputFieldGroup} title="Stroke Width (pixels)">
+            <div className={styles.inputFieldGroup} title="Stroke Width (0-500 px)">
               <input
                 type="number"
-                min={selectedLayer.shapeType === 'line' || selectedLayer.shapeType === 'arrow' ? '1' : '0'}
-                max="50"
-                value={selectedLayer.strokeWidth ?? 2}
-                onChange={(e) =>
-                  onUpdateLayer?.(
-                    selectedLayer.id,
-                    {
-                      strokeWidth: Math.max(
-                        selectedLayer.shapeType === 'line' || selectedLayer.shapeType === 'arrow' ? 1 : 0,
-                        parseInt(e.target.value, 10) || 0
-                      ),
-                    },
-                    true
-                  )
-                }
+                min="0"
+                max="500"
+                step="0.5"
+                value={selectedLayer.strokeWidth ?? 0}
+                onChange={(e) => {
+                  const val = Math.max(0, Math.min(500, parseFloat(e.target.value) || 0));
+                  onUpdateLayer?.(selectedLayer.id, { strokeWidth: val }, true);
+                }}
                 className={styles.textInput}
-                style={{ width: '38px' }}
+                style={{ width: '46px' }}
                 data-testid="input-shape-stroke-width"
               />
               <span className={styles.inputSuffix}>px</span>
+            </div>
+
+            {/* Stroke Type */}
+            <div className={styles.inputFieldGroup} title="Stroke Type">
+              <select
+                value={selectedLayer.strokeType || 'solid'}
+                onChange={(e) => onUpdateLayer?.(selectedLayer.id, { strokeType: e.target.value }, true)}
+                className={styles.selectInsideGroup}
+                style={{ minWidth: '68px' }}
+                data-testid="toolbar-shape-stroke-type"
+              >
+                <option value="solid">Solid</option>
+                <option value="dashed">Dashed</option>
+                <option value="dotted">Dotted</option>
+                <option value="dash-dot">Dash-Dot</option>
+                <option value="double">Double</option>
+                <option value="gradient">Gradient</option>
+                <option value="pattern">Pattern</option>
+                <option value="custom-dash">Custom Dash</option>
+              </select>
             </div>
 
             {/* Polygon Controls */}
@@ -1282,7 +1425,7 @@ export function ContextualToolbar({
                   onUpdateLayer?.(selectedLayer.id, { opacity: parseInt(e.target.value, 10) }, true)
                 }
                 className={styles.selectInsideGroup}
-                style={{ minWidth: '70px' }}
+                style={{ minWidth: '58px' }}
                 data-testid="select-shape-opacity"
               >
                 <option value={100}>100%</option>
@@ -1291,30 +1434,6 @@ export function ContextualToolbar({
                 <option value={50}>50%</option>
                 <option value={25}>25%</option>
                 <option value={10}>10%</option>
-              </select>
-            </div>
-
-            {/* Blend Mode */}
-            <div className={styles.inputFieldGroup} title="Shape Blend Mode">
-              <span className={styles.inputLabel}>Blend:</span>
-              <select
-                value={selectedLayer.blendMode || 'normal'}
-                onChange={(e) =>
-                  onUpdateLayer?.(selectedLayer.id, { blendMode: e.target.value }, true)
-                }
-                className={styles.selectInsideGroup}
-                style={{ minWidth: '95px' }}
-                data-testid="select-shape-blend-mode"
-              >
-                {BLEND_MODE_GROUPS.map((g) => (
-                  <optgroup key={g.group} label={g.group}>
-                    {g.modes.map((b) => (
-                      <option key={b.value} value={b.value}>
-                        {b.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
               </select>
             </div>
 
@@ -3285,13 +3404,168 @@ export function ContextualToolbar({
         )}
 
         {/* ===================================================================
-            14. BRUSH, PENCIL, COLOR REPLACEMENT & ERASER CONTEXTUAL CONTROLS
+            13B. DEDICATED FREEHAND PENCIL TOOL
+            =================================================================== */}
+        {effectiveView === 'pencil' && (
+          <>
+            <div className={styles.toolBadge} data-testid="contextual-tool-badge">
+              <Pencil size={13} className={styles.toolBadgeIcon} />
+              <span>Pencil</span>
+            </div>
+
+            <div className={styles.vDivider} aria-hidden="true" />
+
+            {/* Size: numeric input + slider + quick values */}
+            <div className={styles.inputFieldGroup} title="Pencil Size (0.5 - 200 px)">
+              <span className={styles.inputLabel}>Size:</span>
+              <input
+                type="number"
+                min="0.5"
+                max="200"
+                step="0.5"
+                value={pencilSize}
+                onChange={(e) => {
+                  const val = Math.max(0.5, Math.min(200, parseFloat(e.target.value) || 1));
+                  onPencilSizeChange?.({ target: { value: val } });
+                }}
+                className={styles.textInput}
+                style={{ width: '44px' }}
+                data-testid="pencil-size-input"
+              />
+              <span className={styles.inputSuffix}>px</span>
+            </div>
+
+            <div className={styles.sliderGroup} title="Pencil Size Slider">
+              <input
+                type="range"
+                min="0.5"
+                max="40"
+                step="0.5"
+                value={Math.min(40, pencilSize)}
+                onChange={onPencilSizeChange}
+                className={styles.rangeSlider}
+                style={{ width: '64px' }}
+                data-testid="pencil-size-slider"
+              />
+              <select
+                value={[1, 2, 3, 4, 5, 10, 20].includes(Number(pencilSize)) ? Number(pencilSize) : ''}
+                onChange={(e) => {
+                  if (!e.target.value) return;
+                  onPencilSizeChange?.({ target: { value: Number(e.target.value) } });
+                }}
+                className={styles.selectInsideGroup}
+                style={{ minWidth: '52px' }}
+                title="Quick Pencil Size"
+                data-testid="pencil-size-preset"
+              >
+                <option value="">Size</option>
+                {[1, 2, 3, 4, 5, 10, 20].map((sz) => (
+                  <option key={sz} value={sz}>
+                    {sz} px
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className={styles.vDivider} aria-hidden="true" />
+
+            {/* Stroke Color */}
+            <div
+              className={styles.colorPickerWrap}
+              onClick={() => pencilColorRef.current?.click()}
+              title="Pencil Stroke Color"
+              data-testid="pencil-stroke-color"
+            >
+              <span className={styles.inputLabel}>Color:</span>
+              <div
+                className={styles.colorSwatchSquare}
+                style={{ backgroundColor: pencilColor || '#000000' }}
+              />
+              <input
+                ref={pencilColorRef}
+                type="color"
+                value={pencilColor || '#000000'}
+                onChange={(e) => onPencilColorChange?.(e.target.value)}
+                className={styles.hiddenColorInput}
+                data-testid="pencil-stroke-color-input"
+              />
+            </div>
+
+            {/* Opacity */}
+            <div className={styles.sliderGroup} title="Pencil Opacity (%)">
+              <span className={styles.inputLabel}>Opacity:</span>
+              <input
+                type="range"
+                min="1"
+                max="100"
+                value={pencilOpacity}
+                onChange={onPencilOpacityChange}
+                className={styles.rangeSlider}
+                style={{ width: '56px' }}
+                data-testid="pencil-opacity-slider"
+              />
+              <span className={styles.sliderValueText}>{pencilOpacity}%</span>
+            </div>
+
+            <div className={styles.vDivider} aria-hidden="true" />
+
+            {/* Stroke Type */}
+            <div className={styles.inputFieldGroup} title="Pencil Stroke Type">
+              <span className={styles.inputLabel}>Stroke:</span>
+              <select
+                value={pencilStrokeType}
+                onChange={(e) => onPencilStrokeTypeChange?.(e.target.value)}
+                className={styles.selectInsideGroup}
+                style={{ minWidth: '72px' }}
+                data-testid="pencil-stroke-type"
+              >
+                <option value="solid">Solid</option>
+                <option value="dotted">Dotted</option>
+                <option value="dashed">Dashed</option>
+                <option value="dash-dot">Dash-Dot</option>
+                <option value="custom-dash">Custom Dash</option>
+              </select>
+            </div>
+
+            {/* Smoothing */}
+            <div className={styles.sliderGroup} title="Stroke Smoothing (0% - 100%)">
+              <span className={styles.inputLabel}>Smooth:</span>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={pencilSmoothing}
+                onChange={(e) => onPencilSmoothingChange?.(parseInt(e.target.value, 10) || 0)}
+                className={styles.rangeSlider}
+                style={{ width: '56px' }}
+                data-testid="pencil-smoothing-slider"
+              />
+              <span className={styles.sliderValueText}>{pencilSmoothing}%</span>
+            </div>
+
+            <button
+              type="button"
+              className={`${styles.iconBtn} ${pencilPressure ? styles.iconBtnActive : ''}`}
+              onClick={() => onPencilPressureChange?.(!pencilPressure)}
+              title={pencilPressure ? 'Stylus Pressure Sensitivity: ON' : 'Stylus Pressure Sensitivity: OFF'}
+              aria-pressed={pencilPressure}
+              data-testid="pencil-pressure-toggle"
+            >
+              <PenTool size={13} />
+            </button>
+          </>
+        )}
+
+        {/* ===================================================================
+            14. BRUSH, COLOR REPLACEMENT & ERASER CONTEXTUAL CONTROLS
             =================================================================== */}
         {effectiveView === 'brush-eraser' && (
           <>
             <div className={styles.toolBadge} data-testid="contextual-tool-badge">
               {activeTool === 'eraser' ? (
-                <Eraser size={13} className={styles.toolBadgeIcon} />
+                <EraserToolIcon size={14} className={styles.toolBadgeIcon} />
+              ) : activeTool === 'background-eraser' ? (
+                <BackgroundEraserIcon size={14} className={styles.toolBadgeIcon} />
               ) : (
                 <Paintbrush size={13} className={styles.toolBadgeIcon} />
               )}
@@ -3302,7 +3576,11 @@ export function ContextualToolbar({
                     ? 'Pencil'
                     : activeTool === 'color-replacement'
                       ? 'Color Replace'
-                      : 'Eraser'}
+                      : activeTool === 'background-eraser'
+                        ? 'Bg Eraser'
+                        : activeMaskLayerId && selectedLayer?.id === activeMaskLayerId
+                          ? 'Eraser (Mask)'
+                          : 'Eraser'}
               </span>
             </div>
 
@@ -3335,6 +3613,34 @@ export function ContextualToolbar({
                 />
                 <span className={styles.sliderValueText}>{colorReplaceSize}px</span>
               </div>
+            ) : activeTool === 'eraser' ? (
+              <div className={styles.sliderGroup} title="Eraser Size (pixels)">
+                <span className={styles.inputLabel}>Size:</span>
+                <input
+                  type="range"
+                  min="1"
+                  max="200"
+                  value={eraserSize}
+                  onChange={onEraserSizeChange}
+                  className={styles.rangeSlider}
+                  data-testid="eraser-size-slider"
+                />
+                <span className={styles.sliderValueText}>{eraserSize}px</span>
+              </div>
+            ) : activeTool === 'background-eraser' ? (
+              <div className={styles.sliderGroup} title="Background Eraser Size (pixels)">
+                <span className={styles.inputLabel}>Size:</span>
+                <input
+                  type="range"
+                  min="2"
+                  max="200"
+                  value={bgEraserSize}
+                  onChange={onBgEraserSizeChange}
+                  className={styles.rangeSlider}
+                  data-testid="bg-eraser-size-slider"
+                />
+                <span className={styles.sliderValueText}>{bgEraserSize}px</span>
+              </div>
             ) : (
               <div className={styles.sliderGroup} title="Brush Size (pixels)">
                 <span className={styles.inputLabel}>Size:</span>
@@ -3351,67 +3657,101 @@ export function ContextualToolbar({
               </div>
             )}
 
-            {/* Hardness (Brush, Eraser, Color Replacement — NOT Pencil) */}
+            {/* Hardness (Brush, Eraser, Background Eraser, Color Replacement — NOT Pencil) */}
             {activeTool !== 'pencil' && (
               <>
                 <div className={styles.vDivider} aria-hidden="true" />
-                <div className={styles.sliderGroup} title="Brush Hardness (%)">
+                <div className={styles.sliderGroup} title="Hardness (%)">
                   <span className={styles.inputLabel}>Hardness:</span>
                   <input
                     type="range"
                     min="0"
                     max="100"
-                    value={activeTool === 'color-replacement' ? colorReplaceHardness : brushHardness}
+                    value={
+                      activeTool === 'color-replacement'
+                        ? colorReplaceHardness
+                        : activeTool === 'eraser'
+                          ? eraserHardness
+                          : activeTool === 'background-eraser'
+                            ? bgEraserHardness
+                            : brushHardness
+                    }
                     onChange={
                       activeTool === 'color-replacement'
                         ? onColorReplaceHardnessChange
-                        : onBrushHardnessChange
+                        : activeTool === 'eraser'
+                          ? onEraserHardnessChange
+                          : activeTool === 'background-eraser'
+                            ? onBgEraserHardnessChange
+                            : onBrushHardnessChange
                     }
                     className={styles.rangeSlider}
-                    data-testid="brush-hardness-slider"
+                    data-testid={
+                      activeTool === 'eraser'
+                        ? 'eraser-hardness-slider'
+                        : activeTool === 'background-eraser'
+                          ? 'bg-eraser-hardness-slider'
+                          : 'brush-hardness-slider'
+                    }
                   />
                   <span className={styles.sliderValueText}>
-                    {activeTool === 'color-replacement' ? colorReplaceHardness : brushHardness}%
+                    {activeTool === 'color-replacement'
+                      ? colorReplaceHardness
+                      : activeTool === 'eraser'
+                        ? eraserHardness
+                        : activeTool === 'background-eraser'
+                          ? bgEraserHardness
+                          : brushHardness}
+                    %
                   </span>
                 </div>
               </>
             )}
 
-            <div className={styles.vDivider} aria-hidden="true" />
-
-            {/* Opacity */}
-            <div className={styles.sliderGroup} title="Opacity (%)">
-              <span className={styles.inputLabel}>Opacity:</span>
-              <input
-                type="range"
-                min="1"
-                max="100"
-                value={
-                  activeTool === 'pencil'
-                    ? pencilOpacity
-                    : activeTool === 'color-replacement'
-                      ? colorReplaceOpacity
-                      : brushOpacity
-                }
-                onChange={
-                  activeTool === 'pencil'
-                    ? onPencilOpacityChange
-                    : activeTool === 'color-replacement'
-                      ? onColorReplaceOpacityChange
-                      : onBrushOpacityChange
-                }
-                className={styles.rangeSlider}
-                data-testid="brush-opacity-slider"
-              />
-              <span className={styles.sliderValueText}>
-                {activeTool === 'pencil'
-                  ? pencilOpacity
-                  : activeTool === 'color-replacement'
-                    ? colorReplaceOpacity
-                    : brushOpacity}
-                %
-              </span>
-            </div>
+            {/* Opacity (Brush, Pencil, Color Replace, Eraser — NOT Background Eraser) */}
+            {activeTool !== 'background-eraser' && (
+              <>
+                <div className={styles.vDivider} aria-hidden="true" />
+                <div className={styles.sliderGroup} title="Opacity (%)">
+                  <span className={styles.inputLabel}>Opacity:</span>
+                  <input
+                    type="range"
+                    min="1"
+                    max="100"
+                    value={
+                      activeTool === 'pencil'
+                        ? pencilOpacity
+                        : activeTool === 'color-replacement'
+                          ? colorReplaceOpacity
+                          : activeTool === 'eraser'
+                            ? eraserOpacity
+                            : brushOpacity
+                    }
+                    onChange={
+                      activeTool === 'pencil'
+                        ? onPencilOpacityChange
+                        : activeTool === 'color-replacement'
+                          ? onColorReplaceOpacityChange
+                          : activeTool === 'eraser'
+                            ? onEraserOpacityChange
+                            : onBrushOpacityChange
+                    }
+                    className={styles.rangeSlider}
+                    data-testid={activeTool === 'eraser' ? 'eraser-opacity-slider' : 'brush-opacity-slider'}
+                  />
+                  <span className={styles.sliderValueText}>
+                    {activeTool === 'pencil'
+                      ? pencilOpacity
+                      : activeTool === 'color-replacement'
+                        ? colorReplaceOpacity
+                        : activeTool === 'eraser'
+                          ? eraserOpacity
+                          : brushOpacity}
+                    %
+                  </span>
+                </div>
+              </>
+            )}
 
             {/* Brush-specific: Flow & Blend Mode */}
             {activeTool === 'brush' && (
@@ -3499,8 +3839,67 @@ export function ContextualToolbar({
               </>
             )}
 
+            {/* Background Eraser specific: Tolerance, Sampling, Limits, Protect FG */}
+            {activeTool === 'background-eraser' && (
+              <>
+                <div className={styles.vDivider} aria-hidden="true" />
+                <div className={styles.sliderGroup} title="Background Color Tolerance (%)">
+                  <span className={styles.inputLabel}>Tol:</span>
+                  <input
+                    type="range"
+                    min="1"
+                    max="100"
+                    value={bgEraserTolerance}
+                    onChange={onBgEraserToleranceChange}
+                    className={styles.rangeSlider}
+                    data-testid="bg-eraser-tolerance-slider"
+                  />
+                  <span className={styles.sliderValueText}>{bgEraserTolerance}%</span>
+                </div>
+
+                <div className={styles.vDivider} aria-hidden="true" />
+                <div className={styles.inputFieldGroup} title="Sampling Mode">
+                  <span className={styles.inputLabel}>Sample:</span>
+                  <select
+                    value={bgEraserSampling}
+                    onChange={(e) => onBgEraserSamplingChange?.(e.target.value)}
+                    className={styles.selectInput}
+                    data-testid="bg-eraser-sampling-select"
+                  >
+                    <option value="continuous">Continuous</option>
+                    <option value="once">Once</option>
+                    <option value="background">Background Swatch</option>
+                  </select>
+                </div>
+
+                <div className={styles.inputFieldGroup} title="Edge Limits">
+                  <span className={styles.inputLabel}>Limits:</span>
+                  <select
+                    value={bgEraserLimits}
+                    onChange={(e) => onBgEraserLimitsChange?.(e.target.value)}
+                    className={styles.selectInput}
+                    data-testid="bg-eraser-limits-select"
+                  >
+                    <option value="contiguous">Contiguous</option>
+                    <option value="discontiguous">Discontiguous</option>
+                    <option value="find-edges">Find Edges</option>
+                  </select>
+                </div>
+
+                <label className={styles.checkboxLabel} title="Protect Foreground Swatch Color">
+                  <input
+                    type="checkbox"
+                    checked={bgEraserProtectFg}
+                    onChange={(e) => onBgEraserProtectFgChange?.(e.target.checked)}
+                    data-testid="bg-eraser-protect-fg"
+                  />
+                  <span>Protect FG</span>
+                </label>
+              </>
+            )}
+
             {/* Foreground Color Swatch (Brush, Pencil, Color Replacement) */}
-            {activeTool !== 'eraser' && (
+            {activeTool !== 'eraser' && activeTool !== 'background-eraser' && (
               <>
                 <div className={styles.vDivider} aria-hidden="true" />
                 <div
@@ -3536,6 +3935,174 @@ export function ContextualToolbar({
                 >
                   <RotateCcw size={12} />
                   <span>Reset Eraser</span>
+                </button>
+              </>
+            )}
+          </>
+        )}
+
+        {/* ===================================================================
+            14b. MAGIC ERASER CONTEXTUAL CONTROLS
+            =================================================================== */}
+        {effectiveView === 'magic-eraser' && (
+          <>
+            <div className={styles.toolBadge} data-testid="contextual-tool-badge">
+              <MagicEraserIcon size={14} className={styles.toolBadgeIcon} />
+              <span>Magic Eraser</span>
+            </div>
+
+            <div className={styles.sliderGroup} title="Color Tolerance (%)">
+              <span className={styles.inputLabel}>Tolerance:</span>
+              <input
+                type="range"
+                min="1"
+                max="100"
+                value={magicEraserTolerance}
+                onChange={onMagicEraserToleranceChange}
+                className={styles.rangeSlider}
+                data-testid="magic-eraser-tolerance-slider"
+              />
+              <span className={styles.sliderValueText}>{magicEraserTolerance}%</span>
+            </div>
+
+            <div className={styles.vDivider} aria-hidden="true" />
+
+            <div className={styles.sliderGroup} title="Eraser Opacity (%)">
+              <span className={styles.inputLabel}>Opacity:</span>
+              <input
+                type="range"
+                min="1"
+                max="100"
+                value={magicEraserOpacity}
+                onChange={onMagicEraserOpacityChange}
+                className={styles.rangeSlider}
+                data-testid="magic-eraser-opacity-slider"
+              />
+              <span className={styles.sliderValueText}>{magicEraserOpacity}%</span>
+            </div>
+
+            <div className={styles.vDivider} aria-hidden="true" />
+
+            <div className={styles.sliderGroup} title="Edge Feather (px)">
+              <span className={styles.inputLabel}>Feather:</span>
+              <input
+                type="range"
+                min="0"
+                max="20"
+                value={magicEraserFeather}
+                onChange={onMagicEraserFeatherChange}
+                className={styles.rangeSlider}
+                data-testid="magic-eraser-feather-slider"
+              />
+              <span className={styles.sliderValueText}>{magicEraserFeather}px</span>
+            </div>
+
+            <div className={styles.vDivider} aria-hidden="true" />
+
+            <label className={styles.checkboxLabel} title="Erase only adjacent pixels of similar color">
+              <input
+                type="checkbox"
+                checked={magicEraserContiguous}
+                onChange={(e) => onMagicEraserContiguousChange?.(e.target.checked)}
+                data-testid="magic-eraser-contiguous"
+              />
+              <span>Contiguous</span>
+            </label>
+
+            <label className={styles.checkboxLabel} title="Smooth anti-aliased boundary edges">
+              <input
+                type="checkbox"
+                checked={magicEraserAntiAlias}
+                onChange={(e) => onMagicEraserAntiAliasChange?.(e.target.checked)}
+                data-testid="magic-eraser-antialias"
+              />
+              <span>Anti-Alias</span>
+            </label>
+
+            <label className={styles.checkboxLabel} title="Sample colors across all visible layers">
+              <input
+                type="checkbox"
+                checked={magicEraserSampleAllLayers}
+                onChange={(e) => onMagicEraserSampleAllLayersChange?.(e.target.checked)}
+                data-testid="magic-eraser-sample-all"
+              />
+              <span>All Layers</span>
+            </label>
+          </>
+        )}
+
+        {/* ===================================================================
+            14c. SMART BACKGROUND REMOVER CONTEXTUAL CONTROLS
+            =================================================================== */}
+        {effectiveView === 'smart-bg-remover' && (
+          <>
+            <div className={styles.toolBadge} data-testid="contextual-tool-badge">
+              <SmartBgRemoveIcon size={14} className={styles.toolBadgeIcon} />
+              <span>Smart BG Remover</span>
+            </div>
+
+            <button
+              type="button"
+              className={styles.applyBtn}
+              disabled={smartBgProcessing || !selectedLayer || selectedLayer.type !== 'image' || selectedLayer.locked}
+              onClick={onRunSmartBgRemove}
+              title="Detect subject and create non-destructive background removal mask"
+              data-testid="smart-bg-run-btn"
+            >
+              <span>{smartBgProcessing ? 'Processing...' : selectedLayer?.mask ? 'Re-run Cutout' : 'Remove Background'}</span>
+            </button>
+
+            <div className={styles.vDivider} aria-hidden="true" />
+
+            <div className={styles.sliderGroup} title="Edge Refinement (Guided Filter Strength)">
+              <span className={styles.inputLabel}>Edge Refine:</span>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={smartBgEdgeRefine}
+                onChange={onSmartBgEdgeRefineChange}
+                className={styles.rangeSlider}
+                data-testid="smart-bg-refine-slider"
+              />
+              <span className={styles.sliderValueText}>{smartBgEdgeRefine}%</span>
+            </div>
+
+            {selectedLayer?.mask && (
+              <>
+                <div className={styles.vDivider} aria-hidden="true" />
+                <button
+                  type="button"
+                  className={styles.actionBtnCancel}
+                  onClick={onToggleLayerMaskEnabled}
+                  data-testid="smart-bg-toggle-mask-btn"
+                >
+                  <span>{selectedLayer.mask.enabled ? 'Compare Original' : 'Enable Mask'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.actionBtnCancel}
+                  onClick={onInvertLayerMask}
+                  data-testid="smart-bg-invert-mask-btn"
+                >
+                  <span>Invert Mask</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.actionBtnCancel}
+                  onClick={onApplyLayerMask}
+                  data-testid="smart-bg-apply-mask-btn"
+                >
+                  <span>Apply Mask</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.actionBtnCancel}
+                  onClick={() => onDeleteLayerMask?.(selectedLayer.id)}
+                  data-testid="smart-bg-restore-btn"
+                >
+                  <RotateCcw size={12} />
+                  <span>Restore Bg</span>
                 </button>
               </>
             )}

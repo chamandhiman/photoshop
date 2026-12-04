@@ -4,7 +4,7 @@ import {
   getLineEndpointsInLayer,
   getCustomShapePreset,
   parseNormalizedSvgPathToVectorPoints,
-} from './shapeGeometry';
+} from './shapeGeometry.js';
 
 /**
  * Vector Path Utilities for Photoshop-style Pen Tool & Vector Shape Node Editing
@@ -409,4 +409,66 @@ export function isPointInPolygon(px, py, polygon) {
   }
   return inside;
 }
+
+function perpDistance(pt, lineStart, lineEnd) {
+  const dx = lineEnd.x - lineStart.x;
+  const dy = lineEnd.y - lineStart.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(pt.x - lineStart.x, pt.y - lineStart.y);
+  const t = Math.max(0, Math.min(1, ((pt.x - lineStart.x) * dx + (pt.y - lineStart.y) * dy) / lenSq));
+  return Math.hypot(pt.x - (lineStart.x + t * dx), pt.y - (lineStart.y + t * dy));
+}
+
+function rdpSimplify(pts, epsilon) {
+  if (pts.length <= 2) return pts;
+  let maxDist = 0;
+  let index = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const d = perpDistance(pts[i], pts[0], pts[pts.length - 1]);
+    if (d > maxDist) {
+      maxDist = d;
+      index = i;
+    }
+  }
+  if (maxDist > epsilon) {
+    const left = rdpSimplify(pts.slice(0, index + 1), epsilon);
+    const right = rdpSimplify(pts.slice(index), epsilon);
+    return [...left.slice(0, -1), ...right];
+  }
+  return [pts[0], pts[pts.length - 1]];
+}
+
+/**
+ * Simplifies raw freehand pointer samples via Ramer-Douglas-Peucker and fits
+ * smooth cubic Bézier handles (cp1, cp2) for editable freeform curves & threads.
+ */
+export function simplifyAndSmoothFreehandPoints(rawPoints, tolerance = 5, tension = 0.28) {
+  if (!Array.isArray(rawPoints) || rawPoints.length < 2) return rawPoints || [];
+  const simplified = rdpSimplify(rawPoints, tolerance);
+  if (simplified.length <= 2) {
+    return simplified.map((p, idx) => ({
+      id: p.id || `free-${Date.now()}-${idx}`,
+      x: Math.round(p.x),
+      y: Math.round(p.y),
+      type: 'corner',
+    }));
+  }
+
+  return simplified.map((pt, i) => {
+    const prev = simplified[Math.max(0, i - 1)];
+    const next = simplified[Math.min(simplified.length - 1, i + 1)];
+    const tx = (next.x - prev.x) * tension;
+    const ty = (next.y - prev.y) * tension;
+    const isEndpoint = i === 0 || i === simplified.length - 1;
+    return {
+      id: pt.id || `free-${Date.now()}-${i}`,
+      x: Math.round(pt.x),
+      y: Math.round(pt.y),
+      type: isEndpoint ? 'corner' : 'smooth',
+      cp1: i > 0 ? { x: Math.round(pt.x - tx), y: Math.round(pt.y - ty) } : undefined,
+      cp2: i < simplified.length - 1 ? { x: Math.round(pt.x + tx), y: Math.round(pt.y + ty) } : undefined,
+    };
+  });
+}
+
 

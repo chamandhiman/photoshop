@@ -103,8 +103,8 @@
 }
 
 .guideLineHorizontalSelected {
-  background: #ffffff !important;
-  box-shadow: 0 0 3px #ffffff !important;
+  background: #38bdf8 !important;
+  box-shadow: 0 0 4px rgba(56, 189, 248, 0.85) !important;
 }
 
 /* Vertical Guide */
@@ -129,8 +129,8 @@
 }
 
 .guideLineVerticalSelected {
-  background: #ffffff !important;
-  box-shadow: 0 0 3px #ffffff !important;
+  background: #38bdf8 !important;
+  box-shadow: 0 0 4px rgba(56, 189, 248, 0.85) !important;
 }
 
 /* Tooltip Badge displaying coordinates while dragging */

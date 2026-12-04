@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
   LayoutGrid,
   X,
   Search,
   Image as ImageIcon,
   Shapes,
   Sparkles,
-  Type,
   Plug,
   Clock,
   Heart,
@@ -19,11 +20,6 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import {
-  GOOGLE_FONTS,
-  matchesFontQuery,
-  loadGoogleFont,
-} from '../utils/googleFonts';
-import {
   PHOTO_CATEGORIES,
   ICONIFY_COLLECTIONS,
   ICON_CATEGORIES,
@@ -31,7 +27,8 @@ import {
   ILLUSTRATION_CATEGORIES,
   ILLUSTRATION_ASSETS,
   PLUGIN_INTEGRATIONS,
-  fetchUnsplashPhotos,
+  getActivePhotoProvider,
+  fetchPhotos,
   searchIconifyIcons,
   fetchIconifySvgAsset,
   getLastAssetsCategory,
@@ -40,10 +37,26 @@ import {
   toggleFavoriteAsset,
   getRecentAssets,
   recordRecentAsset,
-  getRecentFonts,
-  recordRecentFont,
 } from '../utils/assetsService';
 import styles from './AssetsOverlay.module.css';
+
+const PHOTOS_PER_PAGE = 6;
+
+function buildPaginationItems(currentPage, totalPages) {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages = [1];
+  const left = Math.max(2, currentPage - 1);
+  const right = Math.min(totalPages - 1, currentPage + 1);
+  if (left > 2) pages.push('ellipsis-left');
+  for (let p = left; p <= right; p += 1) {
+    pages.push(p);
+  }
+  if (right < totalPages - 1) pages.push('ellipsis-right');
+  pages.push(totalPages);
+  return pages;
+}
 
 const TOP_TABS = [
   { id: 'all', label: 'All', icon: Layers },
@@ -51,7 +64,6 @@ const TOP_TABS = [
   { id: 'icons', label: 'Icons', icon: Sparkles },
   { id: 'shapes', label: 'Shapes', icon: Shapes },
   { id: 'illustrations', label: 'Illustrations', icon: Sparkles },
-  { id: 'fonts', label: 'Fonts', icon: Type },
   { id: 'plugins', label: 'Plugins', icon: Plug },
 ];
 
@@ -132,16 +144,39 @@ function renderIllustrationPreviewSvg(illus) {
   );
 }
 
+function renderIconPreviewSvg(icon) {
+  if (!icon || !Array.isArray(icon.elements) || icon.elements.length === 0) {
+    return null;
+  }
+  return (
+    <svg viewBox={icon.viewBox || '0 0 24 24'} className={styles.iconThumb} aria-hidden="true">
+      {icon.elements.map((el, idx) => {
+        const Tag = el.tag;
+        const attrs = { ...el.attrs };
+        if (!icon.isMultiColor && !attrs.fill && !attrs.stroke) {
+          attrs.fill = 'currentColor';
+        }
+        return <Tag key={idx} {...attrs} />;
+      })}
+    </svg>
+  );
+}
+
 let lastAssetsModalPos = null;
 
 export function AssetsOverlay({
   isOpen,
   onClose,
   onInsertAsset,
-  onApplyFont,
   selectedShapeCount = 0,
+  defaultTab = 'photos',
 }) {
-  const [activeTab, setActiveTab] = useState(() => getLastAssetsCategory());
+  const activePhotoProvider = useMemo(() => getActivePhotoProvider(), []);
+  const [activeTab, setActiveTab] = useState(() => {
+    if (defaultTab && defaultTab !== 'fonts') return defaultTab;
+    const last = getLastAssetsCategory();
+    return last && last !== 'fonts' ? last : 'photos';
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [sidebarMode, setSidebarMode] = useState('browse'); // 'browse' | 'recent' | 'favorites'
@@ -149,12 +184,13 @@ export function AssetsOverlay({
   const [isDraggingAsset, setIsDraggingAsset] = useState(false);
   const [insertingKey, setInsertingKey] = useState(null);
 
-  // Photos state
+  // Photos state (powered by active PhotoProvider: DemoPhotoProvider offline / UnsplashPhotoProvider ready)
   const [photoCat, setPhotoCat] = useState('all');
   const [photoOrientation, setPhotoOrientation] = useState('');
   const [photos, setPhotos] = useState([]);
   const [photoPage, setPhotoPage] = useState(1);
   const [photoTotalPages, setPhotoTotalPages] = useState(1);
+  const [photoTotalCount, setPhotoTotalCount] = useState(0);
   const [photosLoading, setPhotosLoading] = useState(false);
   const [photosError, setPhotosError] = useState(null);
   const [photosRetryNonce, setPhotosRetryNonce] = useState(0);
@@ -171,17 +207,14 @@ export function AssetsOverlay({
   const [icons, setIcons] = useState([]);
   const [iconsLoading, setIconsLoading] = useState(false);
   const [iconsError, setIconsError] = useState(null);
+  const [iconsRetryNonce, setIconsRetryNonce] = useState(0);
 
   // Illustrations state
   const [illusCategory, setIllusCategory] = useState('all');
 
-  // Fonts state
-  const [fontSection, setFontSection] = useState('all');
-
   // Persisted lists
   const [favorites, setFavorites] = useState(() => getFavoriteAssets());
   const [recentAssets, setRecentAssets] = useState(() => getRecentAssets());
-  const [recentFonts, setRecentFonts] = useState(() => getRecentFonts());
 
   const searchInputRef = useRef(null);
   const photoAbortRef = useRef(null);
@@ -196,17 +229,28 @@ export function AssetsOverlay({
     setLastAssetsCategory(tabId);
   };
 
-  // Focus search input when opening & refresh persisted lists
+  // Sync default tab & refresh persisted lists when opening; listen for canvas drop updates
   useEffect(() => {
     if (!isOpen) return;
+    if (defaultTab && defaultTab !== 'fonts') {
+      setActiveTab(defaultTab);
+      setSidebarMode('browse');
+      setSelectedItem(null);
+      setLastAssetsCategory(defaultTab);
+    }
     setFavorites(getFavoriteAssets());
     setRecentAssets(getRecentAssets());
-    setRecentFonts(getRecentFonts());
     setIsDraggingAsset(false);
     setTimeout(() => {
       searchInputRef.current?.focus();
     }, 30);
-  }, [isOpen]);
+  }, [isOpen, defaultTab]);
+
+  useEffect(() => {
+    const syncRecent = () => setRecentAssets(getRecentAssets());
+    window.addEventListener('assets-recent-updated', syncRecent);
+    return () => window.removeEventListener('assets-recent-updated', syncRecent);
+  }, []);
 
   // Escape key closes overlay
   useEffect(() => {
@@ -230,7 +274,7 @@ export function AssetsOverlay({
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Fetch Unsplash photos when on Photos or All tab
+  // Fetch photos from active PhotoProvider when filters or page change
   useEffect(() => {
     if (!isOpen) return;
     if (activeTab !== 'photos' && activeTab !== 'all') return;
@@ -247,31 +291,34 @@ export function AssetsOverlay({
 
     setPhotosLoading(true);
     setPhotosError(null);
-    setPhotoPage(1);
 
-    fetchUnsplashPhotos({
+    fetchPhotos({
       query: debouncedQuery,
+      category: activeTab === 'photos' ? photoCat : 'all',
       categoryQuery: catQuery,
       orientation: activeTab === 'photos' ? photoOrientation : '',
-      page: 1,
-      perPage: activeTab === 'all' ? 9 : 24,
+      page: activeTab === 'photos' ? photoPage : 1,
+      perPage: activeTab === 'all' ? 6 : PHOTOS_PER_PAGE,
       signal: controller.signal,
     })
       .then((res) => {
         setPhotos(res.results || []);
         setPhotoTotalPages(res.totalPages || 1);
+        setPhotoTotalCount(typeof res.total === 'number' ? res.total : (res.results || []).length);
       })
       .catch((err) => {
         if (err.name === 'AbortError') return;
         setPhotos([]);
-        setPhotosError(err.message || 'Unable to load Unsplash photos.');
+        setPhotoTotalCount(0);
+        setPhotoTotalPages(1);
+        setPhotosError(err.message || 'Unable to load photos.');
       })
       .finally(() => {
         if (!controller.signal.aborted) setPhotosLoading(false);
       });
 
     return () => controller.abort();
-  }, [isOpen, activeTab, sidebarMode, debouncedQuery, photoCat, photoOrientation, photosRetryNonce]);
+  }, [isOpen, activeTab, sidebarMode, debouncedQuery, photoCat, photoOrientation, photoPage, photosRetryNonce]);
 
   const handleRetryPhotos = useCallback(() => {
     setPhotosError(null);
@@ -339,27 +386,26 @@ export function AssetsOverlay({
     window.addEventListener('pointerup', handleUp);
   }, [clampModalPos]);
 
-  const handleLoadMorePhotos = async () => {
-    if (photosLoading || photoPage >= photoTotalPages) return;
-    const nextPage = photoPage + 1;
-    const catObj = PHOTO_CATEGORIES.find((c) => c.id === photoCat);
-    setPhotosLoading(true);
-    try {
-      const res = await fetchUnsplashPhotos({
-        query: debouncedQuery,
-        categoryQuery: catObj?.query || '',
-        orientation: photoOrientation,
-        page: nextPage,
-        perPage: 24,
-      });
-      setPhotos((prev) => [...prev, ...(res.results || [])]);
+  const handlePhotoPageChange = useCallback(
+    (nextPage) => {
+      if (photosLoading || nextPage < 1 || nextPage > photoTotalPages || nextPage === photoPage) {
+        return;
+      }
       setPhotoPage(nextPage);
-    } catch (err) {
-      setPhotosError(err.message || 'Failed to load more photos.');
-    } finally {
-      setPhotosLoading(false);
-    }
-  };
+      setSelectedItem(null);
+    },
+    [photosLoading, photoPage, photoTotalPages]
+  );
+
+  const handleResetPhotoFilters = useCallback(() => {
+    setSearchQuery('');
+    setDebouncedQuery('');
+    setPhotoCat('all');
+    setPhotoOrientation('');
+    setPhotoPage(1);
+    setSidebarMode('browse');
+    setSelectedItem(null);
+  }, []);
 
   // Fetch Iconify icons when on Icons or All tab
   useEffect(() => {
@@ -398,7 +444,11 @@ export function AssetsOverlay({
       });
 
     return () => controller.abort();
-  }, [isOpen, activeTab, sidebarMode, debouncedQuery, iconCollection, iconStyle, iconCatQuery]);
+  }, [isOpen, activeTab, sidebarMode, debouncedQuery, iconCollection, iconStyle, iconCatQuery, iconsRetryNonce]);
+
+  const handleRetryIcons = useCallback(() => {
+    setIconsRetryNonce((n) => n + 1);
+  }, []);
 
   // Filtered Shapes
   const filteredShapes = useMemo(() => {
@@ -425,21 +475,6 @@ export function AssetsOverlay({
       return catOk && qOk;
     });
   }, [searchQuery, illusCategory]);
-
-  // Filtered Fonts (reusing googleFonts.js)
-  const filteredFonts = useMemo(() => {
-    const q = searchQuery.trim();
-    const seen = new Set();
-    const out = [];
-    for (const font of GOOGLE_FONTS) {
-      if (seen.has(font.name)) continue;
-      if (fontSection !== 'all' && font.section !== fontSection) continue;
-      if (!matchesFontQuery(font, q)) continue;
-      seen.add(font.name);
-      out.push(font);
-    }
-    return out.slice(0, 80);
-  }, [searchQuery, fontSection]);
 
   const favoriteKeySet = useMemo(() => new Set(favorites.map((f) => f.key)), [favorites]);
 
@@ -472,14 +507,8 @@ export function AssetsOverlay({
           };
         }
 
-        if (payload.assetType === 'font') {
-          loadGoogleFont(payload.name);
-          setRecentFonts(recordRecentFont(payload.name));
-          onApplyFont?.(payload.name);
-        } else {
-          setRecentAssets(recordRecentAsset(asset));
-          await onInsertAsset?.(payload, options);
-        }
+        setRecentAssets(recordRecentAsset(asset));
+        await onInsertAsset?.(payload, options);
         onClose?.();
       } catch (err) {
         console.error('[AssetsOverlay] Failed to insert asset:', err);
@@ -488,7 +517,7 @@ export function AssetsOverlay({
         setInsertingKey(null);
       }
     },
-    [onInsertAsset, onApplyFont, onClose]
+    [onInsertAsset, onClose]
   );
 
   // Drag start handler: hide overlay pointer events so user can drop directly on canvas
@@ -537,49 +566,87 @@ export function AssetsOverlay({
   const renderPhotoCard = (photo) => {
     const isFav = favoriteKeySet.has(photo.key);
     const isSel = selectedItem?.key === photo.key;
+    const isDemoPhoto = photo.isDemo !== false && photo.providerId !== 'unsplash';
+    const rawCredit = photo.photographerName || 'Demo Studio';
+    const cleanCreditName = rawCredit.replace(/\s*\(Sample\)$/i, '').trim() || rawCredit;
     return (
       <div
         key={photo.key}
-        className={`${styles.photoCard} ${isSel ? styles.cardSelected : ''}`}
+        role="button"
+        tabIndex={0}
+        className={`${styles.photoCard} ${isSel ? styles.photoCardSelected : ''}`}
         draggable
         onDragStart={(e) => handleAssetDragStart(e, photo)}
         onDragEnd={handleAssetDragEnd}
-        onClick={() => prepareAndInsertAsset(photo)}
+        onClick={() => setSelectedItem(photo)}
         onDoubleClick={() => prepareAndInsertAsset(photo, { center: true })}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            prepareAndInsertAsset(photo, { center: true });
+          } else if (e.key === ' ') {
+            e.preventDefault();
+            setSelectedItem(photo);
+          }
+        }}
         data-testid={`asset-photo-${photo.id}`}
-        title={`${photo.title} by ${photo.photographerName}`}
+        data-selected={isSel ? 'true' : 'false'}
+        title={`${photo.title || 'Sample Photo'} — Click to select, double-click or drag to insert`}
       >
-        <img
-          src={photo.thumbUrl}
-          alt={photo.alt || 'Unsplash photo'}
-          loading="lazy"
-          className={styles.photoThumb}
-        />
-        <button
-          type="button"
-          className={`${styles.favBtn} ${isFav ? styles.favBtnActive : ''}`}
-          onClick={(e) => handleToggleFav(e, photo)}
-          title={isFav ? 'Remove from Favorites' : 'Save to Favorites'}
-          aria-label="Toggle Favorite"
-          data-testid={`fav-btn-${photo.key}`}
-        >
-          <Heart size={13} fill={isFav ? 'currentColor' : 'none'} />
-        </button>
-        {isSel && (
-          <span className={styles.selectedCheck}>
-            <Check size={12} />
-          </span>
-        )}
-        <div className={styles.photoAttribution}>
-          <a
-            href={photo.photographerUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className={styles.attrLink}
+        <div className={styles.photoThumbWrap}>
+          <img
+            src={photo.thumbUrl}
+            alt={photo.alt || photo.title || 'Sample photo'}
+            decoding="async"
+            className={styles.photoThumb}
+            draggable={false}
+          />
+          <button
+            type="button"
+            className={`${styles.favBtn} ${isFav ? styles.favBtnActive : ''}`}
+            onClick={(e) => handleToggleFav(e, photo)}
+            title={isFav ? 'Remove from Favorites' : 'Save to Favorites'}
+            aria-label="Toggle Favorite"
+            data-testid={`fav-btn-${photo.key}`}
           >
-            {photo.photographerName}
-          </a>
+            <Heart size={13} fill={isFav ? 'currentColor' : 'none'} />
+          </button>
+          {isSel && (
+            <span
+              className={styles.selectedCheck}
+              data-testid={`photo-selected-check-${photo.id}`}
+              aria-label="Selected photo"
+            >
+              <Check size={12} strokeWidth={3} />
+            </span>
+          )}
+        </div>
+        <div className={styles.photoAttributionBar}>
+          <span className={styles.photoCardTitle} title={photo.title}>
+            {photo.title}
+          </span>
+          {isDemoPhoto ? (
+            <span
+              className={styles.photoSampleCredit}
+              title="Illustrative demo photographer credit for local sample image"
+            >
+              Demo sample · {cleanCreditName}
+            </span>
+          ) : (
+            <span className={styles.photoSampleCredit}>
+              Photo by{' '}
+              <a
+                href={photo.photographerUrl || 'https://unsplash.com'}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className={styles.attrLink}
+              >
+                {cleanCreditName}
+              </a>{' '}
+              on Unsplash
+            </span>
+          )}
         </div>
       </div>
     );
@@ -588,24 +655,30 @@ export function AssetsOverlay({
   const renderIconCard = (icon) => {
     const isFav = favoriteKeySet.has(icon.key);
     const isSel = selectedItem?.key === icon.key;
+    const svgPreview = renderIconPreviewSvg(icon);
+    if (!svgPreview) return null;
     return (
       <div
         key={icon.key}
+        role="button"
+        tabIndex={0}
         className={`${styles.iconCard} ${isSel ? styles.cardSelected : ''}`}
         draggable
         onDragStart={(e) => handleAssetDragStart(e, icon)}
         onDragEnd={handleAssetDragEnd}
-        onClick={() => prepareAndInsertAsset(icon)}
+        onClick={() => setSelectedItem(icon)}
         onDoubleClick={() => prepareAndInsertAsset(icon, { center: true })}
-        title={`${icon.name} (${icon.collectionName})`}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setSelectedItem(icon);
+          }
+        }}
+        title={`${icon.title || icon.name} (${icon.collectionName})`}
+        data-selected={isSel ? 'true' : 'false'}
         data-testid={`asset-icon-${icon.id}`}
       >
-        <img
-          src={icon.previewUrl}
-          alt={icon.name}
-          loading="lazy"
-          className={styles.iconThumb}
-        />
+        {svgPreview}
         <span className={styles.iconLabel}>{icon.name}</span>
         <button
           type="button"
@@ -724,11 +797,14 @@ export function AssetsOverlay({
               <LayoutGrid size={16} />
             </div>
             <h2 className={styles.headerTitle}>Assets</h2>
+            <span className={styles.dragWindowPill}>
+              Drag to move Assets window (Double-click to center)
+            </span>
             {selectedShapeCount > 0 && (
               <span className={styles.shapeFillBanner} data-testid="shape-fill-hint">
                 {selectedShapeCount === 1
-                  ? 'Tip: Click or drag a photo to fill the selected shape'
-                  : `Tip: Click or drag a photo to fill ${selectedShapeCount} selected shapes`}
+                  ? 'Tip: Select or drag a photo to fill the selected shape'
+                  : `Tip: Select or drag a photo to fill ${selectedShapeCount} selected shapes`}
               </span>
             )}
           </div>
@@ -789,16 +865,16 @@ export function AssetsOverlay({
               className={styles.searchInput}
               placeholder={
                 activeTab === 'photos'
-                  ? 'Search photos on Unsplash...'
+                  ? activePhotoProvider.searchPlaceholder
                   : activeTab === 'icons'
                     ? 'Search Iconify icons (e.g. home, arrow, user)...'
-                    : activeTab === 'fonts'
-                      ? 'Search fonts by name, language (Hindi, Punjabi), script...'
-                      : 'Search assets...'
+                    : 'Search assets...'
               }
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
+                setPhotoPage(1);
+                setSelectedItem(null);
                 if (sidebarMode !== 'browse') setSidebarMode('browse');
               }}
               onKeyDown={(e) => {
@@ -811,8 +887,13 @@ export function AssetsOverlay({
               <button
                 type="button"
                 className={styles.clearSearchBtn}
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setPhotoPage(1);
+                  setSelectedItem(null);
+                }}
                 aria-label="Clear search"
+                data-testid="assets-clear-search-btn"
               >
                 <X size={13} />
               </button>
@@ -823,7 +904,12 @@ export function AssetsOverlay({
             <div className={styles.photoRightMeta}>
               <select
                 value={photoOrientation}
-                onChange={(e) => setPhotoOrientation(e.target.value)}
+                onChange={(e) => {
+                  setPhotoOrientation(e.target.value);
+                  setPhotoPage(1);
+                  setSelectedItem(null);
+                  if (sidebarMode !== 'browse') setSidebarMode('browse');
+                }}
                 className={styles.filterSelect}
                 aria-label="Filter by orientation"
                 data-testid="photos-orientation-select"
@@ -834,15 +920,26 @@ export function AssetsOverlay({
                   </option>
                 ))}
               </select>
-              <a
-                href="https://unsplash.com/?utm_source=image_convert&utm_medium=referral"
-                target="_blank"
-                rel="noopener noreferrer"
-                className={styles.unsplashCredit}
-              >
-                Powered by <strong>Unsplash</strong>
-                <ExternalLink size={11} />
-              </a>
+              {activePhotoProvider.isDemo ? (
+                <span
+                  className={styles.demoLibraryBadge}
+                  data-testid="photo-provider-badge"
+                  title={activePhotoProvider.attributionDisclaimer}
+                >
+                  DEMO PHOTO LIBRARY
+                </span>
+              ) : (
+                <a
+                  href={activePhotoProvider.badgeHref || 'https://unsplash.com'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.unsplashCredit}
+                  data-testid="photo-provider-badge"
+                >
+                  Powered by <strong>Unsplash</strong>
+                  <ExternalLink size={11} />
+                </a>
+              )}
             </div>
           )}
 
@@ -873,12 +970,16 @@ export function AssetsOverlay({
                   <button
                     key={cat.id}
                     type="button"
-                    className={`${styles.sidebarItem} ${sidebarMode === 'browse' && photoCat === cat.id ? styles.sidebarItemActive : ''
-                      }`}
+                    className={`${styles.sidebarItem} ${
+                      sidebarMode === 'browse' && photoCat === cat.id ? styles.sidebarItemActive : ''
+                    }`}
                     onClick={() => {
                       setSidebarMode('browse');
                       setPhotoCat(cat.id);
+                      setPhotoPage(1);
+                      setSelectedItem(null);
                     }}
+                    data-testid={`photo-cat-${cat.id}`}
                   >
                     {cat.label}
                   </button>
@@ -942,25 +1043,6 @@ export function AssetsOverlay({
               </div>
             )}
 
-            {activeTab === 'fonts' && (
-              <div className={styles.sidebarGroup}>
-                {['all', 'General Fonts', 'Indian Languages', 'International Languages'].map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    className={`${styles.sidebarItem} ${sidebarMode === 'browse' && fontSection === sec ? styles.sidebarItemActive : ''
-                      }`}
-                    onClick={() => {
-                      setSidebarMode('browse');
-                      setFontSection(sec);
-                    }}
-                  >
-                    {sec === 'all' ? 'All Fonts' : sec}
-                  </button>
-                ))}
-              </div>
-            )}
-
             {(activeTab === 'all' || activeTab === 'shapes' || activeTab === 'plugins') && (
               <div className={styles.sidebarGroup}>
                 <button
@@ -1002,17 +1084,31 @@ export function AssetsOverlay({
             {/* RECENT OR FAVORITES VIEW */}
             {sidebarMode !== 'browse' && (
               <div className={styles.sectionWrap}>
-                <h3 className={styles.sectionTitle}>
-                  {sidebarMode === 'favorites' ? 'Favorite Assets' : 'Recently Used Assets'}
-                </h3>
+                <div className={styles.photoStatusBar}>
+                  <h3 className={styles.sectionTitle}>
+                    {sidebarMode === 'favorites'
+                      ? `Favorite Assets (${displayedSidebarFavorites.length})`
+                      : activeTab === 'photos'
+                        ? `Recent Photos (${displayedSidebarRecent.length})`
+                        : `Recently Used Assets (${displayedSidebarRecent.length})`}
+                  </h3>
+                  <button
+                    type="button"
+                    className={styles.textLinkBtn}
+                    onClick={() => setSidebarMode('browse')}
+                    data-testid="assets-back-to-browse-btn"
+                  >
+                    Browse All
+                  </button>
+                </div>
                 {(sidebarMode === 'favorites' ? displayedSidebarFavorites : displayedSidebarRecent).length === 0 ? (
-                  <div className={styles.emptyState}>
+                  <div className={styles.emptyState} data-testid="photos-recent-empty">
                     {sidebarMode === 'favorites'
                       ? 'No favorites yet. Click the heart icon on any asset to save it here.'
-                      : 'No recently used assets yet. Insert an asset to see it here.'}
+                      : 'No recently inserted assets yet. Insert a photo to see it here.'}
                   </div>
                 ) : (
-                  <div className={styles.mixedGrid}>
+                  <div className={activeTab === 'photos' ? styles.photosGrid : styles.mixedGrid} data-testid="photos-recent-grid">
                     {(sidebarMode === 'favorites' ? displayedSidebarFavorites : displayedSidebarRecent).map((item) => {
                       if (item.assetType === 'photo') return renderPhotoCard(item);
                       if (item.assetType === 'icon') return renderIconCard(item);
@@ -1061,13 +1157,25 @@ export function AssetsOverlay({
                     <div className={styles.loadingRow}>
                       <Loader2 size={16} className={styles.spinner} /> Loading icons...
                     </div>
+                  ) : iconsError ? (
+                    <div className={styles.errorBanner}>
+                      <AlertCircle size={15} />
+                      <span>{iconsError}</span>
+                      <button type="button" className={styles.retryBtn} onClick={handleRetryIcons} data-testid="icons-retry-btn">
+                        Retry
+                      </button>
+                    </div>
+                  ) : icons.length === 0 ? (
+                    <div className={styles.emptyState}>No icons available for this query.</div>
                   ) : (
                     <div className={styles.iconsGrid}>{icons.slice(0, 16).map(renderIconCard)}</div>
                   )}
                 </div>
 
                 <div className={styles.sectionWrap}>
-                  <h3 className={styles.sectionTitle}>Unsplash Photos</h3>
+                  <h3 className={styles.sectionTitle}>
+                    {activePhotoProvider.isDemo ? 'Demo Photo Library' : 'Unsplash Photos'}
+                  </h3>
                   {photosError ? (
                     <div className={styles.errorBanner}>
                       <AlertCircle size={15} />
@@ -1077,50 +1185,128 @@ export function AssetsOverlay({
                       </button>
                     </div>
                   ) : (
-                    <div className={styles.photosGrid}>{photos.slice(0, 9).map(renderPhotoCard)}</div>
+                    <div className={styles.photosGrid}>{photos.slice(0, 6).map(renderPhotoCard)}</div>
                   )}
                 </div>
               </div>
             )}
 
             {/* PHOTOS TAB */}
-            {sidebarMode === 'browse' && activeTab === 'photos' && (
-              <div className={styles.sectionWrap}>
-                {photosLoading && photos.length === 0 ? (
-                  <div className={styles.photosGrid}>
-                    {Array.from({ length: 9 }).map((_, i) => (
-                      <div key={i} className={styles.photoSkeleton} />
-                    ))}
+            {sidebarMode === 'browse' && activeTab === 'photos' && (() => {
+              const activeCategoryObj = PHOTO_CATEGORIES.find((c) => c.id === photoCat);
+              const orientationLabel = ORIENTATIONS.find((o) => o.id === photoOrientation)?.label || '';
+              const statusPrefix = `${photoTotalCount} ${photoTotalCount === 1 ? 'photo' : 'photos'}`;
+              const statusFilterDesc = [
+                debouncedQuery ? `for "${debouncedQuery}"` : null,
+                photoCat !== 'all' && activeCategoryObj ? `in ${activeCategoryObj.label}` : null,
+                photoOrientation ? `(${orientationLabel})` : null,
+              ]
+                .filter(Boolean)
+                .join(' ');
+              const paginationItems = buildPaginationItems(photoPage, photoTotalPages);
+
+              return (
+                <div className={styles.sectionWrap}>
+                  <div className={styles.photoStatusBar}>
+                    <span className={styles.photoResultSummary} data-testid="photos-result-summary">
+                      {statusPrefix}
+                      {statusFilterDesc ? ` ${statusFilterDesc}` : ''}
+                    </span>
+                    <span className={styles.photoAttributionNote}>
+                      {activePhotoProvider.attributionDisclaimer}
+                    </span>
                   </div>
-                ) : photosError ? (
-                  <div className={styles.errorState} data-testid="photos-error-state">
-                    <AlertCircle size={24} />
-                    <p>{photosError}</p>
-                    <button type="button" className={styles.retryBtn} onClick={handleRetryPhotos} data-testid="photos-retry-btn">
-                      Retry
-                    </button>
-                  </div>
-                ) : photos.length === 0 ? (
-                  <div className={styles.emptyState}>No photos found for &ldquo;{debouncedQuery}&rdquo;.</div>
-                ) : (
-                  <>
-                    <div className={styles.photosGrid}>{photos.map(renderPhotoCard)}</div>
-                    {photoPage < photoTotalPages && (
-                      <div className={styles.loadMoreWrap}>
-                        <button
-                          type="button"
-                          className={styles.loadMoreBtn}
-                          onClick={handleLoadMorePhotos}
-                          disabled={photosLoading}
-                        >
-                          {photosLoading ? 'Loading...' : 'Load More Photos'}
-                        </button>
+
+                  {photosLoading && photos.length === 0 ? (
+                    <div className={styles.photosGrid} data-testid="photos-loading-skeleton">
+                      {Array.from({ length: PHOTOS_PER_PAGE }).map((_, i) => (
+                        <div key={i} className={styles.photoSkeleton} />
+                      ))}
+                    </div>
+                  ) : photosError ? (
+                    <div className={styles.errorState} data-testid="photos-error-state">
+                      <AlertCircle size={24} />
+                      <p>{photosError}</p>
+                      <button type="button" className={styles.retryBtn} onClick={handleRetryPhotos} data-testid="photos-retry-btn">
+                        Retry
+                      </button>
+                    </div>
+                  ) : photos.length === 0 ? (
+                    <div className={styles.emptyState} data-testid="photos-empty-state">
+                      <ImageIcon size={28} />
+                      <p>
+                        {debouncedQuery
+                          ? `No demo photos found matching "${debouncedQuery}".`
+                          : 'No demo photos match the selected filters.'}
+                      </p>
+                      <button
+                        type="button"
+                        className={styles.retryBtn}
+                        onClick={handleResetPhotoFilters}
+                        data-testid="photos-empty-reset-btn"
+                      >
+                        Reset Filters
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className={styles.photosGrid} data-testid="photos-grid">
+                        {photos.map(renderPhotoCard)}
                       </div>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
+
+                      {photoTotalPages > 1 && (
+                        <nav
+                          className={styles.paginationBar}
+                          aria-label="Photo gallery pagination"
+                          data-testid="photos-pagination"
+                        >
+                          <button
+                            type="button"
+                            className={styles.pageNavBtn}
+                            onClick={() => handlePhotoPageChange(photoPage - 1)}
+                            disabled={photoPage <= 1 || photosLoading}
+                            aria-label="Previous page"
+                            data-testid="photos-page-prev"
+                          >
+                            <ChevronLeft size={14} />
+                          </button>
+
+                          {paginationItems.map((item, idx) =>
+                            typeof item === 'string' ? (
+                              <span key={`${item}-${idx}`} className={styles.pageEllipsis}>
+                                &hellip;
+                              </span>
+                            ) : (
+                              <button
+                                key={item}
+                                type="button"
+                                className={`${styles.pageNumBtn} ${item === photoPage ? styles.pageNumBtnActive : ''}`}
+                                onClick={() => handlePhotoPageChange(item)}
+                                aria-current={item === photoPage ? 'page' : undefined}
+                                data-testid={`photos-page-${item}`}
+                              >
+                                {item}
+                              </button>
+                            )
+                          )}
+
+                          <button
+                            type="button"
+                            className={styles.pageNavBtn}
+                            onClick={() => handlePhotoPageChange(photoPage + 1)}
+                            disabled={photoPage >= photoTotalPages || photosLoading}
+                            aria-label="Next page"
+                            data-testid="photos-page-next"
+                          >
+                            <ChevronRight size={14} />
+                          </button>
+                        </nav>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* ICONS TAB */}
             {sidebarMode === 'browse' && activeTab === 'icons' && (
@@ -1132,14 +1318,21 @@ export function AssetsOverlay({
                     ))}
                   </div>
                 ) : iconsError ? (
-                  <div className={styles.errorState}>
+                  <div className={styles.errorState} data-testid="icons-error-state">
                     <AlertCircle size={24} />
                     <p>{iconsError}</p>
+                    <button type="button" className={styles.retryBtn} onClick={handleRetryIcons} data-testid="icons-retry-btn">
+                      Retry
+                    </button>
                   </div>
                 ) : icons.length === 0 ? (
-                  <div className={styles.emptyState}>No icons found. Try a different keyword or collection.</div>
+                  <div className={styles.emptyState} data-testid="icons-empty-state">
+                    No icons found. Try a different keyword or collection.
+                  </div>
                 ) : (
-                  <div className={styles.iconsGrid}>{icons.map(renderIconCard)}</div>
+                  <div className={styles.iconsGrid} data-testid="icons-grid">
+                    {icons.map(renderIconCard)}
+                  </div>
                 )}
               </div>
             )}
@@ -1162,69 +1355,6 @@ export function AssetsOverlay({
                   <div className={styles.emptyState}>No illustrations matching &ldquo;{searchQuery}&rdquo;.</div>
                 ) : (
                   <div className={styles.shapesGrid}>{filteredIllustrations.map(renderIllustrationCard)}</div>
-                )}
-              </div>
-            )}
-
-            {/* FONTS TAB */}
-            {sidebarMode === 'browse' && activeTab === 'fonts' && (
-              <div className={styles.sectionWrap}>
-                {recentFonts.length > 0 && !searchQuery.trim() && (
-                  <div className={styles.recentFontsRow}>
-                    <span className={styles.recentFontsLabel}>Recent:</span>
-                    {recentFonts.slice(0, 6).map((rf) => (
-                      <button
-                        key={rf}
-                        type="button"
-                        className={styles.recentFontChip}
-                        onClick={() =>
-                          prepareAndInsertAsset({ key: `font:${rf}`, assetType: 'font', name: rf })
-                        }
-                      >
-                        {rf}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {filteredFonts.length === 0 ? (
-                  <div className={styles.emptyState}>No fonts found.</div>
-                ) : (
-                  <div className={styles.fontsList}>
-                    {filteredFonts.map((font) => (
-                      <button
-                        key={font.id}
-                        type="button"
-                        className={styles.fontRow}
-                        onMouseEnter={() => loadGoogleFont(font.name)}
-                        onClick={() =>
-                          prepareAndInsertAsset({
-                            key: `font:${font.name}`,
-                            assetType: 'font',
-                            name: font.name,
-                          })
-                        }
-                        data-testid={`asset-font-${font.name}`}
-                      >
-                        <div className={styles.fontRowLeft}>
-                          <span
-                            className={styles.fontRowName}
-                            style={{ fontFamily: `"${font.name}", sans-serif` }}
-                          >
-                            {font.name}
-                          </span>
-                          <span className={styles.fontRowMeta}>
-                            {font.category} • {font.script}
-                          </span>
-                        </div>
-                        <span
-                          className={styles.fontRowSample}
-                          style={{ fontFamily: `"${font.name}", sans-serif` }}
-                        >
-                          {font.sampleText}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
                 )}
               </div>
             )}
@@ -1254,28 +1384,48 @@ export function AssetsOverlay({
                 <Loader2 size={14} className={styles.spinner} /> Inserting asset...
               </span>
             ) : selectedItem ? (
-              <span className={styles.selectedStatus}>1 selected: {selectedItem.title || selectedItem.name}</span>
+              <span className={styles.selectedStatus} data-testid="assets-selected-status">
+                Selected: {selectedItem.title || selectedItem.name}
+                {selectedItem.width && selectedItem.height ? ` (${selectedItem.width}×${selectedItem.height})` : ''}
+              </span>
             ) : (
               <span className={styles.hintStatus}>
-                Click or double-click an asset to insert, or drag directly onto the canvas
+                {activeTab === 'photos'
+                  ? 'Click a photo to select, double-click to insert, or drag onto canvas'
+                  : activeTab === 'icons'
+                    ? 'Click an icon to select, double-click to insert, or drag onto canvas'
+                    : 'Click or double-click an asset to insert, or drag directly onto the canvas'}
               </span>
             )}
           </div>
           <div className={styles.footerActions}>
-            <button type="button" className={styles.cancelBtn} onClick={onClose}>
+            <button
+              type="button"
+              className={styles.cancelBtn}
+              onClick={onClose}
+              data-testid="assets-cancel-btn"
+            >
               Cancel
             </button>
-            {selectedItem && (
+            {(activeTab === 'photos' || activeTab === 'icons' || selectedItem) && (
               <button
                 type="button"
                 className={styles.addBtn}
-                onClick={() => prepareAndInsertAsset(selectedItem)}
+                disabled={!selectedItem || Boolean(insertingKey)}
+                onClick={() =>
+                  selectedItem &&
+                  prepareAndInsertAsset(
+                    selectedItem,
+                    selectedItem.assetType === 'icon' ? { center: true } : {}
+                  )
+                }
+                data-testid="assets-insert-selected-btn"
               >
                 <Plus size={14} />
                 <span>
-                  {selectedShapeCount > 0 && selectedItem.assetType === 'photo'
+                  {selectedShapeCount > 0 && selectedItem?.assetType === 'photo'
                     ? 'Fill Selected Shape'
-                    : 'Add to Canvas'}
+                    : 'Insert Selected'}
                 </span>
               </button>
             )}

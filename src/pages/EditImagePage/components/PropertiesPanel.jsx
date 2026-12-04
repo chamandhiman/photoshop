@@ -28,7 +28,6 @@ import {
   Copy,
   FoldHorizontal,
   Paintbrush,
-  Eraser,
   AlignStartHorizontal,
   AlignCenterHorizontal,
   AlignEndHorizontal,
@@ -44,6 +43,18 @@ import {
   ArrowRightLeft,
 } from 'lucide-react';
 import styles from './PropertiesPanel.module.css';
+import {
+  EraserToolIcon,
+  BackgroundEraserIcon,
+  MagicEraserIcon,
+  SmartBgRemoveIcon,
+} from './LeftToolPanel';
+import {
+  STROKE_TYPE_OPTIONS,
+  STROKE_PATTERN_OPTIONS,
+  DEFAULT_STROKE_GRADIENT,
+  DEFAULT_STROKE_PATTERN,
+} from '../utils/strokeRenderer';
 import { convertShapeLayerToVectorPoints, generateSvgPath } from '../utils/vectorPathUtils';
 import {
   SHAPE_TOOL_IDS,
@@ -409,6 +420,45 @@ export function PropertiesPanel({
   onBrushHardnessChange,
   brushOpacity = 100,
   onBrushOpacityChange,
+  eraserSize = 36,
+  onEraserSizeChange,
+  eraserHardness = 80,
+  onEraserHardnessChange,
+  eraserOpacity = 100,
+  onEraserOpacityChange,
+  bgEraserSize = 40,
+  onBgEraserSizeChange,
+  bgEraserHardness = 75,
+  onBgEraserHardnessChange,
+  bgEraserTolerance = 32,
+  onBgEraserToleranceChange,
+  bgEraserSampling = 'continuous',
+  onBgEraserSamplingChange,
+  bgEraserLimits = 'contiguous',
+  onBgEraserLimitsChange,
+  bgEraserProtectFg = false,
+  onBgEraserProtectFgChange,
+  magicEraserTolerance = 32,
+  onMagicEraserToleranceChange,
+  magicEraserContiguous = true,
+  onMagicEraserContiguousChange,
+  magicEraserAntiAlias = true,
+  onMagicEraserAntiAliasChange,
+  magicEraserFeather = 0,
+  onMagicEraserFeatherChange,
+  magicEraserOpacity = 100,
+  onMagicEraserOpacityChange,
+  magicEraserSampleAllLayers = false,
+  onMagicEraserSampleAllLayersChange,
+  smartBgEdgeRefine = 75,
+  onSmartBgEdgeRefineChange,
+  smartBgProcessing = false,
+  onRunSmartBgRemove,
+  onToggleLayerMaskEnabled,
+  onInvertLayerMask,
+  onApplyLayerMask,
+  onDeleteLayerMask,
+  activeMaskLayerId = null,
   onClearEraser,
   // Shape Props
   onAddShape,
@@ -419,7 +469,7 @@ export function PropertiesPanel({
     starPoints: 5,
     starInnerRadius: 45,
     starOuterRadius: 100,
-    strokeWidth: 3,
+    strokeWidth: 0,
     arrowStart: false,
     arrowEnd: true,
     arrowHeadSize: 16,
@@ -886,17 +936,20 @@ export function PropertiesPanel({
   };
 
   // ---------------------------------------------------------------------------
-  // 6. RENDER: ERASER TOOL
+  // 6. RENDER: ERASER TOOL FAMILY & SMART BACKGROUND REMOVER
   // ---------------------------------------------------------------------------
   const renderEraserSection = () => {
     const eraserPresets = [10, 25, 50, 100];
+    const isEditingMask = Boolean(activeMaskLayerId && selectedLayer?.id === activeMaskLayerId && selectedLayer?.mask);
 
     return (
       <div className={styles.sectionScroll}>
         <div className={styles.panelTitleRow}>
-          <h2 className={styles.panelHeading} data-panel-heading="true">Eraser Tool</h2>
+          <h2 className={styles.panelHeading} data-panel-heading="true">
+            {isEditingMask ? 'Eraser (Mask)' : 'Eraser Tool'}
+          </h2>
           <span className={styles.docTitleBadge}>
-            <Eraser size={11} />
+            <EraserToolIcon size={12} />
             <span>Eraser (E)</span>
           </span>
         </div>
@@ -905,14 +958,14 @@ export function PropertiesPanel({
         <div className={styles.sliderFieldGroup}>
           <div className={styles.sliderLabelRow}>
             <label className={styles.fieldLabel}>Eraser Size</label>
-            <span className={styles.sliderValueBadge}>{brushSize} px</span>
+            <span className={styles.sliderValueBadge}>{eraserSize} px</span>
           </div>
           <input
             type="range"
-            min="4"
-            max="160"
-            value={brushSize}
-            onChange={onBrushSizeChange}
+            min="1"
+            max="200"
+            value={eraserSize}
+            onChange={(e) => onEraserSizeChange?.(Number(e.target.value))}
             className={styles.rangeTrack}
           />
           <div className={styles.brushPresetRow}>
@@ -920,8 +973,8 @@ export function PropertiesPanel({
               <button
                 key={sz}
                 type="button"
-                className={`${styles.brushPresetBtn} ${brushSize === sz ? styles.brushPresetBtnActive : ''}`}
-                onClick={() => onBrushSizeChange?.({ target: { value: sz } })}
+                className={`${styles.brushPresetBtn} ${eraserSize === sz ? styles.brushPresetBtnActive : ''}`}
+                onClick={() => onEraserSizeChange?.(sz)}
               >
                 {sz}px
               </button>
@@ -933,14 +986,14 @@ export function PropertiesPanel({
         <div className={styles.sliderFieldGroup}>
           <div className={styles.sliderLabelRow}>
             <label className={styles.fieldLabel}>Hardness</label>
-            <span className={styles.sliderValueBadge}>{brushHardness}%</span>
+            <span className={styles.sliderValueBadge}>{eraserHardness}%</span>
           </div>
           <input
             type="range"
             min="0"
             max="100"
-            value={brushHardness}
-            onChange={onBrushHardnessChange}
+            value={eraserHardness}
+            onChange={(e) => onEraserHardnessChange?.(Number(e.target.value))}
             className={styles.rangeTrack}
           />
         </div>
@@ -949,14 +1002,14 @@ export function PropertiesPanel({
         <div className={styles.sliderFieldGroup}>
           <div className={styles.sliderLabelRow}>
             <label className={styles.fieldLabel}>Opacity</label>
-            <span className={styles.sliderValueBadge}>{brushOpacity}%</span>
+            <span className={styles.sliderValueBadge}>{eraserOpacity}%</span>
           </div>
           <input
             type="range"
-            min="10"
+            min="1"
             max="100"
-            value={brushOpacity}
-            onChange={onBrushOpacityChange}
+            value={eraserOpacity}
+            onChange={(e) => onEraserOpacityChange?.(Number(e.target.value))}
             className={styles.rangeTrack}
           />
         </div>
@@ -967,11 +1020,302 @@ export function PropertiesPanel({
           <span>Reset Eraser Strokes</span>
         </button>
 
-        {/* Tip */}
         <div className={styles.tipCard}>
-          <Eraser size={15} style={{ color: '#ffffff', flexShrink: 0, marginTop: 2 }} />
+          <EraserToolIcon size={15} style={{ color: '#ffffff', flexShrink: 0, marginTop: 2 }} />
           <p className={styles.tipCardText}>
-            Click and drag on the canvas to erase image areas and reveal transparency beneath.
+            {isEditingMask
+              ? 'Mask target active: dragging hides pixels non-destructively in the active Layer Mask.'
+              : 'Click and drag on an unlocked image layer to erase pixels and reveal transparency beneath.'}
+          </p>
+        </div>
+      </div>
+    );
+  };
+
+  const renderBackgroundEraserSection = () => {
+    const sizePresets = [16, 40, 80, 120];
+    return (
+      <div className={styles.sectionScroll}>
+        <div className={styles.panelTitleRow}>
+          <h2 className={styles.panelHeading} data-panel-heading="true">Background Eraser</h2>
+          <span className={styles.docTitleBadge}>
+            <BackgroundEraserIcon size={12} />
+            <span>Bg Eraser</span>
+          </span>
+        </div>
+
+        <div className={styles.sliderFieldGroup}>
+          <div className={styles.sliderLabelRow}>
+            <label className={styles.fieldLabel}>Brush Size</label>
+            <span className={styles.sliderValueBadge}>{bgEraserSize} px</span>
+          </div>
+          <input
+            type="range"
+            min="2"
+            max="200"
+            value={bgEraserSize}
+            onChange={(e) => onBgEraserSizeChange?.(Number(e.target.value))}
+            className={styles.rangeTrack}
+          />
+          <div className={styles.brushPresetRow}>
+            {sizePresets.map((sz) => (
+              <button
+                key={sz}
+                type="button"
+                className={`${styles.brushPresetBtn} ${bgEraserSize === sz ? styles.brushPresetBtnActive : ''}`}
+                onClick={() => onBgEraserSizeChange?.(sz)}
+              >
+                {sz}px
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className={styles.sliderFieldGroup}>
+          <div className={styles.sliderLabelRow}>
+            <label className={styles.fieldLabel}>Tolerance</label>
+            <span className={styles.sliderValueBadge}>{bgEraserTolerance}%</span>
+          </div>
+          <input
+            type="range"
+            min="1"
+            max="100"
+            value={bgEraserTolerance}
+            onChange={(e) => onBgEraserToleranceChange?.(Number(e.target.value))}
+            className={styles.rangeTrack}
+          />
+        </div>
+
+        <div className={styles.sliderFieldGroup}>
+          <div className={styles.sliderLabelRow}>
+            <label className={styles.fieldLabel}>Hardness</label>
+            <span className={styles.sliderValueBadge}>{bgEraserHardness}%</span>
+          </div>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value={bgEraserHardness}
+            onChange={(e) => onBgEraserHardnessChange?.(Number(e.target.value))}
+            className={styles.rangeTrack}
+          />
+        </div>
+
+        <div className={styles.fieldGroup}>
+          <label className={styles.fieldLabel}>Sampling</label>
+          <select
+            value={bgEraserSampling}
+            onChange={(e) => onBgEraserSamplingChange?.(e.target.value)}
+            className={styles.selectDropdown}
+          >
+            <option value="continuous">Continuous</option>
+            <option value="once">Once (Sample on Click)</option>
+            <option value="background">Background Swatch</option>
+          </select>
+        </div>
+
+        <div className={styles.fieldGroup}>
+          <label className={styles.fieldLabel}>Limits</label>
+          <select
+            value={bgEraserLimits}
+            onChange={(e) => onBgEraserLimitsChange?.(e.target.value)}
+            className={styles.selectDropdown}
+          >
+            <option value="contiguous">Contiguous</option>
+            <option value="discontiguous">Discontiguous</option>
+            <option value="find-edges">Find Edges</option>
+          </select>
+        </div>
+
+        <label className={styles.checkboxOption}>
+          <input
+            type="checkbox"
+            checked={bgEraserProtectFg}
+            onChange={(e) => onBgEraserProtectFgChange?.(e.target.checked)}
+          />
+          <span>Protect Foreground Color</span>
+        </label>
+
+        <div className={styles.tipCard}>
+          <BackgroundEraserIcon size={15} style={{ color: '#ffffff', flexShrink: 0, marginTop: 2 }} />
+          <p className={styles.tipCardText}>
+            Keep the center crosshair (+) over background colors to erase them while protecting sharp subject edges.
+          </p>
+        </div>
+      </div>
+    );
+  };
+
+  const renderMagicEraserSection = () => (
+    <div className={styles.sectionScroll}>
+      <div className={styles.panelTitleRow}>
+        <h2 className={styles.panelHeading} data-panel-heading="true">Magic Eraser</h2>
+        <span className={styles.docTitleBadge}>
+          <MagicEraserIcon size={12} />
+          <span>Magic Eraser</span>
+        </span>
+      </div>
+
+      <div className={styles.sliderFieldGroup}>
+        <div className={styles.sliderLabelRow}>
+          <label className={styles.fieldLabel}>Tolerance</label>
+          <span className={styles.sliderValueBadge}>{magicEraserTolerance}%</span>
+        </div>
+        <input
+          type="range"
+          min="1"
+          max="100"
+          value={magicEraserTolerance}
+          onChange={(e) => onMagicEraserToleranceChange?.(Number(e.target.value))}
+          className={styles.rangeTrack}
+        />
+      </div>
+
+      <div className={styles.sliderFieldGroup}>
+        <div className={styles.sliderLabelRow}>
+          <label className={styles.fieldLabel}>Opacity</label>
+          <span className={styles.sliderValueBadge}>{magicEraserOpacity}%</span>
+        </div>
+        <input
+          type="range"
+          min="1"
+          max="100"
+          value={magicEraserOpacity}
+          onChange={(e) => onMagicEraserOpacityChange?.(Number(e.target.value))}
+          className={styles.rangeTrack}
+        />
+      </div>
+
+      <div className={styles.sliderFieldGroup}>
+        <div className={styles.sliderLabelRow}>
+          <label className={styles.fieldLabel}>Feather</label>
+          <span className={styles.sliderValueBadge}>{magicEraserFeather} px</span>
+        </div>
+        <input
+          type="range"
+          min="0"
+          max="20"
+          value={magicEraserFeather}
+          onChange={(e) => onMagicEraserFeatherChange?.(Number(e.target.value))}
+          className={styles.rangeTrack}
+        />
+      </div>
+
+      <label className={styles.checkboxOption}>
+        <input
+          type="checkbox"
+          checked={magicEraserContiguous}
+          onChange={(e) => onMagicEraserContiguousChange?.(e.target.checked)}
+        />
+        <span>Contiguous Pixels Only</span>
+      </label>
+
+      <label className={styles.checkboxOption}>
+        <input
+          type="checkbox"
+          checked={magicEraserAntiAlias}
+          onChange={(e) => onMagicEraserAntiAliasChange?.(e.target.checked)}
+        />
+        <span>Anti-Aliased Edges</span>
+      </label>
+
+      <label className={styles.checkboxOption}>
+        <input
+          type="checkbox"
+          checked={magicEraserSampleAllLayers}
+          onChange={(e) => onMagicEraserSampleAllLayersChange?.(e.target.checked)}
+        />
+        <span>Sample All Layers</span>
+      </label>
+
+      <div className={styles.tipCard}>
+        <MagicEraserIcon size={15} style={{ color: '#ffffff', flexShrink: 0, marginTop: 2 }} />
+        <p className={styles.tipCardText}>
+          Click any background color area to convert matching pixels to transparency with one click.
+        </p>
+      </div>
+    </div>
+  );
+
+  const renderSmartBgRemoverSection = () => {
+    const canRun = Boolean(selectedLayer && selectedLayer.type === 'image' && !selectedLayer.locked);
+    const hasMask = Boolean(selectedLayer?.mask?.dataUrl);
+
+    return (
+      <div className={styles.sectionScroll}>
+        <div className={styles.panelTitleRow}>
+          <h2 className={styles.panelHeading} data-panel-heading="true">Smart Background Remover</h2>
+          <span className={styles.docTitleBadge}>
+            <SmartBgRemoveIcon size={12} />
+            <span>AI Cutout</span>
+          </span>
+        </div>
+
+        <button
+          type="button"
+          className={styles.primaryActionBtn}
+          disabled={!canRun || smartBgProcessing}
+          onClick={onRunSmartBgRemove}
+          data-testid="panel-smart-bg-run-btn"
+        >
+          <SmartBgRemoveIcon size={14} />
+          <span>{smartBgProcessing ? 'Processing Subject...' : hasMask ? 'Re-run Subject Cutout' : 'Remove Background'}</span>
+        </button>
+
+        <div className={styles.sliderFieldGroup}>
+          <div className={styles.sliderLabelRow}>
+            <label className={styles.fieldLabel}>Edge Refinement</label>
+            <span className={styles.sliderValueBadge}>{smartBgEdgeRefine}%</span>
+          </div>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value={smartBgEdgeRefine}
+            onChange={(e) => onSmartBgEdgeRefineChange?.(Number(e.target.value))}
+            className={styles.rangeTrack}
+          />
+        </div>
+
+        {hasMask && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <button
+              type="button"
+              className={styles.secondaryActionBtn}
+              onClick={onToggleLayerMaskEnabled}
+            >
+              <span>{selectedLayer.mask.enabled ? 'Compare Original Image' : 'Re-enable Subject Mask'}</span>
+            </button>
+            <button
+              type="button"
+              className={styles.secondaryActionBtn}
+              onClick={onInvertLayerMask}
+            >
+              <span>Invert Foreground / Background</span>
+            </button>
+            <button
+              type="button"
+              className={styles.secondaryActionBtn}
+              onClick={onApplyLayerMask}
+            >
+              <Check size={14} />
+              <span>Apply Mask Permanently</span>
+            </button>
+            <button
+              type="button"
+              className={styles.secondaryActionBtn}
+              onClick={() => onDeleteLayerMask?.(selectedLayer.id)}
+            >
+              <RotateCcw size={14} />
+              <span>Restore Original Background</span>
+            </button>
+          </div>
+        )}
+
+        <div className={styles.tipCard}>
+          <SmartBgRemoveIcon size={15} style={{ color: '#a78bfa', flexShrink: 0, marginTop: 2 }} />
+          <p className={styles.tipCardText}>
+            Automatically detects the main subject locally in your browser and adds a non-destructive editable Layer Mask.
           </p>
         </div>
       </div>
@@ -1158,7 +1502,7 @@ export function PropertiesPanel({
     const isStrokeOnly = shapeId === 'line' || shapeId === 'arrow';
     const activeFill = shapeToolOptions.fillEnabled === false ? 'transparent' : (foregroundColor || '#ffffff');
     const activeStroke = isStrokeOnly ? (foregroundColor || '#ffffff') : (backgroundColor || '#FFFFFF');
-    const activeStrokeW = shapeToolOptions.strokeWidth ?? 3;
+    const activeStrokeW = shapeToolOptions.strokeWidth ?? 0;
 
     return (
       <div className={styles.sectionScroll}>
@@ -1434,12 +1778,13 @@ export function PropertiesPanel({
           </div>
           <input
             type="range"
-            min={isStrokeOnly ? '1' : '0'}
-            max="32"
+            min="0"
+            max="100"
+            step="0.5"
             value={activeStrokeW}
             onChange={(e) =>
               onUpdateShapeToolOptions?.({
-                strokeWidth: Math.max(isStrokeOnly ? 1 : 0, parseInt(e.target.value, 10) || 0),
+                strokeWidth: Math.max(0, parseFloat(e.target.value) || 0),
               })
             }
             className={styles.rangeTrack}
@@ -2639,7 +2984,7 @@ export function PropertiesPanel({
         </div>
       )}
 
-      {/* Stroke Color & Width */}
+      {/* Advanced Stroke System */}
       <div className={styles.propertyRow}>
         <label className={styles.fieldLabel}>
           {selectedLayer.shapeType === 'line' || selectedLayer.shapeType === 'arrow' ? 'Stroke Color & Weight' : 'Stroke & Width'}
@@ -2648,6 +2993,7 @@ export function PropertiesPanel({
           <div
             className={styles.colorPickerTrigger}
             onClick={() => shapeStrokeInputRef.current?.click()}
+            data-testid="prop-shape-stroke-color-trigger"
           >
             <div
               className={styles.colorSwatchPreview}
@@ -2667,26 +3013,338 @@ export function PropertiesPanel({
 
           <input
             type="number"
-            min={selectedLayer.shapeType === 'line' || selectedLayer.shapeType === 'arrow' ? '1' : '0'}
-            max="50"
-            value={selectedLayer.strokeWidth ?? 2}
-            onChange={(e) =>
-              onUpdateLayer(
-                selectedLayer.id,
-                {
-                  strokeWidth: Math.max(
-                    selectedLayer.shapeType === 'line' || selectedLayer.shapeType === 'arrow' ? 1 : 0,
-                    parseInt(e.target.value, 10) || 0
-                  ),
-                },
-                true
-              )
-            }
+            min="0"
+            max="500"
+            step="0.5"
+            value={selectedLayer.strokeWidth ?? 0}
+            onChange={(e) => {
+              const val = Math.max(0, Math.min(500, parseFloat(e.target.value) || 0));
+              onUpdateLayer(selectedLayer.id, { strokeWidth: val }, true);
+            }}
             className={styles.strokeWidthSelect}
             data-testid="prop-shape-stroke-width"
           />
         </div>
       </div>
+
+      {/* Stroke Width Slider (0 - 500 px) */}
+      <div className={styles.sliderFieldGroup}>
+        <div className={styles.sliderLabelRow}>
+          <label className={styles.fieldLabel}>Stroke Width</label>
+          <span className={styles.sliderValueBadge}>{selectedLayer.strokeWidth ?? 0} px</span>
+        </div>
+        <input
+          type="range"
+          min="0"
+          max="500"
+          step="0.5"
+          value={selectedLayer.strokeWidth ?? 0}
+          onChange={(e) => {
+            const val = Math.max(0, Math.min(500, parseFloat(e.target.value) || 0));
+            onUpdateLayer(selectedLayer.id, { strokeWidth: val }, true);
+          }}
+          className={styles.rangeTrack}
+          data-testid="prop-shape-stroke-slider"
+        />
+      </div>
+
+      {/* Stroke Type & Opacity */}
+      <div className={styles.propertyRow}>
+        <label className={styles.fieldLabel}>Stroke Type</label>
+        <div className={styles.strokeControlsInline}>
+          <select
+            value={selectedLayer.strokeType || 'solid'}
+            onChange={(e) => onUpdateLayer(selectedLayer.id, { strokeType: e.target.value }, true)}
+            className={styles.strokeWidthSelect}
+            style={{ flex: 1 }}
+            data-testid="prop-shape-stroke-type"
+          >
+            {STROKE_TYPE_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          <input
+            type="number"
+            min="0"
+            max="100"
+            value={selectedLayer.strokeOpacity ?? 100}
+            onChange={(e) =>
+              onUpdateLayer(
+                selectedLayer.id,
+                { strokeOpacity: Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0)) },
+                true
+              )
+            }
+            className={styles.strokeWidthSelect}
+            style={{ width: '56px' }}
+            title="Stroke Opacity (%)"
+            data-testid="prop-shape-stroke-opacity"
+          />
+        </div>
+      </div>
+
+      {/* Stroke Alignment, Caps & Joins (when stroke > 0) */}
+      {(selectedLayer.strokeWidth ?? 0) > 0 && (
+        <div className={styles.propertyRow} style={{ gap: '4px' }}>
+          <select
+            value={selectedLayer.strokeAlign || 'center'}
+            onChange={(e) => onUpdateLayer(selectedLayer.id, { strokeAlign: e.target.value }, true)}
+            className={styles.strokeWidthSelect}
+            title="Stroke Alignment"
+            data-testid="prop-shape-stroke-align"
+          >
+            <option value="center">Center</option>
+            <option value="inside">Inside</option>
+            <option value="outside">Outside</option>
+          </select>
+          <select
+            value={selectedLayer.strokeLinecap || (selectedLayer.strokeType === 'dotted' ? 'round' : 'butt')}
+            onChange={(e) => onUpdateLayer(selectedLayer.id, { strokeLinecap: e.target.value }, true)}
+            className={styles.strokeWidthSelect}
+            title="Stroke Cap"
+            data-testid="prop-shape-stroke-cap"
+          >
+            <option value="butt">Butt</option>
+            <option value="round">Round</option>
+            <option value="square">Square</option>
+          </select>
+          <select
+            value={selectedLayer.strokeLinejoin || 'round'}
+            onChange={(e) => onUpdateLayer(selectedLayer.id, { strokeLinejoin: e.target.value }, true)}
+            className={styles.strokeWidthSelect}
+            title="Stroke Join"
+            data-testid="prop-shape-stroke-join"
+          >
+            <option value="miter">Miter</option>
+            <option value="round">Round</option>
+            <option value="bevel">Bevel</option>
+          </select>
+        </div>
+      )}
+
+      {/* Advanced Dash Settings */}
+      {['dashed', 'dotted', 'dash-dot', 'custom-dash'].includes(selectedLayer.strokeType) && (
+        <div className={styles.sliderFieldGroup} data-testid="prop-shape-dash-settings">
+          <div className={styles.propertyRow} style={{ gap: '6px' }}>
+            <div style={{ flex: 1 }}>
+              <label className={styles.fieldLabel}>Dash</label>
+              <input
+                type="number"
+                min="0.5"
+                max="200"
+                step="0.5"
+                value={selectedLayer.strokeDashLength ?? 8}
+                onChange={(e) =>
+                  onUpdateLayer(selectedLayer.id, { strokeDashLength: Math.max(0.5, parseFloat(e.target.value) || 1) }, true)
+                }
+                className={styles.strokeWidthSelect}
+                data-testid="prop-shape-dash-length"
+              />
+            </div>
+            <div style={{ flex: 1 }}>
+              <label className={styles.fieldLabel}>Gap</label>
+              <input
+                type="number"
+                min="0.5"
+                max="200"
+                step="0.5"
+                value={selectedLayer.strokeGapLength ?? 6}
+                onChange={(e) =>
+                  onUpdateLayer(selectedLayer.id, { strokeGapLength: Math.max(0.5, parseFloat(e.target.value) || 1) }, true)
+                }
+                className={styles.strokeWidthSelect}
+                data-testid="prop-shape-gap-length"
+              />
+            </div>
+            <div style={{ flex: 1 }}>
+              <label className={styles.fieldLabel}>Offset</label>
+              <input
+                type="number"
+                min="-200"
+                max="200"
+                step="1"
+                value={selectedLayer.strokeDashOffset ?? 0}
+                onChange={(e) =>
+                  onUpdateLayer(selectedLayer.id, { strokeDashOffset: parseFloat(e.target.value) || 0 }, true)
+                }
+                className={styles.strokeWidthSelect}
+                data-testid="prop-shape-dash-offset"
+              />
+            </div>
+          </div>
+          {selectedLayer.strokeType === 'custom-dash' && (
+            <div className={styles.propertyRow} style={{ marginTop: '4px' }}>
+              <label className={styles.fieldLabel}>Pattern</label>
+              <input
+                type="text"
+                value={selectedLayer.strokeCustomDash ?? '10, 4, 2, 4'}
+                onChange={(e) => onUpdateLayer(selectedLayer.id, { strokeCustomDash: e.target.value }, true)}
+                className={styles.strokeWidthSelect}
+                placeholder="10, 4, 2, 4"
+                data-testid="prop-shape-custom-dash"
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Gradient Stroke Settings */}
+      {selectedLayer.strokeType === 'gradient' && (() => {
+        const grad = { ...DEFAULT_STROKE_GRADIENT, ...(selectedLayer.strokeGradient || {}) };
+        const stops = Array.isArray(grad.stops) && grad.stops.length >= 2 ? grad.stops : DEFAULT_STROKE_GRADIENT.stops;
+        const updateGrad = (patch) =>
+          onUpdateLayer(selectedLayer.id, { strokeGradient: { ...grad, stops, ...patch } }, true);
+        return (
+          <div className={styles.sliderFieldGroup} data-testid="prop-shape-gradient-stroke">
+            <div className={styles.propertyRow} style={{ gap: '6px' }}>
+              <select
+                value={grad.type || 'linear'}
+                onChange={(e) => updateGrad({ type: e.target.value })}
+                className={styles.strokeWidthSelect}
+                data-testid="prop-stroke-grad-type"
+              >
+                <option value="linear">Linear</option>
+                <option value="radial">Radial</option>
+              </select>
+              {grad.type !== 'radial' && (
+                <input
+                  type="number"
+                  min="0"
+                  max="360"
+                  value={grad.angle ?? 90}
+                  onChange={(e) => updateGrad({ angle: parseInt(e.target.value, 10) || 0 })}
+                  className={styles.strokeWidthSelect}
+                  title="Gradient Angle"
+                  data-testid="prop-stroke-grad-angle"
+                />
+              )}
+            </div>
+            <div className={styles.propertyRow} style={{ gap: '6px', marginTop: '4px', flexWrap: 'wrap' }}>
+              {stops.map((st, idx) => (
+                <label key={idx} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
+                  <input
+                    type="color"
+                    value={st.color || '#ffffff'}
+                    onChange={(e) => {
+                      const nextStops = stops.map((s, i) => (i === idx ? { ...s, color: e.target.value } : s));
+                      updateGrad({ stops: nextStops });
+                    }}
+                    data-testid={`prop-stroke-grad-stop-${idx}`}
+                  />
+                  <span>{st.offset}%</span>
+                </label>
+              ))}
+              {stops.length < 4 && (
+                <button
+                  type="button"
+                  className={styles.strokeWidthSelect}
+                  onClick={() => updateGrad({ stops: [...stops, { offset: 50, color: '#38bdf8' }] })}
+                  title="Add Gradient Stop"
+                >
+                  + Stop
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Pattern Stroke Settings */}
+      {selectedLayer.strokeType === 'pattern' && (() => {
+        const pat = { ...DEFAULT_STROKE_PATTERN, ...(selectedLayer.strokePattern || {}) };
+        const updatePat = (patch) =>
+          onUpdateLayer(selectedLayer.id, { strokePattern: { ...pat, ...patch } }, true);
+        return (
+          <div className={styles.sliderFieldGroup} data-testid="prop-shape-pattern-stroke">
+            <div className={styles.propertyRow} style={{ gap: '6px' }}>
+              <select
+                value={pat.pattern || 'dots'}
+                onChange={(e) => updatePat({ pattern: e.target.value })}
+                className={styles.strokeWidthSelect}
+                data-testid="prop-stroke-pat-preset"
+              >
+                {STROKE_PATTERN_OPTIONS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                min="25"
+                max="300"
+                value={pat.scale ?? 100}
+                onChange={(e) => updatePat({ scale: Math.max(25, Math.min(300, parseInt(e.target.value, 10) || 100)) })}
+                className={styles.strokeWidthSelect}
+                title="Pattern Scale (%)"
+                data-testid="prop-stroke-pat-scale"
+              />
+            </div>
+            <div className={styles.propertyRow} style={{ gap: '6px', marginTop: '4px' }}>
+              <input
+                type="number"
+                min="0"
+                max="360"
+                value={pat.rotation ?? 0}
+                onChange={(e) => updatePat({ rotation: parseInt(e.target.value, 10) || 0 })}
+                className={styles.strokeWidthSelect}
+                title="Pattern Rotation"
+              />
+              <input
+                type="number"
+                min="0"
+                max="40"
+                value={pat.spacing ?? 2}
+                onChange={(e) => updatePat({ spacing: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                className={styles.strokeWidthSelect}
+                title="Pattern Spacing"
+              />
+              <input
+                type="number"
+                min="10"
+                max="100"
+                value={pat.opacity ?? 100}
+                onChange={(e) => updatePat({ opacity: Math.max(10, Math.min(100, parseInt(e.target.value, 10) || 100)) })}
+                className={styles.strokeWidthSelect}
+                title="Pattern Opacity (%)"
+              />
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Open / Closed Path Controls */}
+      {selectedLayer.shapeType === 'custom-path' && Array.isArray(selectedLayer.points) && selectedLayer.points.length >= 2 && (
+        <div className={styles.propertyRow} data-testid="prop-path-close-row">
+          <label className={styles.fieldLabel}>Path Closure</label>
+          <div className={styles.strokeControlsInline}>
+            <button
+              type="button"
+              className={styles.strokeWidthSelect}
+              onClick={() => {
+                const nextClosed = selectedLayer.closed === false;
+                const nextPathData = generateSvgPath(selectedLayer.points, nextClosed);
+                onUpdateLayer(
+                  selectedLayer.id,
+                  {
+                    closed: nextClosed,
+                    pathData: nextPathData,
+                    fillColor: nextClosed
+                      ? (selectedLayer.fillColor === 'transparent' ? '#444444' : selectedLayer.fillColor)
+                      : 'transparent',
+                  },
+                  true
+                );
+              }}
+              data-testid="prop-path-toggle-closed"
+            >
+              {selectedLayer.closed === false ? 'Close Path' : 'Open Path'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Rounded Rect Border Radius (never applied to normal Rectangle) */}
       {selectedLayer.shapeType === 'rounded-rect' && (
@@ -3677,9 +4335,18 @@ export function PropertiesPanel({
     return <div className={styles.propertiesContainer}>{renderBrushSection()}</div>;
   }
 
-  // Case 6: Eraser Tool
+  // Case 6: Eraser Tool Family & Smart Background Remover
   if (effectiveTool === 'eraser') {
     return <div className={styles.propertiesContainer}>{renderEraserSection()}</div>;
+  }
+  if (effectiveTool === 'background-eraser') {
+    return <div className={styles.propertiesContainer}>{renderBackgroundEraserSection()}</div>;
+  }
+  if (effectiveTool === 'magic-eraser') {
+    return <div className={styles.propertiesContainer}>{renderMagicEraserSection()}</div>;
+  }
+  if (effectiveTool === 'smart-bg-remover') {
+    return <div className={styles.propertiesContainer}>{renderSmartBgRemoverSection()}</div>;
   }
 
   // Case 7: Shape Tools (rect, circle, triangle, line, star, shapes)

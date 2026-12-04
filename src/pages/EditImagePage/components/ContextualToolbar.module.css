@@ -5,30 +5,26 @@
 
 .contextualToolbarWrapper {
   width: 100%;
-  height: 32px;
-  min-height: 32px;
-  max-height: 32px;
+  min-width: 0;
+  min-height: 34px;
   background: var(--ed-bg-toolbar, #ffffff);
   border-bottom: 1px solid var(--ed-border, #e8e5f2);
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  padding: 0 0.5rem;
-  z-index: 35;
+  padding: 2px 0.5rem;
+  z-index: 45;
   position: relative;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  overflow: visible;
 }
 
 .contextualScrollArea {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  width: max-content;
-  min-width: 100%;
-  padding-right: 1rem;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  width: 100%;
+  min-width: 0;
   box-sizing: border-box;
 }
 

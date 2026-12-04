@@ -13,11 +13,24 @@
 @import './base.css';
 @import './utilities.css';
 
-.p-3 {padding:15px;}
-.radius-0 {border-radius:0;}
+.p-3 {
+    padding: 15px;
+}
+
+.radius-0 {
+    border-radius: 0;
+}
+
 .control_convert {
     display: flex;
     flex-direction: row;
     align-items: center;
 }
-.mt-2 {margin-top:15px;}
+
+.mt-2 {
+    margin-top: 15px;
+}
+
+.LuFqFL {
+    background: #00e5ff !important;
+}

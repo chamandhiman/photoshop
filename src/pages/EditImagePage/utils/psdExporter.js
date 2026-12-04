@@ -653,13 +653,34 @@ export async function exportDocumentAsPsd(documentModel, layers = [], options = 
       canvas: layerCanvas || undefined,
     };
 
-    // Layer Mask
+    // Layer Mask: ag-psd writes channel 0 (Red luminance) for UserMask,
+    // whereas our editor stores masks as alpha (255, 255, 255, maskAlpha).
+    // Convert alpha (or legacy grayscale if fully opaque) to opaque grayscale.
     if (maskMap[layer.id]) {
       const maskCanvas = document.createElement('canvas');
       maskCanvas.width = lw;
       maskCanvas.height = lh;
       const mCtx = maskCanvas.getContext('2d');
-      if (mCtx) mCtx.drawImage(maskMap[layer.id], 0, 0, lw, lh);
+      if (mCtx) {
+        mCtx.drawImage(maskMap[layer.id], 0, 0, lw, lh);
+        const imgData = mCtx.getImageData(0, 0, lw, lh);
+        const d = imgData.data;
+        let hasAlphaVariation = false;
+        for (let i = 3; i < d.length; i += 4) {
+          if (d[i] < 255) {
+            hasAlphaVariation = true;
+            break;
+          }
+        }
+        for (let i = 0; i < d.length; i += 4) {
+          const v = hasAlphaVariation ? d[i + 3] : d[i];
+          d[i] = v;
+          d[i + 1] = v;
+          d[i + 2] = v;
+          d[i + 3] = 255;
+        }
+        mCtx.putImageData(imgData, 0, 0);
+      }
       psdLayer.mask = {
         left,
         top,

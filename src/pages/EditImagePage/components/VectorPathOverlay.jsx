@@ -31,6 +31,7 @@ export function VectorPathOverlay({
 }) {
   const isVectorActive = [
     'pen',
+    'path-curve',
     'freeform-pen',
     'curvature-pen',
     'add-anchor-point',
