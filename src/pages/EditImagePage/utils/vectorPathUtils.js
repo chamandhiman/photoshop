@@ -471,4 +471,119 @@ export function simplifyAndSmoothFreehandPoints(rawPoints, tolerance = 5, tensio
   });
 }
 
+function cubicExtrema1D(p0, p1, p2, p3) {
+  const vals = [p0, p3];
+  const a = -3 * p0 + 9 * p1 - 9 * p2 + 3 * p3;
+  const b = 6 * p0 - 12 * p1 + 6 * p2;
+  const c = 3 * p1 - 3 * p0;
+
+  const evalAt = (t) => {
+    const mt = 1 - t;
+    return mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3;
+  };
+
+  if (Math.abs(a) < 1e-9) {
+    if (Math.abs(b) > 1e-9) {
+      const t = -c / b;
+      if (t > 0 && t < 1) vals.push(evalAt(t));
+    }
+  } else {
+    const disc = b * b - 4 * a * c;
+    if (disc >= 0) {
+      const sq = Math.sqrt(disc);
+      const t1 = (-b + sq) / (2 * a);
+      const t2 = (-b - sq) / (2 * a);
+      if (t1 > 0 && t1 < 1) vals.push(evalAt(t1));
+      if (t2 > 0 && t2 < 1) vals.push(evalAt(t2));
+    }
+  }
+  return vals;
+}
+
+/**
+ * Computes the tight bounding box of a vector path including cubic Bezier curve extrema.
+ */
+export function computePathBoundingBox(points, closed = true) {
+  if (!Array.isArray(points) || points.length === 0) {
+    return { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 1, height: 1 };
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  const includeX = (x) => {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+  };
+  const includeY = (y) => {
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  };
+
+  for (let i = 0; i < points.length; i++) {
+    includeX(points[i].x);
+    includeY(points[i].y);
+  }
+
+  const segCount = closed ? points.length : points.length - 1;
+  for (let i = 0; i < segCount; i++) {
+    const p0 = points[i];
+    const p1 = points[(i + 1) % points.length];
+    if (p0.cp2 || p1.cp1) {
+      const c1 = p0.cp2 || p0;
+      const c2 = p1.cp1 || p1;
+      cubicExtrema1D(p0.x, c1.x, c2.x, p1.x).forEach(includeX);
+      cubicExtrema1D(p0.y, c1.y, c2.y, p1.y).forEach(includeY);
+    }
+  }
+
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    width: Math.max(1, Math.round(maxX - minX)),
+    height: Math.max(1, Math.round(maxY - minY)),
+  };
+}
+
+/**
+ * Recalculates a shape layer's (x, y, width, height, pathWidth, pathHeight, points, pathData)
+ * from its edited vector points without scaling or moving the rendered geometry on canvas.
+ */
+export function normalizeShapeBoundsFromPoints(layer, points, closed = true) {
+  if (!layer || !Array.isArray(points) || points.length === 0) return layer;
+  const bbox = computePathBoundingBox(points, closed);
+  const shiftX = Math.round(bbox.minX);
+  const shiftY = Math.round(bbox.minY);
+
+  const shiftedPoints =
+    shiftX === 0 && shiftY === 0
+      ? points
+      : points.map((pt) => ({
+          ...pt,
+          x: Math.round(pt.x - shiftX),
+          y: Math.round(pt.y - shiftY),
+          cp1: pt.cp1 ? { x: Math.round(pt.cp1.x - shiftX), y: Math.round(pt.cp1.y - shiftY) } : undefined,
+          cp2: pt.cp2 ? { x: Math.round(pt.cp2.x - shiftX), y: Math.round(pt.cp2.y - shiftY) } : undefined,
+        }));
+
+  const newW = Math.max(1, Math.round(bbox.maxX - shiftX));
+  const newH = Math.max(1, Math.round(bbox.maxY - shiftY));
+  const pathData = generateSvgPath(shiftedPoints, closed);
+
+  return {
+    ...layer,
+    x: Math.round((layer.x || 0) + shiftX),
+    y: Math.round((layer.y || 0) + shiftY),
+    width: newW,
+    height: newH,
+    pathWidth: newW,
+    pathHeight: newH,
+    points: shiftedPoints,
+    pathData,
+  };
+}
+
 

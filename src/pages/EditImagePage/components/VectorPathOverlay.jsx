@@ -29,6 +29,7 @@ export function VectorPathOverlay({
   hoveredSegment,
   zoom = 1,
   isDrawingFreehand = false,
+  isPathEditing = false,
   canvasWidth: _canvasWidth = 800,
   canvasHeight: _canvasHeight = 600,
 }) {
@@ -52,6 +53,7 @@ export function VectorPathOverlay({
     'path-selection',
   ].includes(activeTool) ||
     Boolean(penPath?.points?.length) ||
+    Boolean(isPathEditing) ||
     (isPencilTool && !isDrawingFreehand && selectedLayer?.type === 'shape' && selectedLayer?.shapeType === 'custom-path');
 
   if (!isVectorActive) return null;
@@ -183,7 +185,7 @@ export function VectorPathOverlay({
 
             {/* Visible Vector Outline */}
             <path
-              d={generateSvgPath(docPoints, true)}
+              d={generateSvgPath(docPoints, selectedLayer?.closed !== false)}
               className={styles.shapePathOutline}
               data-testid="shape-outline-path"
               style={{ pointerEvents: 'none' }}

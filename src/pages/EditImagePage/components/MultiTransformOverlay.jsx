@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { RotateCw, Layers } from 'lucide-react';
+import { Layers } from 'lucide-react';
 import styles from './MultiTransformOverlay.module.css';
 
 export function MultiTransformOverlay({
@@ -253,6 +253,8 @@ export function MultiTransformOverlay({
             ...pt,
             x: Math.round(pt.x * scaleX),
             y: Math.round(pt.y * scaleY),
+            cp1: pt.cp1 ? { x: Math.round(pt.cp1.x * scaleX), y: Math.round(pt.cp1.y * scaleY) } : undefined,
+            cp2: pt.cp2 ? { x: Math.round(pt.cp2.x * scaleX), y: Math.round(pt.cp2.y * scaleY) } : undefined,
             cp1x: pt.cp1x !== undefined ? Math.round(pt.cp1x * scaleX) : undefined,
             cp1y: pt.cp1y !== undefined ? Math.round(pt.cp1y * scaleY) : undefined,
             cp2x: pt.cp2x !== undefined ? Math.round(pt.cp2x * scaleX) : undefined,
@@ -354,18 +356,6 @@ export function MultiTransformOverlay({
         data-testid="transform-pivot"
       >
         <div className={styles.pivotCrosshair} />
-      </div>
-
-      {/* Rotate handle */}
-      <div className={styles.rotateStalk}>
-        <div
-          className={styles.rotateKnob}
-          onPointerDown={(e) => handlePointerDown(e, 'rotate')}
-          title="Rotate All Objects (Hold Shift for 15° steps)"
-          data-testid="transform-rotate-knob"
-        >
-          <RotateCw size={9} color="#3b82f6" />
-        </div>
       </div>
 
       {/* HUD live tooltip */}

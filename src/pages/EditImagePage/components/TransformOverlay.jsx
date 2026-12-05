@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect } from 'react';
-import { RotateCw } from 'lucide-react';
 import {
   getLayerCorners,
   isQuadDefault,
@@ -68,6 +67,11 @@ export function TransformOverlay({
     const startH = height;
     const startRot = layer.rotation || 0;
     const startPivot = { x: pivotX, y: pivotY };
+    const overlayEl = e.currentTarget?.closest?.('[data-testid="transform-overlay"]');
+    const stageEl = overlayEl?.parentElement;
+    const stageRect = stageEl?.getBoundingClientRect?.();
+    const pivotScreenX = stageRect ? stageRect.left + (startX + pivotX) * effZoom : clientX;
+    const pivotScreenY = stageRect ? stageRect.top + (startY + pivotY) * effZoom : clientY;
     const startRadii = { ...radii };
     const startFontSize = layer.fontSize;
     const startPoints = layer.points ? JSON.parse(JSON.stringify(layer.points)) : null;
@@ -88,6 +92,8 @@ export function TransformOverlay({
       startH,
       startRot,
       startPivot,
+      pivotScreenX,
+      pivotScreenY,
       startRadii,
       startFontSize,
       startPoints,
@@ -191,10 +197,8 @@ export function TransformOverlay({
       // 4. Rotation Drag (Top Knob or 4 Corner Rotation Hover Zones)
       // -----------------------------------------------------------------------
       if (d.handleType === 'rotate') {
-        const rotCenterX = d.startX + d.startPivot.x;
-        const rotCenterY = d.startY + d.startPivot.y;
-        const startAngle = Math.atan2(d.startClientY / effZoom - rotCenterY, d.startClientX / effZoom - rotCenterX);
-        const curAngle = Math.atan2(curY / effZoom - rotCenterY, curX / effZoom - rotCenterX);
+        const startAngle = Math.atan2(d.startClientY - d.pivotScreenY, d.startClientX - d.pivotScreenX);
+        const curAngle = Math.atan2(curY - d.pivotScreenY, curX - d.pivotScreenX);
         let angleDeltaDeg = ((curAngle - startAngle) * 180) / Math.PI;
 
         let newAngle = Math.round((d.startRot + angleDeltaDeg) * 10) / 10;
@@ -280,80 +284,100 @@ export function TransformOverlay({
       }
 
       // -----------------------------------------------------------------------
-      // 8. Free Transform / Scale Mode: Standard 8 Handles with Proportional / Alt Center
+      // 8. Free Transform / Scale Mode: Rotation-aware 8 Handles (no jitter/drift)
       // -----------------------------------------------------------------------
-      let newW = d.startW;
-      let newH = d.startH;
-      let newX = d.startX;
-      let newY = d.startY;
+      const rad = ((d.startRot || 0) * Math.PI) / 180;
+      const cosR = Math.cos(rad);
+      const sinR = Math.sin(rad);
+      const localDx = dx * cosR + dy * sinR;
+      const localDy = -dx * sinR + dy * cosR;
 
-      const isCorner = ['nw', 'ne', 'se', 'sw'].includes(d.handleType);
-      // Proportional by default for corners; Shift frees unconstrained. Side handles are always single-axis unless Shift.
-      const proportional = isCorner ? !isShift : isShift;
+      let L = 0;
+      let R = d.startW;
+      let T = 0;
+      let B = d.startH;
 
-      if (d.handleType === 'se') {
-        newW = Math.max(10, Math.round(d.startW + dx));
-        if (proportional) {
-          newH = Math.max(10, Math.round(newW * (d.startH / d.startW)));
-        } else {
-          newH = Math.max(10, Math.round(d.startH + dy));
+      if (['e', 'ne', 'se'].includes(d.handleType)) {
+        R = Math.max(10, d.startW + localDx);
+        if (isAlt) {
+          L = Math.min(d.startW / 2 - 5, -localDx);
+          R = Math.max(L + 10, d.startW + localDx);
         }
-      } else if (d.handleType === 'nw') {
-        newW = Math.max(10, Math.round(d.startW - dx));
-        if (proportional) {
-          newH = Math.max(10, Math.round(newW * (d.startH / d.startW)));
-        } else {
-          newH = Math.max(10, Math.round(d.startH - dy));
-        }
-        newX = Math.round(d.startX + (d.startW - newW));
-        newY = Math.round(d.startY + (d.startH - newH));
-      } else if (d.handleType === 'ne') {
-        newW = Math.max(10, Math.round(d.startW + dx));
-        if (proportional) {
-          newH = Math.max(10, Math.round(newW * (d.startH / d.startW)));
-        } else {
-          newH = Math.max(10, Math.round(d.startH - dy));
-        }
-        newY = Math.round(d.startY + (d.startH - newH));
-      } else if (d.handleType === 'sw') {
-        newW = Math.max(10, Math.round(d.startW - dx));
-        if (proportional) {
-          newH = Math.max(10, Math.round(newW * (d.startH / d.startW)));
-        } else {
-          newH = Math.max(10, Math.round(d.startH + dy));
-        }
-        newX = Math.round(d.startX + (d.startW - newW));
-      } else if (d.handleType === 'e') {
-        newW = Math.max(10, Math.round(d.startW + dx));
-        if (proportional) {
-          newH = Math.max(10, Math.round(newW * (d.startH / d.startW)));
-          newY = Math.round(d.startY - (newH - d.startH) / 2);
-        }
-      } else if (d.handleType === 'w') {
-        newW = Math.max(10, Math.round(d.startW - dx));
-        newX = Math.round(d.startX + (d.startW - newW));
-        if (proportional) {
-          newH = Math.max(10, Math.round(newW * (d.startH / d.startW)));
-          newY = Math.round(d.startY - (newH - d.startH) / 2);
-        }
-      } else if (d.handleType === 's') {
-        newH = Math.max(10, Math.round(d.startH + dy));
-        if (proportional) {
-          newW = Math.max(10, Math.round(newH * (d.startW / d.startH)));
-          newX = Math.round(d.startX - (newW - d.startW) / 2);
-        }
-      } else if (d.handleType === 'n') {
-        newH = Math.max(10, Math.round(d.startH - dy));
-        newY = Math.round(d.startY + (d.startH - newH));
-        if (proportional) {
-          newW = Math.max(10, Math.round(newH * (d.startW / d.startH)));
-          newX = Math.round(d.startX - (newW - d.startW) / 2);
+      } else if (['w', 'nw', 'sw'].includes(d.handleType)) {
+        L = Math.min(d.startW - 10, localDx);
+        if (isAlt) {
+          R = Math.max(d.startW / 2 + 5, d.startW - localDx);
+          L = Math.min(R - 10, localDx);
         }
       }
 
-      if (isAlt) {
-        newX = Math.round(d.startX + d.startPivot.x - (newW * d.startPivot.x) / d.startW);
-        newY = Math.round(d.startY + d.startPivot.y - (newH * d.startPivot.y) / d.startH);
+      if (['s', 'se', 'sw'].includes(d.handleType)) {
+        B = Math.max(10, d.startH + localDy);
+        if (isAlt) {
+          T = Math.min(d.startH / 2 - 5, -localDy);
+          B = Math.max(T + 10, d.startH + localDy);
+        }
+      } else if (['n', 'ne', 'nw'].includes(d.handleType)) {
+        T = Math.min(d.startH - 10, localDy);
+        if (isAlt) {
+          B = Math.max(d.startH / 2 + 5, d.startH - localDy);
+          T = Math.min(B - 10, localDy);
+        }
+      }
+
+      const isCorner = ['nw', 'ne', 'se', 'sw'].includes(d.handleType);
+      const proportional = isCorner ? !isShift : isShift;
+      if (proportional && d.startW > 0 && d.startH > 0) {
+        const aspect = d.startW / d.startH;
+        const curW = R - L;
+        const curH = B - T;
+        if (isCorner ? curW / d.startW > curH / d.startH : ['e', 'w'].includes(d.handleType)) {
+          const targetH = Math.max(10, curW / aspect);
+          if (isAlt || ['e', 'w'].includes(d.handleType)) {
+            const midY = (T + B) / 2;
+            T = midY - targetH / 2;
+            B = midY + targetH / 2;
+          } else if (['nw', 'ne'].includes(d.handleType)) {
+            T = B - targetH;
+          } else {
+            B = T + targetH;
+          }
+        } else {
+          const targetW = Math.max(10, curH * aspect);
+          if (isAlt || ['n', 's'].includes(d.handleType)) {
+            const midX = (L + R) / 2;
+            L = midX - targetW / 2;
+            R = midX + targetW / 2;
+          } else if (['nw', 'sw'].includes(d.handleType)) {
+            L = R - targetW;
+          } else {
+            R = L + targetW;
+          }
+        }
+      }
+
+      const rL = Math.round(L);
+      const rR = Math.round(R);
+      const rT = Math.round(T);
+      const rB = Math.round(B);
+
+      const newW = Math.max(10, rR - rL);
+      const newH = Math.max(10, rB - rT);
+
+      let newX;
+      let newY;
+      if (Math.abs(d.startRot || 0) < 0.01) {
+        newX = Math.round(d.startX + rL);
+        newY = Math.round(d.startY + rT);
+      } else {
+        const center0X = d.startX + d.startW / 2;
+        const center0Y = d.startY + d.startH / 2;
+        const dLocalCenterX = (rL + rR - d.startW) / 2;
+        const dLocalCenterY = (rT + rB - d.startH) / 2;
+        const dDocCenterX = dLocalCenterX * cosR - dLocalCenterY * sinR;
+        const dDocCenterY = dLocalCenterX * sinR + dLocalCenterY * cosR;
+        newX = Math.round(center0X + dDocCenterX - newW / 2);
+        newY = Math.round(center0Y + dDocCenterY - newH / 2);
       }
 
       setHudInfo(`W: ${newW}px  H: ${newH}px`);
@@ -404,8 +428,7 @@ export function TransformOverlay({
     const handlePointerUp = () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('touchmove', handlePointerMove);
-      window.removeEventListener('touchend', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
       dragRef.current = null;
       setDragState(null);
       setHudInfo(null);
@@ -414,8 +437,7 @@ export function TransformOverlay({
 
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('touchmove', handlePointerMove, { passive: false });
-    window.addEventListener('touchend', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
   };
 
   const c0 = corners[0];
@@ -604,14 +626,7 @@ export function TransformOverlay({
         </>
       )}
 
-      {/* 8. Rotation Stalk & Knob (Top Center) */}
-      <div className={styles.rotateStalk} onPointerDown={(e) => handleHandlePointerDown(e, 'rotate')}>
-        <div className={styles.rotateKnob} title="Rotate Layer (Hold Shift for 15° steps)" data-handle="rot" data-testid="transform-rotate-knob">
-          <RotateCw size={9} color="#3b82f6" />
-        </div>
-      </div>
-
-      {/* 9. Live HUD Tooltip during interaction */}
+      {/* 8. Live HUD Tooltip during interaction */}
       {hudInfo && (
         <div className={styles.hudTooltip} data-testid="transform-hud-tooltip">
           {hudInfo}

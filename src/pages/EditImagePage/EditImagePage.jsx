@@ -127,6 +127,7 @@ import {
   splitBezierSegment,
   isPointInPolygon,
   simplifyAndSmoothFreehandPoints,
+  normalizeShapeBoundsFromPoints,
 } from './utils/vectorPathUtils';
 import { FileImportLoadingModal } from './components/FileImportLoadingModal/FileImportLoadingModal';
 import { CanvasContextMenu } from './components/CanvasContextMenu';
@@ -1685,6 +1686,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const [fillSampleAllLayers, setFillSampleAllLayers] = useState(false);
   const [fillOpacity, setFillOpacity] = useState(100);
   const [anchorContextMenu, setAnchorContextMenu] = useState(null);
+  const [editingShapePathLayerId, setEditingShapePathLayerId] = useState(null);
   const [pencilOpacity, setPencilOpacity] = useState(100);
   const [pencilColor, setPencilColor] = useState('#000000');
   const [pencilStrokeType, setPencilStrokeType] = useState('solid');
@@ -4765,8 +4767,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       };
     }
 
-    const pathData = generateSvgPath(currentPoints, curLayer.closed !== false);
-    const updated = { ...curLayer, points: currentPoints, pathData };
+    const updated = normalizeShapeBoundsFromPoints(curLayer, currentPoints, curLayer.closed !== false);
     const nextLayers = layersRef.current.map((l) => (l.id === curLayer.id ? updated : l));
     setLayers(nextLayers);
     layersRef.current = nextLayers;
@@ -4818,6 +4819,38 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     };
   }, [anchorContextMenu]);
 
+  useEffect(() => {
+    if (editingShapePathLayerId && selectedLayerId !== editingShapePathLayerId) {
+      setEditingShapePathLayerId(null);
+    }
+  }, [editingShapePathLayerId, selectedLayerId]);
+
+  const enterShapePathEditing = useCallback((layer) => {
+    if (!layer || layer.type !== 'shape' || layer.locked) return;
+    if (layer.shapeType !== 'custom-path' || !Array.isArray(layer.points) || layer.points.length < 2) {
+      const pts = convertShapeLayerToVectorPoints(layer);
+      const isClosed = layer.shapeType !== 'line' && layer.shapeType !== 'arrow';
+      const pathData = generateSvgPath(pts, isClosed);
+      const curLayers = layersRef.current || [];
+      const updated = {
+        ...layer,
+        shapeType: 'custom-path',
+        points: pts,
+        pathData,
+        pathWidth: layer.width || 100,
+        pathHeight: layer.height || 100,
+        closed: isClosed,
+      };
+      const nextLayers = curLayers.map((l) => (l.id === layer.id ? updated : l));
+      setLayers(nextLayers);
+      layersRef.current = nextLayers;
+      pushHistory(null, nextLayers, 'Convert Shape to Editable Path');
+    }
+    setEditingShapePathLayerId(layer.id);
+    setSelectedVectorNodeIndex(0);
+    setSelectedVectorNodeIndices([0]);
+  }, [pushHistory]);
+
   const handleDeleteVectorNode = useCallback((nodeIdx) => {
     const curPen = penPathRef.current;
     if (curPen?.points?.length > 2 && !curPen.closed) {
@@ -4842,8 +4875,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     if (targetIdx === null || targetIdx === undefined || targetIdx < 0 || targetIdx >= currentPoints.length) return;
 
     const nextPoints = currentPoints.filter((_, i) => i !== targetIdx);
-    const pathData = generateSvgPath(nextPoints, curLayer.closed !== false);
-    const updated = { ...curLayer, points: nextPoints, pathData };
+    const updated = normalizeShapeBoundsFromPoints(curLayer, nextPoints, curLayer.closed !== false);
     const nextLayers = layersRef.current.map((l) => (l.id === curLayer.id ? updated : l));
     setLayers(nextLayers);
     layersRef.current = nextLayers;
@@ -4937,8 +4969,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     }
 
     currentPoints[nodeIdx] = nextPtObj;
-    const pathData = generateSvgPath(currentPoints, curLayer.closed !== false);
-    const updated = { ...curLayer, points: currentPoints, pathData };
+    const updated = normalizeShapeBoundsFromPoints(curLayer, currentPoints, curLayer.closed !== false);
     const nextLayers = layersRef.current.map((l) => (l.id === curLayer.id ? updated : l));
     setLayers(nextLayers);
     layersRef.current = nextLayers;
@@ -6686,6 +6717,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         if (shapeDrawRef.current?.active) {
           shapeDrawRef.current = { active: false };
           setDrawingShapePreview(null);
+          return;
+        }
+        if (editingShapePathLayerId) {
+          setEditingShapePathLayerId(null);
+          setAnchorContextMenu(null);
           return;
         }
         if (SHAPE_TOOL_IDS.includes(activeTool)) {
@@ -9496,8 +9532,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             localProjY,
             true
           );
-          const pathData = generateSvgPath(nextShapePoints, curShapeLayer.closed !== false);
-          const updated = { ...curShapeLayer, points: nextShapePoints, pathData };
+          const updated = normalizeShapeBoundsFromPoints(curShapeLayer, nextShapePoints, curShapeLayer.closed !== false);
           const nextLayers = layersRef.current.map((l) => (l.id === curShapeLayer.id ? updated : l));
           setLayers(nextLayers);
           layersRef.current = nextLayers;
@@ -10118,8 +10153,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                   cp2: target.cp2 ? { x: Math.round(target.cp2.x + dLocalX), y: Math.round(target.cp2.y + dLocalY) } : undefined,
                 };
               });
-              const pathData = generateSvgPath(currentPoints, selectedLayer.closed !== false);
-              const updated = { ...selectedLayer, points: currentPoints, pathData };
+              const updated = normalizeShapeBoundsFromPoints(selectedLayer, currentPoints, selectedLayer.closed !== false);
               setLayers((prev) => prev.map((l) => (l.id === selectedLayer.id ? updated : l)));
               layersRef.current = layersRef.current.map((l) => (l.id === selectedLayer.id ? updated : l));
             }
@@ -10143,8 +10177,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                   cp2: { x: localHx, y: localHy },
                   cp1: { x: Math.round(2 * pt.x - localHx), y: Math.round(2 * pt.y - localHy) },
                 };
-                const pathData = generateSvgPath(currentPoints, selectedLayer.closed !== false);
-                const updated = { ...selectedLayer, points: currentPoints, pathData };
+                const updated = normalizeShapeBoundsFromPoints(selectedLayer, currentPoints, selectedLayer.closed !== false);
                 setLayers((prev) => prev.map((l) => (l.id === selectedLayer.id ? updated : l)));
                 layersRef.current = layersRef.current.map((l) => (l.id === selectedLayer.id ? updated : l));
               }
@@ -10181,8 +10214,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                 };
               }
               currentPoints[idx] = updatedPt;
-              const pathData = generateSvgPath(currentPoints, selectedLayer.closed !== false);
-              const updated = { ...selectedLayer, points: currentPoints, pathData };
+              const updated = normalizeShapeBoundsFromPoints(selectedLayer, currentPoints, selectedLayer.closed !== false);
               setLayers((prev) => prev.map((l) => (l.id === selectedLayer.id ? updated : l)));
               layersRef.current = layersRef.current.map((l) => (l.id === selectedLayer.id ? updated : l));
             }
@@ -10926,9 +10958,21 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       setCanvasMarquee(null);
       lastMarqueeDragEndTimeRef.current = Date.now();
 
-      // Simple click on empty canvas without dragging preserves active layer selection
+      if (editingShapePathLayerId) {
+        setEditingShapePathLayerId(null);
+        setAnchorContextMenu(null);
+      }
+      // Simple click on canvas without dragging: select Background if clicked inside document bounds
       if (bW <= 3 && bH <= 3) {
         setEditingTextLayerId(null);
+        if (!isShift && cX >= 0 && cY >= 0 && cX <= currentWidth && cY <= currentHeight) {
+          const bgLayer = layersRef.current.find(
+            (l) => (l.id === 'background' || l.isBackground) && !isLayerEffectivelyHidden(l, layersRef.current)
+          );
+          if (bgLayer) {
+            applyLayerSelection([bgLayer.id], bgLayer.id, layersRef.current);
+          }
+        }
         return;
       }
 
@@ -12723,10 +12767,10 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     const now = Date.now();
     if (e.type === 'pointerdown') {
       lastPointerDownTsRef.current = now;
-    } else if (e.type === 'mousedown' && now - lastPointerDownTsRef.current < 80) {
-      e.stopPropagation();
-      return;
-    } else if (e.type === 'touchstart' && now - lastPointerDownTsRef.current < 80) {
+    } else if (
+      (e.type === 'mousedown' || e.type === 'touchstart') &&
+      (activeLayerDragCleanupRef.current || now - lastPointerDownTsRef.current < 500)
+    ) {
       e.stopPropagation();
       return;
     }
@@ -13017,8 +13061,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           height: newHeight,
         };
 
-        // Scale vector points for polygons and custom shapes from immutable startLayer.points
-        if (startLayer.points && Array.isArray(startLayer.points)) {
+        // For non-custom-path point shapes (e.g. legacy polygons), scale points directly;
+        // for custom-path Bezier shapes, SVG viewBox/pathWidth scaling renders smoothly during drag and points finalize on pointerup.
+        if (startLayer.points && Array.isArray(startLayer.points) && startLayer.shapeType !== 'custom-path') {
           const scaleX = newWidth / w0;
           const scaleY = newHeight / h0;
           layerUpdates.points = startLayer.points.map((pt) => ({
@@ -13052,7 +13097,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         return;
       }
       if (moveEvt.cancelable) moveEvt.preventDefault();
-      latestMoveEvt = {
+      processPointerMove({
         clientX: moveEvt.clientX !== undefined ? moveEvt.clientX : moveEvt.touches?.[0]?.clientX,
         clientY: moveEvt.clientY !== undefined ? moveEvt.clientY : moveEvt.touches?.[0]?.clientY,
         buttons: moveEvt.buttons,
@@ -13060,17 +13105,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         pointerId: moveEvt.pointerId,
         shiftKey: moveEvt.shiftKey,
         altKey: moveEvt.altKey,
-      };
-      if (rafId === null) {
-        rafId = window.requestAnimationFrame(() => {
-          rafId = null;
-          if (latestMoveEvt) {
-            const evt = latestMoveEvt;
-            latestMoveEvt = null;
-            processPointerMove(evt);
-          }
-        });
-      }
+      });
     };
 
     const cleanupListeners = () => {
@@ -13084,6 +13119,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         } catch {
           // Ignore release errors
         }
+      }
+      if (captureTarget?.removeEventListener) {
+        captureTarget.removeEventListener('lostpointercapture', handlePointerUp);
       }
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
@@ -13115,6 +13153,30 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
       justDraggedLayerRef.current = hasMoved;
       if (hasMoved) {
+        if (action.startsWith('resize-') && startLayer.shapeType === 'custom-path' && Array.isArray(startLayer.points)) {
+          const finalLayer = (layersRef.current || []).find((l) => l.id === layerId);
+          if (finalLayer) {
+            const finalW = Math.max(5, finalLayer.width || w0);
+            const finalH = Math.max(5, finalLayer.height || h0);
+            const scaleX = finalW / w0;
+            const scaleY = finalH / h0;
+            const scaledPts = startLayer.points.map((pt) => ({
+              ...pt,
+              x: Math.round(pt.x * scaleX),
+              y: Math.round(pt.y * scaleY),
+              cp1: pt.cp1 ? { x: Math.round(pt.cp1.x * scaleX), y: Math.round(pt.cp1.y * scaleY) } : undefined,
+              cp2: pt.cp2 ? { x: Math.round(pt.cp2.x * scaleX), y: Math.round(pt.cp2.y * scaleY) } : undefined,
+            }));
+            const finalized = normalizeShapeBoundsFromPoints(
+              { ...finalLayer, closed: startLayer.closed !== false },
+              scaledPts,
+              startLayer.closed !== false
+            );
+            const nextLayers = (layersRef.current || []).map((l) => (l.id === layerId ? finalized : l));
+            setLayers(nextLayers);
+            layersRef.current = nextLayers;
+          }
+        }
         pushHistory(
           null,
           layersRef.current,
@@ -13137,6 +13199,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       window.addEventListener('pointermove', handlePointerMove, { passive: false });
       window.addEventListener('pointerup', handlePointerUp);
       window.addEventListener('pointercancel', handlePointerUp);
+
     } else if (e.type === 'touchstart') {
       window.addEventListener('touchmove', handlePointerMove, { passive: false });
       window.addEventListener('touchend', handlePointerUp);
@@ -16036,7 +16099,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                       );
                     })()}
 
-                    {isMoveTool && selectedLayerIds.length <= 1 &&
+                    {isMoveTool && !activeTransformMode && selectedLayerIds.length <= 1 &&
                       layers
                         .filter(
                           (l) =>
@@ -16044,6 +16107,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                             l.type !== 'group' &&
                             !l.isGroup &&
                             !l.locked &&
+                            editingShapePathLayerId !== l.id &&
                             !isLayerEffectivelyHidden(l, layers)
                         )
                         .map((layer) => {
@@ -16075,6 +16139,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                 if (layer.type === 'text') {
                                   e.stopPropagation();
                                   startEditingText(layer.id, e);
+                                } else if (layer.type === 'shape') {
+                                  e.stopPropagation();
+                                  enterShapePathEditing(layer);
                                 }
                               }}
                               onPointerDown={(e) => {
@@ -16106,38 +16173,13 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                 }
                                 handleLayerPointerDown(e, layer.id, 'move');
                               }}
-                              onMouseDown={(e) => {
-                                if (isEditingThisText) return;
-                                if (e.target.closest('[data-handle-pos]') || e.target.closest('[data-rotation-handle]') || e.target.closest('[data-rotation-knob]')) {
-                                  return;
-                                }
-                                if (Date.now() - lastPointerDownTsRef.current < 50) {
-                                  e.stopPropagation();
-                                  return;
-                                }
-                                handleLayerPointerDown(e, layer.id, 'move');
-                              }}
-                              onTouchStart={(e) => {
-                                if (isEditingThisText) return;
-                                if (e.target.closest('[data-handle-pos]') || e.target.closest('[data-rotation-handle]') || e.target.closest('[data-rotation-knob]')) {
-                                  return;
-                                }
-                                handleLayerPointerDown(e, layer.id, 'move');
-                              }}
                             >
                               {/* 8 Bounding & Resize Handles */}
                               <div
                                 className={`${styles.layerHandle} ${styles.layerHandleNW}`}
                                 data-handle-pos="nw"
+                                style={{ touchAction: 'none' }}
                                 onPointerDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-nw');
-                                }}
-                                onMouseDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-nw');
-                                }}
-                                onTouchStart={(e) => {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-nw');
                                 }}
@@ -16146,15 +16188,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               <div
                                 className={`${styles.layerHandle} ${styles.layerHandleN}`}
                                 data-handle-pos="n"
+                                style={{ touchAction: 'none' }}
                                 onPointerDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-n');
-                                }}
-                                onMouseDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-n');
-                                }}
-                                onTouchStart={(e) => {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-n');
                                 }}
@@ -16163,15 +16198,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               <div
                                 className={`${styles.layerHandle} ${styles.layerHandleNE}`}
                                 data-handle-pos="ne"
+                                style={{ touchAction: 'none' }}
                                 onPointerDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-ne');
-                                }}
-                                onMouseDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-ne');
-                                }}
-                                onTouchStart={(e) => {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-ne');
                                 }}
@@ -16180,15 +16208,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               <div
                                 className={`${styles.layerHandle} ${styles.layerHandleE}`}
                                 data-handle-pos="e"
+                                style={{ touchAction: 'none' }}
                                 onPointerDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-e');
-                                }}
-                                onMouseDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-e');
-                                }}
-                                onTouchStart={(e) => {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-e');
                                 }}
@@ -16197,15 +16218,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               <div
                                 className={`${styles.layerHandle} ${styles.layerHandleSE}`}
                                 data-handle-pos="se"
+                                style={{ touchAction: 'none' }}
                                 onPointerDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-se');
-                                }}
-                                onMouseDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-se');
-                                }}
-                                onTouchStart={(e) => {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-se');
                                 }}
@@ -16214,15 +16228,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               <div
                                 className={`${styles.layerHandle} ${styles.layerHandleS}`}
                                 data-handle-pos="s"
+                                style={{ touchAction: 'none' }}
                                 onPointerDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-s');
-                                }}
-                                onMouseDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-s');
-                                }}
-                                onTouchStart={(e) => {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-s');
                                 }}
@@ -16231,15 +16238,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               <div
                                 className={`${styles.layerHandle} ${styles.layerHandleSW}`}
                                 data-handle-pos="sw"
+                                style={{ touchAction: 'none' }}
                                 onPointerDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-sw');
-                                }}
-                                onMouseDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-sw');
-                                }}
-                                onTouchStart={(e) => {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-sw');
                                 }}
@@ -16248,63 +16248,39 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               <div
                                 className={`${styles.layerHandle} ${styles.layerHandleW}`}
                                 data-handle-pos="w"
+                                style={{ touchAction: 'none' }}
                                 onPointerDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-w');
-                                }}
-                                onMouseDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'resize-w');
-                                }}
-                                onTouchStart={(e) => {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-w');
                                 }}
                                 title="Adjust Box Width (Left)"
                               />
 
-                              {/* Rotation Stalk Handle (Top) */}
-                              <div
-                                className={`${styles.layerRotateStalk} ${rotatingLayerId === layer.id ? styles.layerRotateStalkGrabbing : ''}`}
-                                data-rotation-handle="true"
-                                onPointerDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'rotate');
-                                }}
-                                onMouseDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'rotate');
-                                }}
-                                onTouchStart={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'rotate');
-                                }}
-                                title="Drag to rotate (Hold Shift to snap to 15°)"
-                              >
+                              {/* Contextual 4-Corner Rotation Hover Zones */}
+                              {[
+                                { id: 'nw', cls: styles.layerRotateZoneNW },
+                                { id: 'ne', cls: styles.layerRotateZoneNE },
+                                { id: 'se', cls: styles.layerRotateZoneSE },
+                                { id: 'sw', cls: styles.layerRotateZoneSW },
+                              ].map((rz) => (
                                 <div
-                                  className={styles.layerRotateKnob}
-                                  data-rotation-knob="true"
+                                  key={rz.id}
+                                  className={`${styles.layerRotateZone} ${rz.cls}`}
+                                  data-rotation-handle="true"
+                                  data-testid={`layer-rotate-zone-${rz.id}`}
+                                  style={{ touchAction: 'none' }}
                                   onPointerDown={(e) => {
                                     e.stopPropagation();
                                     handleLayerPointerDown(e, layer.id, 'rotate');
                                   }}
-                                  onMouseDown={(e) => {
-                                    e.stopPropagation();
-                                    handleLayerPointerDown(e, layer.id, 'rotate');
-                                  }}
-                                  onTouchStart={(e) => {
-                                    e.stopPropagation();
-                                    handleLayerPointerDown(e, layer.id, 'rotate');
-                                  }}
-                                >
-                                  <RotateCw className={styles.rotateKnobIcon} />
+                                  title="Drag near corner to rotate (Hold Shift for 15° steps)"
+                                />
+                              ))}
+                              {rotatingLayerId === layer.id && (
+                                <div className={styles.rotationAngleTooltip} data-rotation-tooltip="true">
+                                  {rotatingAngle ?? layer.rotation ?? 0}°
                                 </div>
-                                {rotatingLayerId === layer.id && (
-                                  <div className={styles.rotationAngleTooltip} data-rotation-tooltip="true">
-                                    {rotatingAngle ?? layer.rotation ?? 0}°
-                                  </div>
-                                )}
-                              </div>
+                              )}
                             </div>
                           );
                         })}
@@ -16550,8 +16526,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                     })()}
 
                     {/* High-Fidelity Vector Path Canvas Overlay (Photoshop-style Pen & Node Editing) */}
-                    {(VECTOR_PATH_TOOLS.includes(activeTool) || Boolean(penPath?.points?.length) || (PENCIL_FAMILY_TOOLS.includes(activeTool) && !pencilLivePreview && selectedLayer?.shapeType === 'custom-path')) && (
+                    {(VECTOR_PATH_TOOLS.includes(activeTool) || Boolean(penPath?.points?.length) || Boolean(editingShapePathLayerId && selectedLayer?.id === editingShapePathLayerId) || (PENCIL_FAMILY_TOOLS.includes(activeTool) && !pencilLivePreview && selectedLayer?.shapeType === 'custom-path')) && (
                       <VectorPathOverlay
+                        isPathEditing={Boolean(editingShapePathLayerId && selectedLayer?.id === editingShapePathLayerId)}
                         activeTool={activeTool}
                         onSelectTool={setActiveTool}
                         penPath={penPath}

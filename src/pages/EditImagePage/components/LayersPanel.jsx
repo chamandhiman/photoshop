@@ -239,11 +239,17 @@ export function LayersPanel({
         onSelectLayers?.(rangeIds);
       } else {
         onSelectLayers?.([layer.id]);
+        onSelectLayer?.(layer.id);
         setLastClickedLayerId(layer.id);
       }
     } else {
       // Single selection
-      onSelectLayers?.([layer.id]);
+      onSelectMaskTarget?.(null);
+      if (onSelectLayers) {
+        onSelectLayers([layer.id]);
+      } else {
+        onSelectLayer?.(layer.id);
+      }
       setLastClickedLayerId(layer.id);
     }
   };
@@ -600,7 +606,9 @@ export function LayersPanel({
                 <div
                   className={styles.dragHandle}
                   title="Drag to reorder"
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    if (!layer.locked) e.stopPropagation();
+                  }}
                   onDoubleClick={(e) => e.stopPropagation()}
                   onTouchStart={(e) => {
                     if (layer.locked) return;
@@ -725,6 +733,7 @@ export function LayersPanel({
                       <img
                         src={layer.dataUrl}
                         alt={layer.name || 'Image'}
+                        draggable={false}
                         className={styles.layerThumbImg}
                       />
                     ) : layer.type === 'image' || layer.type === 'blank' ? (
@@ -909,6 +918,7 @@ export function LayersPanel({
                       <img
                         src={layer.mask.dataUrl}
                         alt="Mask"
+                        draggable={false}
                         style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                       />
                     ) : (
