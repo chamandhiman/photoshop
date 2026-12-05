@@ -54,17 +54,34 @@ export function resolveStrokeConfig(shape = {}) {
   const rawCap = shape.strokeLinecap || (type === 'dotted' ? 'round' : 'butt');
   const linecap = type === 'dotted' && shape.strokeDottedRound !== false ? 'round' : rawCap;
 
-  const dashLen = Math.max(0.5, Number(shape.strokeDashLength ?? Math.max(4, sw * 2.5 || 8)));
-  const gapLen = Math.max(0.5, Number(shape.strokeGapLength ?? Math.max(3, sw * 1.8 || 6)));
+  const hasExplicitDash = shape.strokeDashLength != null && Number(shape.strokeDashLength) > 0;
+  const hasExplicitGap = shape.strokeGapLength != null && Number(shape.strokeGapLength) > 0;
+  const dashLen = hasExplicitDash
+    ? Math.max(0.5, Number(shape.strokeDashLength))
+    : Math.max(8, sw * 2.4 || 12);
+  const gapLen = hasExplicitGap
+    ? Math.max(0.5, Number(shape.strokeGapLength))
+    : Math.max(6, sw * 1.8 || 10);
   const dashOffset = Number(shape.strokeDashOffset ?? 0) || 0;
+
+  // Round/square caps extend sw/2 beyond each dash endpoint (sw total);
+  // ensure minimum gap clearance so dots and dashes never merge into a solid line.
+  const capExtra = linecap === 'round' || linecap === 'square' ? sw : 0;
 
   let dashArray = null;
   if (type === 'dashed') {
-    dashArray = [dashLen, gapLen];
+    const safeDash = hasExplicitDash ? dashLen : Math.max(dashLen, sw * 1.4);
+    const safeGap = Math.max(gapLen, capExtra + Math.max(5, sw * 0.8));
+    dashArray = [safeDash, safeGap];
   } else if (type === 'dotted') {
-    dashArray = [linecap === 'round' ? 0.1 : Math.max(1, sw || 2), gapLen];
+    const dotLen = linecap === 'round' ? 0.1 : Math.max(1, sw || 2);
+    const safeGap = Math.max(gapLen, capExtra + Math.max(4, sw * 0.85));
+    dashArray = [dotLen, safeGap];
   } else if (type === 'dash-dot') {
-    dashArray = [dashLen, gapLen, Math.max(0.5, sw * 0.25 || 1), gapLen];
+    const safeDash = hasExplicitDash ? dashLen : Math.max(dashLen, sw * 1.4);
+    const dotLen = linecap === 'round' ? 0.1 : Math.max(1, sw * 0.5 || 1.5);
+    const safeGap = Math.max(gapLen, capExtra + Math.max(5, sw * 0.75));
+    dashArray = [safeDash, safeGap, dotLen, safeGap];
   } else if (type === 'custom-dash') {
     const parsed = String(shape.strokeCustomDash || '10, 4, 2, 4')
       .split(/[\s,]+/)
@@ -278,10 +295,8 @@ export function drawAdvancedShapeStrokeCanvas2D(ctx, shape, x, y, w, h, path2d, 
     targetCtx.lineWidth = lw;
     targetCtx.lineCap = cfg.linecap;
     targetCtx.lineJoin = cfg.linejoin;
-    if (cfg.dashArray) {
-      targetCtx.setLineDash(cfg.dashArray);
-      targetCtx.lineDashOffset = cfg.dashOffset;
-    }
+    targetCtx.setLineDash(cfg.dashArray || []);
+    targetCtx.lineDashOffset = cfg.dashOffset || 0;
     targetCtx.stroke(path2d);
     if (cfg.type === 'double' && lw > 2) {
       targetCtx.globalCompositeOperation = 'destination-out';

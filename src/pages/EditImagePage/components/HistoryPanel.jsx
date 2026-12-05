@@ -1,4 +1,5 @@
-import { Undo2, Redo2, RotateCcw, Clock, CheckCircle } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { Undo2, Redo2, RotateCcw, Clock } from 'lucide-react';
 import styles from './HistoryPanel.module.css';
 
 export function HistoryPanel({
@@ -12,13 +13,25 @@ export function HistoryPanel({
   onResetOriginal,
   canReset,
 }) {
+  const activeItemRef = useRef(null);
+
+  useEffect(() => {
+    if (activeItemRef.current) {
+      activeItemRef.current.scrollIntoView({ block: 'nearest' });
+    }
+  }, [historyIndex, history.length]);
+
   return (
     <div className={styles.historyContainer} data-testid="history-panel">
       {/* Header Bar */}
       <div className={styles.headerRow}>
         <div className={styles.titleWrap}>
           <span className={styles.panelTitle}>History</span>
-          <span className={styles.historyBadge}>{history.length}</span>
+          {history.length > 0 && (
+            <span className={styles.historyBadge}>
+              {Math.max(0, historyIndex + 1)}/{history.length}
+            </span>
+          )}
         </div>
 
         <div className={styles.historyActions}>
@@ -27,7 +40,8 @@ export function HistoryPanel({
             className={styles.actionBtn}
             onClick={onUndo}
             disabled={!canUndo}
-            title="Undo Last Action (Ctrl+Z)"
+            title="Undo (Ctrl+Z)"
+            data-testid="history-undo-btn"
           >
             <Undo2 size={13} />
           </button>
@@ -37,6 +51,7 @@ export function HistoryPanel({
             onClick={onRedo}
             disabled={!canRedo}
             title="Redo (Ctrl+Y)"
+            data-testid="history-redo-btn"
           >
             <Redo2 size={13} />
           </button>
@@ -45,7 +60,8 @@ export function HistoryPanel({
             className={styles.actionBtn}
             onClick={onResetOriginal}
             disabled={!canReset}
-            title="Reset to Original Image"
+            title="Reset to Original"
+            data-testid="history-reset-btn"
           >
             <RotateCcw size={13} />
           </button>
@@ -53,42 +69,41 @@ export function HistoryPanel({
       </div>
 
       {/* History Timeline List */}
-      <div className={styles.historyList}>
+      <div className={styles.historyList} role="list">
         {history.length === 0 ? (
           <div className={styles.emptyState}>
-            <Clock size={24} className={styles.emptyIcon} />
-            <p>No actions performed yet</p>
+            <Clock size={22} className={styles.emptyIcon} />
+            <p>No history states yet</p>
           </div>
         ) : (
           history.map((entry, idx) => {
             const isCurrent = idx === historyIndex;
             const isFuture = idx > historyIndex;
+            const label = entry.label || 'Edit';
+            const dims = entry.width && entry.height ? ` (${entry.width}×${entry.height})` : '';
 
             return (
               <button
                 key={`${entry.timestamp || idx}-${idx}`}
+                ref={isCurrent ? activeItemRef : null}
                 type="button"
-                className={`${styles.historyItem} ${isCurrent ? styles.itemCurrent : ''} ${isFuture ? styles.itemFuture : ''
-                  }`}
+                role="listitem"
+                aria-current={isCurrent ? 'step' : undefined}
+                data-testid={`history-item-${idx}`}
+                data-history-current={isCurrent ? 'true' : 'false'}
+                className={`${styles.historyItem} ${isCurrent ? styles.itemCurrent : ''} ${isFuture ? styles.itemFuture : ''}`}
                 onClick={() => onJumpToHistory(idx)}
-                title={`Jump to step ${idx + 1}`}
+                title={`Restore step ${idx + 1}: ${label}${dims}`}
               >
-                <div className={styles.stepIndicator}>
+                <span className={styles.stepIndicator}>
                   {isCurrent ? (
-                    <div className={styles.activeDot} />
+                    <span className={styles.activeDot} />
                   ) : (
                     <span className={styles.stepNum}>{idx + 1}</span>
                   )}
-                </div>
+                </span>
 
-                <div className={styles.itemMeta}>
-                  <strong className={styles.itemLabel}>{entry.label || 'Edit'}</strong>
-                  <span className={styles.itemDimensions}>
-                    {entry.width} × {entry.height} px
-                  </span>
-                </div>
-
-                {isCurrent && <CheckCircle size={14} className={styles.currentCheck} />}
+                <span className={styles.itemLabel}>{label}</span>
               </button>
             );
           })
@@ -99,4 +114,3 @@ export function HistoryPanel({
 }
 
 export default HistoryPanel;
-

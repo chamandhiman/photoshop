@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { buildStopsCss } from './GradientEditorWindow';
+import { StrokeStyleDropdown } from './StrokeStyleDropdown';
 import {
   GradientToolIcon,
   EraserToolIcon,
@@ -57,6 +58,7 @@ import {
   Link2Off,
   ArrowRightLeft,
   Heart,
+  PaintBucket,
 } from 'lucide-react';
 import {
   SHAPE_TOOL_IDS,
@@ -399,7 +401,7 @@ export function ContextualToolbar({
   onBrushFlowChange,
   brushBlendMode = 'normal',
   onBrushBlendModeChange,
-  pencilSize = 2,
+  pencilSize = 10,
   onPencilSizeChange,
   pencilOpacity = 100,
   onPencilOpacityChange,
@@ -407,6 +409,8 @@ export function ContextualToolbar({
   onPencilColorChange,
   pencilStrokeType = 'solid',
   onPencilStrokeTypeChange,
+  pencilCustomDash = '',
+  onPencilCustomDashChange,
   pencilSmoothing = 35,
   onPencilSmoothingChange,
   pencilPressure = true,
@@ -490,16 +494,29 @@ export function ContextualToolbar({
     angle: 90,
     reverse: false,
     dither: true,
+    transparency: true,
     opacity: 100,
   },
   onGradientChange,
   onToggleGradientEditor,
   isGradientEditorOpen = false,
+  // Paint Bucket (fill) props
+  fillTolerance = 32,
+  onFillToleranceChange,
+  fillContiguous = true,
+  onFillContiguousChange,
+  fillAntiAlias = true,
+  onFillAntiAliasChange,
+  fillSampleAllLayers = false,
+  onFillSampleAllLayersChange,
+  fillOpacity = 100,
+  onFillOpacityChange,
   // Text commit / cancel (Photoshop style)
   onCommitText,
   onCancelText,
 }) {
   const fillColorRef = useRef(null);
+  const bucketColorRef = useRef(null);
   const strokeColorRef = useRef(null);
   const shapeFillColorRef = useRef(null);
   const shapeStrokeColorRef = useRef(null);
@@ -552,10 +569,9 @@ export function ContextualToolbar({
   else if (activeTool === 'resize') effectiveView = 'resize';
   else if (activeTool === 'rotate') effectiveView = 'rotate';
   else if (activeTool === 'canvas') effectiveView = 'canvas';
-  else if (activeTool === 'pencil') effectiveView = 'pencil';
+  else if (['smooth-arc', 'pencil', 'pencil-solid-line', 'pencil-dotted-line', 'pencil-dashed-line'].includes(activeTool)) effectiveView = 'pencil';
   else if (
     activeTool === 'brush' ||
-    activeTool === 'color-replacement' ||
     activeTool === 'eraser' ||
     activeTool === 'background-eraser'
   ) {
@@ -567,6 +583,7 @@ export function ContextualToolbar({
   else if (activeTool === 'patch') effectiveView = 'patch';
   else if (activeTool === 'eyedropper') effectiveView = 'eyedropper';
   else if (activeTool === 'spot-healing') effectiveView = 'spot-healing';
+  else if (activeTool === 'fill') effectiveView = 'fill';
   else if (activeTool === 'gradient') effectiveView = 'gradient';
   else if (isSelectionTool) effectiveView = 'selection';
   else if (
@@ -1175,25 +1192,13 @@ export function ContextualToolbar({
               <span className={styles.inputSuffix}>px</span>
             </div>
 
-            {/* Stroke Type */}
-            <div className={styles.inputFieldGroup} title="Stroke Type">
-              <select
-                value={selectedLayer.strokeType || 'solid'}
-                onChange={(e) => onUpdateLayer?.(selectedLayer.id, { strokeType: e.target.value }, true)}
-                className={styles.selectInsideGroup}
-                style={{ minWidth: '68px' }}
-                data-testid="toolbar-shape-stroke-type"
-              >
-                <option value="solid">Solid</option>
-                <option value="dashed">Dashed</option>
-                <option value="dotted">Dotted</option>
-                <option value="dash-dot">Dash-Dot</option>
-                <option value="double">Double</option>
-                <option value="gradient">Gradient</option>
-                <option value="pattern">Pattern</option>
-                <option value="custom-dash">Custom Dash</option>
-              </select>
-            </div>
+            {/* Stroke Type (Visual Preview + Custom Preset +) */}
+            <StrokeStyleDropdown
+              value={selectedLayer.strokeType || 'solid'}
+              customDash={selectedLayer.strokeCustomDash || ''}
+              testIdPrefix="toolbar-shape"
+              onChange={(patch) => onUpdateLayer?.(selectedLayer.id, patch, true)}
+            />
 
             {/* Polygon Controls */}
             {selectedLayer.shapeType === 'polygon' && (
@@ -3404,13 +3409,23 @@ export function ContextualToolbar({
         )}
 
         {/* ===================================================================
-            13B. DEDICATED FREEHAND PENCIL TOOL
+            13B. DEDICATED FREEHAND PENCIL & SMOOTH ARC TOOL
             =================================================================== */}
         {effectiveView === 'pencil' && (
           <>
             <div className={styles.toolBadge} data-testid="contextual-tool-badge">
               <Pencil size={13} className={styles.toolBadgeIcon} />
-              <span>Pencil</span>
+              <span>
+                {activeTool === 'smooth-arc'
+                  ? 'Smooth Arc'
+                  : activeTool === 'pencil-solid-line'
+                    ? 'Solid Line'
+                    : activeTool === 'pencil-dotted-line'
+                      ? 'Dotted Line'
+                      : activeTool === 'pencil-dashed-line'
+                        ? 'Dashed Line'
+                        : 'Pencil'}
+              </span>
             </div>
 
             <div className={styles.vDivider} aria-hidden="true" />
@@ -3509,23 +3524,29 @@ export function ContextualToolbar({
 
             <div className={styles.vDivider} aria-hidden="true" />
 
-            {/* Stroke Type */}
-            <div className={styles.inputFieldGroup} title="Pencil Stroke Type">
-              <span className={styles.inputLabel}>Stroke:</span>
-              <select
-                value={pencilStrokeType}
-                onChange={(e) => onPencilStrokeTypeChange?.(e.target.value)}
-                className={styles.selectInsideGroup}
-                style={{ minWidth: '72px' }}
-                data-testid="pencil-stroke-type"
-              >
-                <option value="solid">Solid</option>
-                <option value="dotted">Dotted</option>
-                <option value="dashed">Dashed</option>
-                <option value="dash-dot">Dash-Dot</option>
-                <option value="custom-dash">Custom Dash</option>
-              </select>
-            </div>
+            {/* Stroke Type (Visual Preview + Custom Preset +) */}
+            <StrokeStyleDropdown
+              value={pencilStrokeType}
+              customDash={pencilCustomDash}
+              testIdPrefix="pencil"
+              onChange={(patch) => {
+                if (patch.strokeType) onPencilStrokeTypeChange?.(patch.strokeType);
+                const normalizedPatch =
+                  patch.strokeType && patch.strokeType !== 'custom-dash'
+                    ? { ...patch, strokeDashLength: undefined, strokeGapLength: undefined }
+                    : patch;
+                if (
+                  normalizedPatch.strokeCustomDash !== undefined ||
+                  normalizedPatch.strokeDashLength !== undefined ||
+                  (patch.strokeType && patch.strokeType !== 'custom-dash')
+                ) {
+                  onPencilCustomDashChange?.(normalizedPatch);
+                }
+                if (selectedLayer && selectedLayer.type === 'shape' && selectedLayer.shapeType === 'custom-path') {
+                  onUpdateLayer?.(selectedLayer.id, normalizedPatch, true);
+                }
+              }}
+            />
 
             {/* Smoothing */}
             <div className={styles.sliderGroup} title="Stroke Smoothing (0% - 100%)">
@@ -4110,6 +4131,113 @@ export function ContextualToolbar({
         )}
 
         {/* ===================================================================
+            14B. PAINT BUCKET TOOL CONTEXTUAL CONTROLS
+            =================================================================== */}
+        {effectiveView === 'fill' && (
+          <>
+            <div className={styles.toolBadge} data-testid="contextual-tool-badge">
+              <PaintBucket size={14} className={styles.toolBadgeIcon} />
+              <span>Paint Bucket</span>
+            </div>
+
+            <div
+              className={styles.colorPickerWrap}
+              onClick={() => bucketColorRef.current?.click()}
+              title="Foreground Fill Color"
+              data-testid="contextual-fill-color-btn"
+              style={{ flexShrink: 0 }}
+            >
+              <span className={styles.inputLabel}>Color:</span>
+              <div
+                className={styles.colorSwatchSquare}
+                style={{ backgroundColor: foregroundColor || '#000000' }}
+              />
+              <input
+                ref={bucketColorRef}
+                type="color"
+                value={foregroundColor || '#000000'}
+                onChange={(e) => onForegroundColorChange?.(e.target.value)}
+                className={styles.hiddenColorInput}
+                data-testid="contextual-fill-color-input"
+              />
+            </div>
+
+            <div className={styles.vDivider} aria-hidden="true" />
+
+            <div className={styles.premiumOpacityGroup} title="Color similarity tolerance (0-255)">
+              <span className={styles.inputLabel}>Tolerance:</span>
+              <div className={styles.inputFieldGroup}>
+                <input
+                  type="number"
+                  min="0"
+                  max="255"
+                  value={fillTolerance}
+                  onChange={(e) =>
+                    onFillToleranceChange?.(Math.max(0, Math.min(255, parseInt(e.target.value, 10) || 0)))
+                  }
+                  className={styles.textInput}
+                  style={{ width: '40px' }}
+                  data-testid="contextual-fill-tolerance"
+                />
+              </div>
+            </div>
+
+            <div className={styles.premiumOpacityGroup} title="Fill opacity (1-100%)">
+              <span className={styles.inputLabel}>Opacity:</span>
+              <div className={styles.inputFieldGroup}>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  value={fillOpacity}
+                  onChange={(e) =>
+                    onFillOpacityChange?.(Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 100)))
+                  }
+                  className={styles.textInput}
+                  style={{ width: '36px' }}
+                  data-testid="contextual-fill-opacity"
+                />
+                <span className={styles.inputUnit}>%</span>
+              </div>
+            </div>
+
+            <div className={styles.vDivider} aria-hidden="true" />
+
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+              <label className={styles.checkboxLabel} title="Fill only connected matching pixels">
+                <input
+                  type="checkbox"
+                  checked={Boolean(fillContiguous)}
+                  onChange={(e) => onFillContiguousChange?.(e.target.checked)}
+                  data-testid="contextual-fill-contiguous"
+                />
+                <span>Contiguous</span>
+              </label>
+
+              <label className={styles.checkboxLabel} title="Smooth edges of the filled region">
+                <input
+                  type="checkbox"
+                  checked={Boolean(fillAntiAlias)}
+                  onChange={(e) => onFillAntiAliasChange?.(e.target.checked)}
+                  data-testid="contextual-fill-antialias"
+                />
+                <span>Anti-alias</span>
+              </label>
+
+              <label className={styles.checkboxLabel} title="Sample composite pixels from all visible layers">
+                <input
+                  type="checkbox"
+                  checked={Boolean(fillSampleAllLayers)}
+                  onChange={(e) => onFillSampleAllLayersChange?.(e.target.checked)}
+                  data-testid="contextual-fill-sample-all"
+                />
+                <span>All Layers</span>
+              </label>
+            </div>
+          </>
+        )}
+
+        {/* ===================================================================
             15. GRADIENT TOOL CONTEXTUAL CONTROLS
             =================================================================== */}
         {effectiveView === 'gradient' && (
@@ -4133,6 +4261,45 @@ export function ContextualToolbar({
                 }}
               />
               <ChevronDown size={13} style={{ color: '#64748b' }} />
+            </button>
+
+            <button
+              type="button"
+              className={`${styles.gradientStyleBtn} ${gradientState?.presetId === 'fg-to-bg' ? styles.gradientStyleBtnActive : ''}`}
+              onClick={() =>
+                onGradientChange?.({
+                  ...gradientState,
+                  presetId: 'fg-to-bg',
+                  stops: [
+                    { id: 'stop-0', offset: 0, color: foregroundColor || '#000000' },
+                    { id: 'stop-1', offset: 1, color: backgroundColor || '#ffffff' },
+                  ],
+                })
+              }
+              title="Foreground to Background"
+              data-testid="gradient-preset-fg-bg"
+            >
+              <span>FG→BG</span>
+            </button>
+
+            <button
+              type="button"
+              className={`${styles.gradientStyleBtn} ${gradientState?.presetId === 'fg-to-transparent' ? styles.gradientStyleBtnActive : ''}`}
+              onClick={() =>
+                onGradientChange?.({
+                  ...gradientState,
+                  presetId: 'fg-to-transparent',
+                  transparency: true,
+                  stops: [
+                    { id: 'stop-0', offset: 0, color: foregroundColor || '#000000', opacity: 100 },
+                    { id: 'stop-1', offset: 1, color: foregroundColor || '#000000', opacity: 0 },
+                  ],
+                })
+              }
+              title="Foreground to Transparent"
+              data-testid="gradient-preset-fg-trans"
+            >
+              <span>FG→Trans</span>
             </button>
 
             <div className={styles.vDivider} aria-hidden="true" />
@@ -4233,6 +4400,16 @@ export function ContextualToolbar({
               <span>Dither</span>
             </label>
 
+            <label className={styles.gradientCheckbox}>
+              <input
+                type="checkbox"
+                checked={gradientState?.transparency ?? true}
+                onChange={(e) => onGradientChange?.({ ...gradientState, transparency: e.target.checked })}
+                data-testid="contextual-gradient-transparency"
+              />
+              <span>Transparency</span>
+            </label>
+
             <div className={styles.vDivider} aria-hidden="true" />
 
             {/* Opacity */}
@@ -4250,7 +4427,8 @@ export function ContextualToolbar({
                       opacity: Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0)),
                     })
                   }
-                  style={{ width: '42px', border: 'none', textAlign: 'right', background: 'transparent' }}
+                  className={styles.textInput}
+                  style={{ width: '38px' }}
                   data-testid="contextual-gradient-opacity"
                 />
                 <span className={styles.inputUnit}>%</span>

@@ -21,14 +21,25 @@ export function VectorPathOverlay({
   selectedNodeIndex = null,
   selectedNodeIndices = [],
   onAnchorPointerDown,
+  onAnchorDoubleClick,
+  onAnchorContextMenu,
   onHandlePointerDown,
   onShapeBodyPointerDown,
   onClosePath,
   hoveredSegment,
   zoom = 1,
+  isDrawingFreehand = false,
   canvasWidth: _canvasWidth = 800,
   canvasHeight: _canvasHeight = 600,
 }) {
+  const isPencilTool = [
+    'smooth-arc',
+    'pencil',
+    'pencil-solid-line',
+    'pencil-dotted-line',
+    'pencil-dashed-line',
+  ].includes(activeTool);
+
   const isVectorActive = [
     'pen',
     'path-curve',
@@ -39,7 +50,9 @@ export function VectorPathOverlay({
     'convert-point',
     'direct-selection',
     'path-selection',
-  ].includes(activeTool) || Boolean(penPath?.points?.length);
+  ].includes(activeTool) ||
+    Boolean(penPath?.points?.length) ||
+    (isPencilTool && !isDrawingFreehand && selectedLayer?.type === 'shape' && selectedLayer?.shapeType === 'custom-path');
 
   if (!isVectorActive) return null;
 
@@ -277,11 +290,26 @@ export function VectorPathOverlay({
           const handleAnchorPointerDown = (e) => {
             e.preventDefault();
             e.stopPropagation();
+            if (e.button === 2) {
+              return;
+            }
             if (canClose) {
               onClosePath?.();
               return;
             }
             onAnchorPointerDown?.(idx, e);
+          };
+
+          const handleAnchorDoubleClick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onAnchorDoubleClick?.(idx, e);
+          };
+
+          const handleAnchorContextMenu = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onAnchorContextMenu?.(idx, e);
           };
 
           const halfNodeSize = Math.max(4, 4 / effZoom);
@@ -291,6 +319,8 @@ export function VectorPathOverlay({
             <g
               key={`anchor-${pt.id || idx}`}
               onPointerDown={handleAnchorPointerDown}
+              onDoubleClick={handleAnchorDoubleClick}
+              onContextMenu={handleAnchorContextMenu}
             >
               {/* Close Ring Indicator on First Node when Close Ready */}
               {isCloseHovered && (

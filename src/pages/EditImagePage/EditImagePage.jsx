@@ -54,6 +54,7 @@ import {
 import { VectorTextRenderer } from './components/VectorTextRenderer';
 import { WarpTextModal } from './components/WarpTextModal';
 import { LayerStyleSvgDefs, hasSvgLayerEffects } from './components/LayerStyleSvgDefs';
+import { floodFillImageData, renderGradientToCanvas } from './utils/paintAndGradient';
 import {
   parseHexColor,
   stampBrushDab,
@@ -594,6 +595,118 @@ export const PEN_CURSORS = {
 
   'convert-point': `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M3 15 L9 3 L15 15' fill='none' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M3 15 L9 3 L15 15' fill='none' stroke='%23000000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 9 3, crosshair`,
 };
+
+const PAINT_BUCKET_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg%3E%3Cpath d='M6 21 C4 23 4 26 6 26 C8 26 8 23 6 21 Z' fill='%238b5cf6' stroke='%23ffffff' stroke-width='1.2'/%3E%3Cpath d='M9 13 L17 5 L25 13 L17 21 Z' fill='%23ffffff' stroke='%23000000' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M13 9 L19 3' stroke='%23000000' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath d='M10 14 L17 21 L23 15 L10 14 Z' fill='%238b5cf6' opacity='0.85'/%3E%3C/g%3E%3C/svg%3E") 5 25, crosshair`;
+
+const GRADIENT_TOOL_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='0'%3E%3Cstop offset='0%25' stop-color='%23000000'/%3E%3Cstop offset='100%25' stop-color='%23ffffff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg%3E%3Cpath d='M9 2 V16 M2 9 H16' stroke='%23ffffff' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M9 2 V16 M2 9 H16' stroke='%23000000' stroke-width='1.4' stroke-linecap='round'/%3E%3Crect x='14' y='16' width='15' height='9' rx='1.5' fill='url(%23g)' stroke='%23000000' stroke-width='1.2'/%3E%3C/g%3E%3C/svg%3E") 9 9, crosshair`;
+
+function GradientLivePreview({
+  width,
+  height,
+  dragLine,
+  gradState,
+  fgColor,
+  bgColor,
+  activeSelection,
+  zoom,
+}) {
+  const canvasRef = useRef(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !dragLine) return;
+    if (Math.hypot((dragLine.currentX ?? dragLine.startX) - dragLine.startX, (dragLine.currentY ?? dragLine.startY) - dragLine.startY) < 2) {
+      const ctx = canvas.getContext('2d');
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    const selMask = activeSelection ? selectionToMask(activeSelection, width, height) : null;
+    const rendered = renderGradientToCanvas(
+      width,
+      height,
+      dragLine.startX,
+      dragLine.startY,
+      dragLine.currentX ?? dragLine.startX,
+      dragLine.currentY ?? dragLine.startY,
+      gradState,
+      fgColor,
+      bgColor,
+      selMask
+    );
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(rendered, 0, 0);
+  }, [width, height, dragLine, gradState, fgColor, bgColor, activeSelection]);
+
+  if (!dragLine) return null;
+  const effZoom = zoom || 1;
+
+  return (
+    <div
+      data-testid="gradient-live-preview"
+      style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 42 }}
+    >
+      <canvas
+        ref={canvasRef}
+        width={width}
+        height={height}
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
+      />
+      <svg
+        width={width}
+        height={height}
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none' }}
+      >
+        <line
+          x1={dragLine.startX}
+          y1={dragLine.startY}
+          x2={dragLine.currentX}
+          y2={dragLine.currentY}
+          stroke="#ffffff"
+          strokeWidth={2.5 / effZoom}
+          strokeLinecap="round"
+        />
+        <line
+          x1={dragLine.startX}
+          y1={dragLine.startY}
+          x2={dragLine.currentX}
+          y2={dragLine.currentY}
+          stroke="#0f172a"
+          strokeWidth={1.25 / effZoom}
+          strokeDasharray={`${5 / effZoom} ${4 / effZoom}`}
+          strokeLinecap="round"
+        />
+        <circle
+          cx={dragLine.startX}
+          cy={dragLine.startY}
+          r={4 / effZoom}
+          fill="#ffffff"
+          stroke="#0f172a"
+          strokeWidth={1.5 / effZoom}
+        />
+        <circle
+          cx={dragLine.currentX}
+          cy={dragLine.currentY}
+          r={4 / effZoom}
+          fill="#8b5cf6"
+          stroke="#ffffff"
+          strokeWidth={1.5 / effZoom}
+        />
+      </svg>
+    </div>
+  );
+}
+
+export const PENCIL_FAMILY_TOOLS = [
+  'smooth-arc',
+  'pencil',
+  'pencil-solid-line',
+  'pencil-dotted-line',
+  'pencil-dashed-line',
+];
+
+const PENCIL_DRAW_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z' fill='%23ffffff' stroke='%230f172a' stroke-width='1.7' stroke-linejoin='round'/%3E%3C/svg%3E") 2 22, crosshair`;
 
 export const PEN_FAMILY_TOOLS = [
   'pen',
@@ -1159,6 +1272,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   };
 
   const handleToolSelect = (toolId) => {
+    if (toolId === 'pencil-solid-line') setPencilStrokeType('solid');
+    else if (toolId === 'pencil-dotted-line') setPencilStrokeType('dotted');
+    else if (toolId === 'pencil-dashed-line') setPencilStrokeType('dashed');
     if (activeTransformMode && toolId !== 'move') {
       handleCommitTransform(true);
     }
@@ -1176,12 +1292,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     }
     if (toolId === 'gradient') {
       setActiveTool('gradient');
-      setGradientToolState((prev) => ({ ...prev, isOpen: true }));
-      const activeId = selectedLayerIdRef.current;
-      if (activeId) {
-        const cur = layersRef.current.find((l) => l.id === activeId);
-        gradientLayerBackupRef.current = cur ? JSON.parse(JSON.stringify(cur)) : null;
-      }
       return;
     }
     setActiveTool(toolId);
@@ -1568,10 +1678,17 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   });
   const [brushFlow, setBrushFlow] = useState(100);
   const [brushBlendMode, setBrushBlendMode] = useState('normal');
-  const [pencilSize, setPencilSize] = useState(2);
+  const [pencilSize, setPencilSize] = useState(10);
+  const [fillTolerance, setFillTolerance] = useState(32);
+  const [fillContiguous, setFillContiguous] = useState(true);
+  const [fillAntiAlias, setFillAntiAlias] = useState(true);
+  const [fillSampleAllLayers, setFillSampleAllLayers] = useState(false);
+  const [fillOpacity, setFillOpacity] = useState(100);
+  const [anchorContextMenu, setAnchorContextMenu] = useState(null);
   const [pencilOpacity, setPencilOpacity] = useState(100);
   const [pencilColor, setPencilColor] = useState('#000000');
   const [pencilStrokeType, setPencilStrokeType] = useState('solid');
+  const [pencilDashConfig, setPencilDashConfig] = useState({ strokeDashLength: undefined, strokeGapLength: undefined, strokeCustomDash: '' });
   const [pencilSmoothing, setPencilSmoothing] = useState(35);
   const [pencilPressure, setPencilPressure] = useState(true);
   const [pencilLivePreview, setPencilLivePreview] = useState(null);
@@ -1605,8 +1722,34 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   patchStateRef.current = patchState;
   const patchRafRef = useRef(null);
 
-  // Global UI state
-  const [error, setError] = useState('');
+  // Global UI state (compact toast notifications replace intrusive workspace error banner)
+  const [toastNotification, setToastNotification] = useState(null);
+  const toastTimerRef = useRef(null);
+  const lastToastRef = useRef({ message: '', time: 0 });
+  const error = toastNotification?.message || '';
+  const setError = useCallback((msg) => {
+    if (!msg) {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      setToastNotification(null);
+      return;
+    }
+    const now = Date.now();
+    if (lastToastRef.current.message === msg && now - lastToastRef.current.time < 2500) {
+      return;
+    }
+    lastToastRef.current = { message: msg, time: now };
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastNotification({ id: now, message: msg });
+    toastTimerRef.current = setTimeout(() => {
+      setToastNotification(null);
+      toastTimerRef.current = null;
+    }, 3200);
+  }, []);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isBlankModalOpen, setIsBlankModalOpen] = useState(false);
@@ -3953,37 +4096,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const handleGradientChange = useCallback((newState) => {
     setGradientToolState(newState);
     gradientToolStateRef.current = newState;
-
-    const activeId = selectedLayerIdRef.current;
-    if (!activeId) return;
-    const curLayers = layersRef.current;
-    const targetLayer = curLayers.find((l) => l.id === activeId);
-    if (!targetLayer) return;
-
-    const previewOverlay = {
-      enabled: true,
-      type: newState.type,
-      angle: newState.angle,
-      opacity: newState.opacity,
-      color1: newState.stops[0]?.color || '#ffffff',
-      color2: newState.stops[newState.stops.length - 1]?.color || '#ec4899',
-      stops: newState.stops,
-      reverse: newState.reverse,
-      dither: newState.dither,
-    };
-
-    const updated = {
-      ...targetLayer,
-      gradient: previewOverlay,
-      styles: {
-        ...targetLayer.styles,
-        gradientOverlay: previewOverlay,
-      },
-    };
-
-    const nextLayers = curLayers.map((l) => (l.id === activeId ? updated : l));
-    setLayers(nextLayers);
-    layersRef.current = nextLayers;
   }, []);
 
   const handleApplyGradient = useCallback(() => {
@@ -4653,13 +4765,58 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       };
     }
 
-    const pathData = generateSvgPath(currentPoints, true);
+    const pathData = generateSvgPath(currentPoints, curLayer.closed !== false);
     const updated = { ...curLayer, points: currentPoints, pathData };
     const nextLayers = layersRef.current.map((l) => (l.id === curLayer.id ? updated : l));
     setLayers(nextLayers);
     layersRef.current = nextLayers;
     pushHistory(null, nextLayers, `Convert Node to ${newType}`);
   }, [pushHistory]);
+
+
+  const adjustSelectedStrokeWidthRef = useRef(null);
+
+  const adjustSelectedStrokeWidth = useCallback((delta) => {
+    const curSelId = selectedLayerIdRef.current;
+    const curLayer = curSelId ? (layersRef.current || []).find((l) => l.id === curSelId) : null;
+    const isStrokeTool =
+      PENCIL_FAMILY_TOOLS.includes(activeTool) ||
+      PEN_FAMILY_TOOLS.includes(activeTool);
+    if (!curLayer || curLayer.type !== 'shape' || curLayer.locked) return false;
+    if (curLayer.shapeType !== 'custom-path' && !isStrokeTool) return false;
+
+    const curWidth = Number(curLayer.strokeWidth ?? 0);
+    const nextWidth = Math.max(0, Math.min(500, Math.round(curWidth + delta)));
+    if (nextWidth === curWidth) return true;
+
+    const updated = { ...curLayer, strokeWidth: nextWidth };
+    const nextLayers = (layersRef.current || []).map((l) => (l.id === curLayer.id ? updated : l));
+    setLayers(nextLayers);
+    layersRef.current = nextLayers;
+    if (curLayer.shapeType === 'custom-path' || PENCIL_FAMILY_TOOLS.includes(activeTool)) {
+      setPencilSize(nextWidth);
+    }
+    pushHistory(null, nextLayers, 'Adjust Stroke Width');
+    return true;
+  }, [activeTool, pushHistory]);
+
+  useEffect(() => {
+    adjustSelectedStrokeWidthRef.current = adjustSelectedStrokeWidth;
+  }, [adjustSelectedStrokeWidth]);
+
+  useEffect(() => {
+    if (!anchorContextMenu) return;
+    const closeMenu = () => setAnchorContextMenu(null);
+    const onKey = (e) => {
+      if (e.key === 'Escape') setAnchorContextMenu(null);
+    };
+    window.addEventListener('pointerdown', closeMenu);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', closeMenu);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [anchorContextMenu]);
 
   const handleDeleteVectorNode = useCallback((nodeIdx) => {
     const curPen = penPathRef.current;
@@ -4678,13 +4835,14 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     const curLayer = selectedLayerRef.current;
     if (!curLayer || curLayer.type !== 'shape') return;
     const currentPoints = curLayer.points ? [...curLayer.points] : convertShapeLayerToVectorPoints(curLayer);
-    if (currentPoints.length <= 3) return;
+    const minPts = curLayer.closed === false ? 2 : 3;
+    if (currentPoints.length <= minPts) return;
 
     const targetIdx = nodeIdx !== undefined && nodeIdx !== null ? nodeIdx : selectedVectorNodeIndexRef.current;
     if (targetIdx === null || targetIdx === undefined || targetIdx < 0 || targetIdx >= currentPoints.length) return;
 
     const nextPoints = currentPoints.filter((_, i) => i !== targetIdx);
-    const pathData = generateSvgPath(nextPoints, true);
+    const pathData = generateSvgPath(nextPoints, curLayer.closed !== false);
     const updated = { ...curLayer, points: nextPoints, pathData };
     const nextLayers = layersRef.current.map((l) => (l.id === curLayer.id ? updated : l));
     setLayers(nextLayers);
@@ -4693,6 +4851,99 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     setSelectedVectorNodeIndices((prev) => prev.filter((i) => i !== targetIdx).map((i) => (i > targetIdx ? i - 1 : i)));
     pushHistory(null, nextLayers, 'Delete Vector Node');
   }, [pushHistory]);
+
+  const handleAnchorContextAction = useCallback((action, nodeIdx) => {
+    setAnchorContextMenu(null);
+    if (action === 'delete') {
+      handleDeleteVectorNode(nodeIdx);
+      return;
+    }
+    if (action === 'smooth') {
+      handleConvertNodeType(nodeIdx, 'smooth');
+      return;
+    }
+    if (action === 'corner') {
+      handleConvertNodeType(nodeIdx, 'corner');
+      return;
+    }
+
+    const curLayer = selectedLayerRef.current;
+    if (!curLayer || curLayer.type !== 'shape') return;
+    const currentPoints = curLayer.points ? [...curLayer.points] : convertShapeLayerToVectorPoints(curLayer);
+    if (nodeIdx < 0 || nodeIdx >= currentPoints.length) return;
+
+    const pt = currentPoints[nodeIdx];
+    const prevPt = currentPoints[(nodeIdx - 1 + currentPoints.length) % currentPoints.length];
+    const nextPt = currentPoints[(nodeIdx + 1) % currentPoints.length];
+    const dx = nextPt.x - prevPt.x;
+    const dy = nextPt.y - prevPt.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const defaultLen = Math.max(15, Math.min(60, dist * 0.25));
+
+    let nextPtObj = { ...pt };
+    if (action === 'break-handles') {
+      nextPtObj = {
+        ...pt,
+        type: 'corner',
+        handlesBroken: true,
+        cp1: pt.cp1 || { x: Math.round(pt.x - (dx / dist) * defaultLen), y: Math.round(pt.y - (dy / dist) * defaultLen) },
+        cp2: pt.cp2 || { x: Math.round(pt.x + (dx / dist) * defaultLen), y: Math.round(pt.y + (dy / dist) * defaultLen) },
+      };
+    } else if (action === 'join-handles') {
+      const len1 = pt.cp1 ? Math.hypot(pt.cp1.x - pt.x, pt.cp1.y - pt.y) : defaultLen;
+      const len2 = pt.cp2 ? Math.hypot(pt.cp2.x - pt.x, pt.cp2.y - pt.y) : defaultLen;
+      let dirX = dx / dist;
+      let dirY = dy / dist;
+      if (pt.cp2) {
+        const d2 = Math.hypot(pt.cp2.x - pt.x, pt.cp2.y - pt.y);
+        if (d2 > 1) {
+          dirX = (pt.cp2.x - pt.x) / d2;
+          dirY = (pt.cp2.y - pt.y) / d2;
+        }
+      }
+      nextPtObj = {
+        ...pt,
+        type: 'smooth',
+        handlesBroken: false,
+        cp1: { x: Math.round(pt.x - dirX * len1), y: Math.round(pt.y - dirY * len1) },
+        cp2: { x: Math.round(pt.x + dirX * len2), y: Math.round(pt.y + dirY * len2) },
+      };
+    } else if (action === 'symmetric') {
+      let dirX = dx / dist;
+      let dirY = dy / dist;
+      let symLen = defaultLen;
+      if (pt.cp2) {
+        const d2 = Math.hypot(pt.cp2.x - pt.x, pt.cp2.y - pt.y);
+        if (d2 > 1) {
+          dirX = (pt.cp2.x - pt.x) / d2;
+          dirY = (pt.cp2.y - pt.y) / d2;
+          symLen = d2;
+        }
+      } else if (pt.cp1) {
+        const d1 = Math.hypot(pt.cp1.x - pt.x, pt.cp1.y - pt.y);
+        if (d1 > 1) {
+          dirX = -(pt.cp1.x - pt.x) / d1;
+          dirY = -(pt.cp1.y - pt.y) / d1;
+          symLen = d1;
+        }
+      }
+      nextPtObj = {
+        ...pt,
+        type: 'symmetric',
+        handlesBroken: false,
+        cp1: { x: Math.round(pt.x - dirX * symLen), y: Math.round(pt.y - dirY * symLen) },
+        cp2: { x: Math.round(pt.x + dirX * symLen), y: Math.round(pt.y + dirY * symLen) },
+      };
+    }
+
+    currentPoints[nodeIdx] = nextPtObj;
+    const pathData = generateSvgPath(currentPoints, curLayer.closed !== false);
+    const updated = { ...curLayer, points: currentPoints, pathData };
+    const nextLayers = layersRef.current.map((l) => (l.id === curLayer.id ? updated : l));
+    setLayers(nextLayers);
+    layersRef.current = nextLayers;
+    pushHistory(null, nextLayers, `Anchor: ${action}`);
+  }, [handleConvertNodeType, handleDeleteVectorNode, pushHistory]);
 
   const handleMakeMaskFromPen = useCallback(() => {
     if (!penPath || !penPath.points || penPath.points.length < 3 || !selectedLayerId) return;
@@ -5901,6 +6152,14 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     const handleWheel = (e) => {
       e.preventDefault();
 
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const delta = e.deltaY < 0 ? 1 : -1;
+        if (adjustSelectedStrokeWidthRef.current?.(delta)) {
+          e.stopPropagation();
+          return;
+        }
+      }
+
       if (e.ctrlKey || e.metaKey) {
         const zoomMultiplier = e.deltaY < 0 ? 1.15 : (1 / 1.15);
 
@@ -5948,8 +6207,22 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
       const activeLayerId = selectedLayerIdRef.current || selectedLayerId;
 
-      // 1. If no layer is selected: fill the document background
+      const curSel = activeSelectionRef?.current || activeSelection;
+      const hasSel = Boolean(
+        curSel && (
+          (curSel.width > 0 && curSel.height > 0) ||
+          (curSel.type === 'polygon' && curSel.points?.length >= 3) ||
+          (curSel.type === 'lasso' && curSel.points?.length >= 3) ||
+          ((curSel.type === 'mask' || curSel.type === 'wand') && curSel.mask)
+        )
+      );
+
+      // 1. If no layer is selected
       if (!activeLayerId) {
+        if (hasSel) {
+          setError('Please select an unlocked layer to fill.');
+          return;
+        }
         setCanvasBgOption('custom');
         setCanvasCustomColor(color);
         pushHistory(null, layersRef.current, `Fill Document Background (${fillType})`);
@@ -5957,10 +6230,19 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       }
 
       const layer = layersRef.current.find((l) => l.id === activeLayerId);
-      if (!layer) return;
+      if (!layer) {
+        setError('Please select an unlocked layer to fill.');
+        return;
+      }
 
-      // Respect layer locking: if locked, ignore
-      if (layer.locked) {
+      // Respect layer locking for non-background layers; Background allows pixel fills while remaining position-locked
+      if (layer.locked && layer.id !== 'background' && !layer.isBackground) {
+        setError('Selected layer is locked.');
+        return;
+      }
+
+      if (layer.type === 'group' || layer.isGroup) {
+        setError('Select an editable layer to fill.');
         return;
       }
 
@@ -5971,6 +6253,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             ? {
               ...l,
               fillColor: color,
+              fillEnabled: true,
               ...(l.fillType ? { fillType: 'solid' } : {}),
             }
             : l
@@ -5993,13 +6276,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       }
 
       // 4. Pixel Layer (Image or Blank): fill pixels
-      const hasActiveSelection = Boolean(
-        activeSelection && (
-          (activeSelection.width > 0 && activeSelection.height > 0) ||
-          (activeSelection.type === 'polygon' && activeSelection.points?.length >= 3) ||
-          ((activeSelection.type === 'mask' || activeSelection.type === 'wand') && activeSelection.mask)
-        )
-      );
+      const hasActiveSelection = hasSel;
 
       const hasCropSelection =
         activeTool === 'crop' &&
@@ -6009,8 +6286,10 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
       const shouldPreserveAlpha = Boolean(preserveTransparency || layer.lockTransparency);
 
-      const layerW = Math.round(layer.width || currentWidth || 800);
-      const layerH = Math.round(layer.height || currentHeight || 600);
+      const docW = Math.max(1, Math.round(currentWidth || 800));
+      const docH = Math.max(1, Math.round(currentHeight || 600));
+      const layerW = Math.max(1, Math.round(layer.width || docW));
+      const layerH = Math.max(1, Math.round(layer.height || docH));
 
       const offCanvas = document.createElement('canvas');
       offCanvas.width = layerW;
@@ -6020,68 +6299,62 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       const applyFillToLayer = (sourceImg = null) => {
         if (sourceImg) {
           ctx.drawImage(sourceImg, 0, 0, layerW, layerH);
+        } else if (layer.id === 'background') {
+          ctx.fillStyle = layer.color || '#ffffff';
+          ctx.fillRect(0, 0, layerW, layerH);
         }
 
         ctx.save();
-        if (hasActiveSelection && (activeSelection.type === 'mask' || activeSelection.type === 'wand') && activeSelection.mask) {
+        if (hasActiveSelection && curSel) {
+          // Unified mask path supporting rect, ellipse, lasso, polygon, wand, add/subtract/intersect, inverted, and feathering
+          const maskW = docW;
+          const maskH = docH;
+          const selMask = selectionToMask(curSel, maskW, maskH);
+
+          const rawMaskCanvas = document.createElement('canvas');
+          rawMaskCanvas.width = maskW;
+          rawMaskCanvas.height = maskH;
+          const rmCtx = rawMaskCanvas.getContext('2d');
+          const rmImg = rmCtx.createImageData(maskW, maskH);
+          const rmData = rmImg.data;
+          for (let i = 0; i < maskW * maskH; i++) {
+            const a = selMask[i];
+            if (a > 0) {
+              const off = i * 4;
+              rmData[off] = 255;
+              rmData[off + 1] = 255;
+              rmData[off + 2] = 255;
+              rmData[off + 3] = a;
+            }
+          }
+          rmCtx.putImageData(rmImg, 0, 0);
+
+          let finalMaskCanvas = rawMaskCanvas;
+          const featherPx = Math.max(0, Number(selectionFeather) || 0);
+          if (featherPx > 0) {
+            const blurCanvas = document.createElement('canvas');
+            blurCanvas.width = maskW;
+            blurCanvas.height = maskH;
+            const bCtx = blurCanvas.getContext('2d');
+            bCtx.filter = `blur(${featherPx}px)`;
+            bCtx.drawImage(rawMaskCanvas, 0, 0);
+            bCtx.filter = 'none';
+            finalMaskCanvas = blurCanvas;
+          }
+
           const fillCanvas = document.createElement('canvas');
           fillCanvas.width = layerW;
           fillCanvas.height = layerH;
           const fCtx = fillCanvas.getContext('2d');
           fCtx.fillStyle = color;
           fCtx.fillRect(0, 0, layerW, layerH);
-          const fImg = fCtx.getImageData(0, 0, layerW, layerH);
-          const fData = fImg.data;
-          const existingImg = ctx.getImageData(0, 0, layerW, layerH);
-          const eData = existingImg.data;
-          const mW = activeSelection.maskWidth || layerW;
-          const mH = activeSelection.maskHeight || layerH;
-          const ox = Math.round(layer.x || 0);
-          const oy = Math.round(layer.y || 0);
-          for (let py = 0; py < layerH; py++) {
-            const my = py + oy;
-            for (let px = 0; px < layerW; px++) {
-              const mx = px + ox;
-              const pIdx = (py * layerW + px) * 4;
-              const mVal =
-                mx >= 0 && mx < mW && my >= 0 && my < mH ? activeSelection.mask[my * mW + mx] : 0;
-              if (mVal <= 0 || (shouldPreserveAlpha && eData[pIdx + 3] === 0)) {
-                fData[pIdx + 3] = 0;
-              } else {
-                const alphaScale = mVal > 1 ? mVal / 255 : 1;
-                fData[pIdx + 3] = Math.round(fData[pIdx + 3] * alphaScale);
-              }
-            }
-          }
-          fCtx.putImageData(fImg, 0, 0);
-          ctx.drawImage(fillCanvas, 0, 0);
-        } else if (hasActiveSelection) {
-          ctx.beginPath();
-          const ox = layer.x || 0;
-          const oy = layer.y || 0;
-          if (activeSelection.type === 'rect') {
-            const rx = Math.round(activeSelection.x - ox);
-            const ry = Math.round(activeSelection.y - oy);
-            ctx.rect(rx, ry, Math.round(activeSelection.width), Math.round(activeSelection.height));
-          } else if (activeSelection.type === 'ellipse') {
-            const cx = Math.round(activeSelection.x + activeSelection.width / 2 - ox);
-            const cy = Math.round(activeSelection.y + activeSelection.height / 2 - oy);
-            ctx.ellipse(cx, cy, Math.abs(activeSelection.width / 2), Math.abs(activeSelection.height / 2), 0, 0, Math.PI * 2);
-          } else if ((activeSelection.type === 'polygon' || activeSelection.type === 'lasso') && activeSelection.points) {
-            activeSelection.points.forEach((pt, i) => {
-              const px = Math.round(pt.x - ox);
-              const py = Math.round(pt.y - oy);
-              if (i === 0) ctx.moveTo(px, py);
-              else ctx.lineTo(px, py);
-            });
-            ctx.closePath();
-          }
-          ctx.clip();
+          fCtx.globalCompositeOperation = 'destination-in';
+          fCtx.drawImage(finalMaskCanvas, -Math.round(layer.x || 0), -Math.round(layer.y || 0));
+
           if (shouldPreserveAlpha) {
             ctx.globalCompositeOperation = 'source-atop';
           }
-          ctx.fillStyle = color;
-          ctx.fillRect(0, 0, layerW, layerH);
+          ctx.drawImage(fillCanvas, 0, 0);
         } else if (hasCropSelection) {
           // Fill only selected bounds relative to this layer, preserving outside pixels/transparency
           const selX = Math.round(cropBox.x - (layer.x || 0));
@@ -6146,6 +6419,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       currentWidth,
       currentHeight,
       currentDataUrl,
+      selectionFeather,
+      setError,
       pushHistory,
     ]
   );
@@ -6488,14 +6763,25 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
       // Fill Foreground: Alt + Delete (or Alt + Backspace) -> Foreground swatch
       if (e.altKey && !e.ctrlKey && !e.metaKey && isDeleteOrBackspace) {
+        if (isInput || editingTextLayerId || activeTextDraftRef.current) return;
         e.preventDefault();
         e.stopPropagation();
         handleFillForeground(e.shiftKey);
         return;
       }
 
+      // Fill Foreground: Shift + Delete (or Shift + Backspace) -> Foreground swatch
+      if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && isDeleteOrBackspace) {
+        if (isInput || editingTextLayerId || activeTextDraftRef.current) return;
+        e.preventDefault();
+        e.stopPropagation();
+        handleFillForeground(false);
+        return;
+      }
+
       // Fill Background: Ctrl + Delete (or Ctrl/Cmd + Backspace) -> Background swatch
       if ((e.ctrlKey || e.metaKey) && !e.altKey && isDeleteOrBackspace) {
+        if (isInput || editingTextLayerId || activeTextDraftRef.current) return;
         e.preventDefault();
         e.stopPropagation();
         handleFillBackground(e.shiftKey);
@@ -6971,6 +7257,22 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             return;
           }
           // Retain normal text behavior for Left/Right in Type Tool
+          return;
+        }
+
+        if (
+          (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+          curLayer &&
+          curLayer.type === 'shape' &&
+          !curLayer.locked &&
+          (curLayer.shapeType === 'custom-path' ||
+            PENCIL_FAMILY_TOOLS.includes(activeTool) ||
+            PEN_FAMILY_TOOLS.includes(activeTool))
+        ) {
+          e.preventDefault();
+          const step = e.shiftKey ? 5 : 1;
+          const delta = e.key === 'ArrowUp' ? step : -step;
+          adjustSelectedStrokeWidth(delta);
           return;
         }
 
@@ -8735,6 +9037,169 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     setActiveTab('text');
   };
 
+  const handlePaintBucketClick = async (e) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const z = zoomRef.current || 1;
+    const clickX = Math.floor((e.clientX - rect.left) / z);
+    const clickY = Math.floor((e.clientY - rect.top) / z);
+    if (clickX < 0 || clickY < 0 || clickX >= currentWidth || clickY >= currentHeight) return;
+
+    const selMask = activeSelection ? selectionToMask(activeSelection, currentWidth, currentHeight) : null;
+    if (selMask && selMask[clickY * currentWidth + clickX] === 0) return;
+
+    const curLayers = layersRef.current || [];
+    const selLayer = curLayers.find((l) => l.id === selectedLayerIdRef.current) || null;
+
+    if (!selMask && !fillSampleAllLayers && selLayer?.type === 'shape' && !selLayer.locked) {
+      const updated = { ...selLayer, fillColor: foregroundColor, fillEnabled: true };
+      const nextLayers = curLayers.map((l) => (l.id === selLayer.id ? updated : l));
+      setLayers(nextLayers);
+      layersRef.current = nextLayers;
+      pushHistory(null, nextLayers, 'Paint Bucket Fill');
+      return;
+    }
+
+    if (!selLayer) {
+      setError('Please select an editable layer.');
+      return;
+    }
+    if (selLayer.locked && selLayer.id !== 'background' && !selLayer.isBackground) {
+      setError('Selected layer is locked. Unlock it to edit.');
+      return;
+    }
+    if (selLayer.hidden) {
+      setError('Selected layer is hidden. Show it to edit.');
+      return;
+    }
+    if (selLayer.type === 'group' || selLayer.isGroup) {
+      setError('Select an editable child layer inside the group.');
+      return;
+    }
+    if (selLayer.type === 'shape') {
+      setError('Select a raster layer (vector shapes are preserved).');
+      return;
+    }
+    if (selLayer.type === 'text') {
+      setError('Select a raster layer to use Paint Bucket.');
+      return;
+    }
+
+    const targetLayer = selLayer;
+    const layerX = Math.round(targetLayer.x || 0);
+    const layerY = Math.round(targetLayer.y || 0);
+    const layerW = Math.max(1, Math.round(targetLayer.width || currentWidth));
+    const layerH = Math.max(1, Math.round(targetLayer.height || currentHeight));
+    const localClickX = clickX - layerX;
+    const localClickY = clickY - layerY;
+    if (localClickX < 0 || localClickY < 0 || localClickX >= layerW || localClickY >= layerH) {
+      return;
+    }
+
+    const loadImg = (url) =>
+      new Promise((resolve) => {
+        if (!url) {
+          resolve(null);
+          return;
+        }
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = url;
+      });
+
+    const targetCanvas = document.createElement('canvas');
+    targetCanvas.width = layerW;
+    targetCanvas.height = layerH;
+    const tCtx = targetCanvas.getContext('2d', { willReadFrequently: true });
+
+    if (targetLayer.id === 'background' && !targetLayer.dataUrl) {
+      tCtx.fillStyle = targetLayer.color || '#ffffff';
+      tCtx.fillRect(0, 0, layerW, layerH);
+    } else if (targetLayer.dataUrl) {
+      const img = await loadImg(targetLayer.dataUrl);
+      if (img) {
+        tCtx.drawImage(img, 0, 0, layerW, layerH);
+      }
+    }
+
+    let localSelMask = null;
+    if (selMask) {
+      localSelMask = new Uint8Array(layerW * layerH);
+      for (let ly = 0; ly < layerH; ly++) {
+        const dy = ly + layerY;
+        if (dy < 0 || dy >= currentHeight) continue;
+        const dRow = dy * currentWidth;
+        const lRow = ly * layerW;
+        for (let lx = 0; lx < layerW; lx++) {
+          const dx = lx + layerX;
+          if (dx >= 0 && dx < currentWidth) {
+            localSelMask[lRow + lx] = selMask[dRow + dx];
+          }
+        }
+      }
+    }
+
+    let sampleImageData = null;
+    if (fillSampleAllLayers) {
+      const sCanvas = document.createElement('canvas');
+      sCanvas.width = layerW;
+      sCanvas.height = layerH;
+      const sCtx = sCanvas.getContext('2d', { willReadFrequently: true });
+      const ordered = [...curLayers].reverse();
+      for (const l of ordered) {
+        if (l.hidden || l.visible === false) continue;
+        if (l.id === 'background' && !l.dataUrl) {
+          sCtx.fillStyle = l.color || '#ffffff';
+          sCtx.fillRect(-layerX, -layerY, currentWidth, currentHeight);
+        } else if (l.dataUrl) {
+          const img = await loadImg(l.dataUrl);
+          if (img) {
+            sCtx.save();
+            sCtx.globalAlpha = (l.opacity ?? 100) / 100;
+            sCtx.drawImage(
+              img,
+              (l.x || 0) - layerX,
+              (l.y || 0) - layerY,
+              l.width || img.width,
+              l.height || img.height
+            );
+            sCtx.restore();
+          }
+        }
+      }
+      sampleImageData = sCtx.getImageData(0, 0, layerW, layerH);
+    }
+
+    const targetImageData = tCtx.getImageData(0, 0, layerW, layerH);
+    const changed = floodFillImageData(targetImageData, localClickX, localClickY, foregroundColor, {
+      tolerance: fillTolerance,
+      contiguous: fillContiguous,
+      antiAlias: fillAntiAlias,
+      opacity: fillOpacity,
+      sampleImageData,
+      selectionMask: localSelMask,
+    });
+    if (!changed) return;
+
+    tCtx.putImageData(targetImageData, 0, 0);
+    const nextDataUrl = targetCanvas.toDataURL('image/png');
+
+    const updated = {
+      ...targetLayer,
+      type: targetLayer.type === 'blank' ? 'image' : targetLayer.type,
+      dataUrl: nextDataUrl,
+    };
+    const nextLayers = curLayers.map((l) => (l.id === targetLayer.id ? updated : l));
+    if (targetLayer.id === 'background') {
+      setCurrentDataUrl(nextDataUrl);
+    }
+    setLayers(nextLayers);
+    layersRef.current = nextLayers;
+    pushHistory(null, nextLayers, 'Paint Bucket Fill');
+  };
+
   const handleStagePointerDown = (e) => {
     if (isPanActive || activeTool === 'hand' || isSpacePressedRef.current || isSpaceHandActive || e.button === 1) {
       handleMouseDownViewport(e);
@@ -9031,7 +9496,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             localProjY,
             true
           );
-          const pathData = generateSvgPath(nextShapePoints, true);
+          const pathData = generateSvgPath(nextShapePoints, curShapeLayer.closed !== false);
           const updated = { ...curShapeLayer, points: nextShapePoints, pathData };
           const nextLayers = layersRef.current.map((l) => (l.id === curShapeLayer.id ? updated : l));
           setLayers(nextLayers);
@@ -9044,9 +9509,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           return;
         }
 
-        // Clicked outside existing shape: deselect and start new pen path
-        setSelectedLayerId(null);
-        setSelectedLayerIds([]);
+        // Clicked outside existing shape: clear node selection and start new pen path
         setSelectedVectorNodeIndex(null);
       }
 
@@ -9250,8 +9713,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       return;
     }
 
-    // Freehand Vector Pencil Tool (creates independent editable vector stroke layers)
-    if (activeTool === 'pencil') {
+    // Freehand Vector Pencil & Smooth Arc Tools (create independent editable vector stroke layers)
+    if (PENCIL_FAMILY_TOOLS.includes(activeTool)) {
+      if (penDragRef.current?.active || e.target?.closest?.('[data-testid="vector-path-overlay"]')) {
+        return;
+      }
       e.stopPropagation();
       try {
         if (e.pointerId !== undefined) e.currentTarget?.setPointerCapture?.(e.pointerId);
@@ -9272,7 +9738,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     }
 
     // Paint tools (Brush, Color Replacement)
-    if (['brush', 'color-replacement'].includes(activeTool)) {
+    if (activeTool === 'brush') {
       e.stopPropagation();
       handlePaintStart(e);
       return;
@@ -9287,6 +9753,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     if (activeTool === 'magic-eraser') {
       e.stopPropagation();
       handleMagicEraseClick(e);
+      return;
+    }
+    if (activeTool === 'fill') {
+      e.stopPropagation();
+      handlePaintBucketClick(e);
       return;
     }
     if (activeTool === 'smart-bg-remover') {
@@ -9403,8 +9874,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           pencilRafRef.current = requestAnimationFrame(() => {
             pencilRafRef.current = null;
             if (!pencilDrawRef.current?.active) return;
-            const tol = Math.max(0.8, (pencilSmoothing / 100) * 8);
-            const smooth = simplifyAndSmoothFreehandPoints(pencilDrawRef.current.samples, tol, 0.28);
+            const isSmoothArc = activeTool === 'smooth-arc';
+            const tol = isSmoothArc
+              ? Math.max(4, (pencilSmoothing / 100) * 14)
+              : Math.max(0.8, (pencilSmoothing / 100) * 8);
+            const smooth = simplifyAndSmoothFreehandPoints(pencilDrawRef.current.samples, tol, isSmoothArc ? 0.32 : 0.28);
             const d = generateSvgPath(smooth, false);
             setPencilLivePreview({ d });
           });
@@ -9423,7 +9897,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       return;
     }
 
-    if (['brush', 'pencil', 'color-replacement', 'eraser', 'background-eraser'].includes(activeTool)) {
+    if (['brush', 'pencil', 'eraser', 'background-eraser'].includes(activeTool)) {
       setCursorPos({ x: e.clientX, y: e.clientY, visible: true });
     }
 
@@ -9440,10 +9914,12 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       let deg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
       if (deg < 0) deg += 360;
 
-      handleGradientChange({
+      const nextGradState = {
         ...gradientToolStateRef.current,
         angle: deg,
-      });
+      };
+      setGradientToolState(nextGradState);
+      gradientToolStateRef.current = nextGradState;
       return;
     }
 
@@ -9555,8 +10031,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       return;
     }
 
-    // Pen tool Bézier handle drag / anchor point move
-    if (!isCropTool && VECTOR_PATH_TOOLS.includes(activeTool)) {
+    // Pen tool & Smooth Arc Bézier handle drag / anchor point move
+    if (!isCropTool && (VECTOR_PATH_TOOLS.includes(activeTool) || PENCIL_FAMILY_TOOLS.includes(activeTool) || penDragRef.current?.active)) {
       setPenCursorPos({ x: curX, y: curY });
 
       if (penDragRef.current?.active) {
@@ -9642,7 +10118,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                   cp2: target.cp2 ? { x: Math.round(target.cp2.x + dLocalX), y: Math.round(target.cp2.y + dLocalY) } : undefined,
                 };
               });
-              const pathData = generateSvgPath(currentPoints, true);
+              const pathData = generateSvgPath(currentPoints, selectedLayer.closed !== false);
               const updated = { ...selectedLayer, points: currentPoints, pathData };
               setLayers((prev) => prev.map((l) => (l.id === selectedLayer.id ? updated : l)));
               layersRef.current = layersRef.current.map((l) => (l.id === selectedLayer.id ? updated : l));
@@ -9667,7 +10143,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                   cp2: { x: localHx, y: localHy },
                   cp1: { x: Math.round(2 * pt.x - localHx), y: Math.round(2 * pt.y - localHy) },
                 };
-                const pathData = generateSvgPath(currentPoints, true);
+                const pathData = generateSvgPath(currentPoints, selectedLayer.closed !== false);
                 const updated = { ...selectedLayer, points: currentPoints, pathData };
                 setLayers((prev) => prev.map((l) => (l.id === selectedLayer.id ? updated : l)));
                 layersRef.current = layersRef.current.map((l) => (l.id === selectedLayer.id ? updated : l));
@@ -9685,7 +10161,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             if (pt) {
               const newHx = curX - ox;
               const newHy = curY - oy;
-              const breakSym = Boolean(penDragRef.current.breakSymmetry);
+              const breakSym = Boolean(penDragRef.current.breakSymmetry || pt.handlesBroken);
               const updatedPt = {
                 ...pt,
                 type: breakSym ? 'corner' : pt.type,
@@ -9705,7 +10181,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                 };
               }
               currentPoints[idx] = updatedPt;
-              const pathData = generateSvgPath(currentPoints, true);
+              const pathData = generateSvgPath(currentPoints, selectedLayer.closed !== false);
               const updated = { ...selectedLayer, points: currentPoints, pathData };
               setLayers((prev) => prev.map((l) => (l.id === selectedLayer.id ? updated : l)));
               layersRef.current = layersRef.current.map((l) => (l.id === selectedLayer.id ? updated : l));
@@ -9991,9 +10467,115 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       return;
     }
     if (gradientDragRef.current?.active) {
+      const { startX, startY, currentX, currentY } = gradientDragRef.current;
       gradientDragRef.current.active = false;
       gradientDragRef.current = null;
       setGradientDragLine(null);
+
+      if (Math.hypot((currentX ?? startX) - startX, (currentY ?? startY) - startY) < 2) {
+        return;
+      }
+
+      const curLayers = layersRef.current || [];
+      const selLayer = curLayers.find((l) => l.id === selectedLayerIdRef.current) || null;
+      if (!selLayer) {
+        setError('Please select an editable layer.');
+        return;
+      }
+      if (selLayer.locked && selLayer.id !== 'background' && !selLayer.isBackground) {
+        setError('Selected layer is locked. Unlock it to edit.');
+        return;
+      }
+      if (selLayer.hidden) {
+        setError('Selected layer is hidden. Show it to edit.');
+        return;
+      }
+      if (selLayer.type === 'group' || selLayer.isGroup) {
+        setError('Select an editable child layer inside the group.');
+        return;
+      }
+      if (selLayer.type === 'shape') {
+        setError('Select a raster layer (vector shapes are preserved).');
+        return;
+      }
+      if (selLayer.type === 'text') {
+        setError('Select a raster layer to apply a gradient.');
+        return;
+      }
+
+      const layerX = Math.round(selLayer.x || 0);
+      const layerY = Math.round(selLayer.y || 0);
+      const layerW = Math.max(1, Math.round(selLayer.width || currentWidth));
+      const layerH = Math.max(1, Math.round(selLayer.height || currentHeight));
+
+      const selMask = activeSelection ? selectionToMask(activeSelection, currentWidth, currentHeight) : null;
+      let localSelMask = null;
+      if (selMask) {
+        localSelMask = new Uint8Array(layerW * layerH);
+        for (let ly = 0; ly < layerH; ly++) {
+          const dy = ly + layerY;
+          if (dy < 0 || dy >= currentHeight) continue;
+          const dRow = dy * currentWidth;
+          const lRow = ly * layerW;
+          for (let lx = 0; lx < layerW; lx++) {
+            const dx = lx + layerX;
+            if (dx >= 0 && dx < currentWidth) {
+              localSelMask[lRow + lx] = selMask[dRow + dx];
+            }
+          }
+        }
+      }
+
+      const gradCanvas = renderGradientToCanvas(
+        layerW,
+        layerH,
+        startX - layerX,
+        startY - layerY,
+        (currentX ?? startX) - layerX,
+        (currentY ?? startY) - layerY,
+        gradientToolStateRef.current,
+        foregroundColor,
+        backgroundColor,
+        localSelMask
+      );
+
+      const compCanvas = document.createElement('canvas');
+      compCanvas.width = layerW;
+      compCanvas.height = layerH;
+      const cCtx = compCanvas.getContext('2d');
+      const finalizeComposite = () => {
+        cCtx.drawImage(gradCanvas, 0, 0);
+        const nextDataUrl = compCanvas.toDataURL('image/png');
+        const updated = {
+          ...selLayer,
+          type: selLayer.type === 'blank' ? 'image' : selLayer.type,
+          dataUrl: nextDataUrl,
+        };
+        const nextLayers = curLayers.map((l) => (l.id === selLayer.id ? updated : l));
+        if (selLayer.id === 'background') {
+          setCurrentDataUrl(nextDataUrl);
+        }
+        setLayers(nextLayers);
+        layersRef.current = nextLayers;
+        pushHistory(null, nextLayers, 'Gradient Fill');
+      };
+
+      if (selLayer.id === 'background' && !selLayer.dataUrl) {
+        cCtx.fillStyle = selLayer.color || '#ffffff';
+        cCtx.fillRect(0, 0, layerW, layerH);
+        finalizeComposite();
+      } else if (selLayer.dataUrl) {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          cCtx.drawImage(img, 0, 0, layerW, layerH);
+          finalizeComposite();
+        };
+        img.onerror = finalizeComposite;
+        img.src = selLayer.dataUrl;
+      } else {
+        finalizeComposite();
+      }
       return;
     }
 
@@ -10015,8 +10597,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       const rawSamples = drawState.samples || [];
       if (rawSamples.length === 0) return;
 
-      const tol = Math.max(0.8, (pencilSmoothing / 100) * 8);
-      let docPoints = simplifyAndSmoothFreehandPoints(rawSamples, tol, 0.28);
+      const isSmoothArc = activeTool === 'smooth-arc';
+      const tol = isSmoothArc
+        ? Math.max(4, (pencilSmoothing / 100) * 14)
+        : Math.max(0.8, (pencilSmoothing / 100) * 8);
+      let docPoints = simplifyAndSmoothFreehandPoints(rawSamples, tol, isSmoothArc ? 0.32 : 0.28);
       if (docPoints.length === 1) {
         docPoints = [
           docPoints[0],
@@ -10050,9 +10635,25 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
       const curLayers = layersRef.current || [];
       const newId = createUniqueLayerId('shape', curLayers);
+      const layerBaseName =
+        activeTool === 'smooth-arc'
+          ? 'Smooth Arc'
+          : activeTool === 'pencil-dotted-line' || pencilStrokeType === 'dotted'
+            ? 'Dotted Curve'
+            : activeTool === 'pencil-dashed-line' || pencilStrokeType === 'dashed'
+              ? 'Dashed Line'
+              : 'Pencil Stroke';
+      const resolvedStrokeType =
+        activeTool === 'pencil-solid-line'
+          ? 'solid'
+          : activeTool === 'pencil-dotted-line'
+            ? 'dotted'
+            : activeTool === 'pencil-dashed-line'
+              ? 'dashed'
+              : pencilStrokeType || 'solid';
       const newStrokeLayer = {
         id: newId,
-        name: generateNextLayerName('Pencil Stroke', curLayers),
+        name: generateNextLayerName(layerBaseName, curLayers),
         type: 'shape',
         shapeType: 'custom-path',
         pathData,
@@ -10068,7 +10669,10 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         strokeColor: pencilColor || '#000000',
         strokeWidth: effectiveStrokeW,
         strokeOpacity: pencilOpacity ?? 100,
-        strokeType: pencilStrokeType || 'solid',
+        strokeType: resolvedStrokeType,
+        strokeDashLength: pencilDashConfig.strokeDashLength,
+        strokeGapLength: pencilDashConfig.strokeGapLength,
+        strokeCustomDash: pencilDashConfig.strokeCustomDash,
         strokeLinecap: 'round',
         strokeLinejoin: 'round',
         opacity: 100,
@@ -10081,6 +10685,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       setLayers(nextLayers);
       layersRef.current = nextLayers;
       applyLayerSelection([newId], newId, nextLayers);
+      setSelectedVectorNodeIndex(localPoints.length >= 3 ? 1 : 0);
       pushHistory(null, nextLayers, 'Pencil Stroke');
       return;
     }
@@ -10117,7 +10722,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               const { cp1: _c1, cp2: _c2, ...rest } = p;
               return { ...rest, type: 'corner' };
             });
-            const pathData = generateSvgPath(nextPts, true);
+            const pathData = generateSvgPath(nextPts, curShape.closed !== false);
             const updated = { ...curShape, points: nextPts, pathData };
             const nextLayers = (layersRef.current || []).map((l) => (l.id === curShape.id ? updated : l));
             setLayers(nextLayers);
@@ -10321,12 +10926,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       setCanvasMarquee(null);
       lastMarqueeDragEndTimeRef.current = Date.now();
 
-      // If user simply clicked on empty canvas without dragging: clear selection if not Shift
+      // Simple click on empty canvas without dragging preserves active layer selection
       if (bW <= 3 && bH <= 3) {
-        if (!isShift) {
-          applyLayerSelection([]);
-          setEditingTextLayerId(null);
-        }
+        setEditingTextLayerId(null);
         return;
       }
 
@@ -10429,14 +11031,13 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         isShapeDrawingTool ||
         isSelectionTool ||
         activeTool === 'brush' ||
-        activeTool === 'pencil' ||
+        PENCIL_FAMILY_TOOLS.includes(activeTool) ||
         activeTab === 'erase' ||
         ERASER_FAMILY_TOOLS.includes(activeTool)
       ) {
         return;
       }
       if (!activeBlendingLayer) {
-        applyLayerSelection([]);
         setEditingTextLayerId(null);
       }
     }
@@ -10501,19 +11102,19 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     const targetLayer = (layersRef.current || []).find((l) => l.id === activeId);
 
     if (!targetLayer) {
-      setError('Select an unlocked raster layer (or add a new blank layer) to paint.');
+      setError('Please select a raster layer to paint.');
       return;
     }
     if (targetLayer.locked) {
-      setError('Selected layer is locked. Unlock it in the Layers panel to paint.');
+      setError('Selected layer is locked.');
       return;
     }
     if (targetLayer.hidden) {
-      setError('Selected layer is hidden. Show it in the Layers panel to paint.');
+      setError('Selected layer is hidden.');
       return;
     }
     if (targetLayer.type === 'text' || targetLayer.type === 'shape' || targetLayer.type === 'group') {
-      setError('Cannot paint directly on a vector, text, or group layer. Select or add a raster layer.');
+      setError('Select an editable raster layer to paint.');
       return;
     }
 
@@ -12556,7 +13157,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
     const isCustom = shapeType === 'custom-path' || (shape.points && shape.points.length >= 3);
     const effectivePath = isCustom
-      ? pathData || (shape.points ? generateSvgPath(shape.points, true) : null)
+      ? pathData || (shape.points ? generateSvgPath(shape.points, shape.closed !== false) : null)
       : null;
 
     if (effectivePath) {
@@ -12769,11 +13370,14 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     }
 
     if (strokeWidth > 0 && strokeColor && strokeColor !== 'transparent') {
-      ctx.strokeStyle = strokeColor;
+      ctx.strokeStyle = strokeCfg.color || strokeColor;
       ctx.lineWidth = strokeWidth;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+      ctx.lineCap = strokeCfg.linecap || 'round';
+      ctx.lineJoin = strokeCfg.linejoin || 'round';
+      ctx.setLineDash(strokeCfg.dashArray || []);
+      ctx.lineDashOffset = strokeCfg.dashOffset || 0;
       ctx.stroke();
+      ctx.setLineDash([]);
     }
   };
 
@@ -13437,9 +14041,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         return;
       }
       if (e.target === viewportRef.current || e.target === stageRef.current) {
-        selectedLayerIdRef.current = null;
-        setSelectedLayerId(null);
-        setSelectedLayerIds([]);
         setEditingTextLayerId(null);
         setSelectedGuideId(null);
       }
@@ -14273,6 +14874,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onPencilColorChange={setPencilColor}
               pencilStrokeType={pencilStrokeType}
               onPencilStrokeTypeChange={setPencilStrokeType}
+              pencilCustomDash={pencilDashConfig.strokeCustomDash || ''}
+              onPencilCustomDashChange={(patch) => setPencilDashConfig((prev) => ({ ...prev, ...patch }))}
               pencilSmoothing={pencilSmoothing}
               onPencilSmoothingChange={setPencilSmoothing}
               pencilPressure={pencilPressure}
@@ -14381,6 +14984,16 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onGradientChange={handleGradientChange}
               onToggleGradientEditor={() => setGradientToolState((p) => ({ ...p, isOpen: !p.isOpen }))}
               isGradientEditorOpen={gradientToolState.isOpen}
+              fillTolerance={fillTolerance}
+              onFillToleranceChange={setFillTolerance}
+              fillContiguous={fillContiguous}
+              onFillContiguousChange={setFillContiguous}
+              fillAntiAlias={fillAntiAlias}
+              onFillAntiAliasChange={setFillAntiAlias}
+              fillSampleAllLayers={fillSampleAllLayers}
+              onFillSampleAllLayersChange={setFillSampleAllLayers}
+              fillOpacity={fillOpacity}
+              onFillOpacityChange={setFillOpacity}
               onCommitText={() => {
                 if (editingTextLayerId) finishEditingText(editingTextLayerId);
                 else commitOrDiscardDraft();
@@ -14394,20 +15007,48 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
 
 
-          {/* Error Banner */}
-          {error && (
+          {/* Compact Floating Toast Notification */}
+          {toastNotification && (
             <div
-              className={styles.workspaceAlert}
-              role="alert"
-              data-testid="workspace-alert"
+              role="status"
+              aria-live="polite"
+              data-testid="editor-toast"
+              style={{
+                position: 'fixed',
+                bottom: 40,
+                right: 20,
+                zIndex: 9998,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                maxWidth: 340,
+                padding: '8px 12px',
+                borderRadius: 7,
+                background: 'rgba(24, 24, 38, 0.94)',
+                border: '1px solid rgba(251, 191, 36, 0.35)',
+                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+                color: '#f1f5f9',
+                fontSize: 12,
+                lineHeight: 1.35,
+                pointerEvents: 'auto',
+              }}
             >
-              <AlertCircle size={16} />
-              <span>{error}</span>
+              <AlertCircle size={14} style={{ color: '#fbbf24', flexShrink: 0 }} />
+              <span style={{ flex: 1 }}>{toastNotification.message}</span>
               <button
                 type="button"
                 onClick={() => setError('')}
-                className={styles.alertCloseBtn}
-                data-testid="alert-close-btn"
+                data-testid="toast-close-btn"
+                aria-label="Dismiss notification"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#94a3b8',
+                  cursor: 'pointer',
+                  padding: '0 2px',
+                  fontSize: 12,
+                  lineHeight: 1,
+                }}
               >
                 ✕
               </button>
@@ -14508,7 +15149,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                     overflow: 'visible',
                     cursor: isPenTool
                       ? penCursor
-                      : ['brush', 'pencil', 'color-replacement', 'spot-healing', 'eraser', 'background-eraser'].includes(activeTool)
+                      : PENCIL_FAMILY_TOOLS.includes(activeTool)
+                        ? PENCIL_DRAW_CURSOR
+                      : ['brush', 'spot-healing', 'eraser', 'background-eraser'].includes(activeTool)
                         ? (selectedLayer && (
                           selectedLayer.locked ||
                           selectedLayer.hidden ||
@@ -14521,8 +15164,12 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                           ? (selectedLayer && (selectedLayer.locked || selectedLayer.hidden || ['text', 'shape', 'group'].includes(selectedLayer.type))
                             ? 'not-allowed'
                             : 'crosshair')
-                          : activeTool === 'smart-bg-remover'
-                            ? (smartBgStatus.active ? 'wait' : 'pointer')
+                          : activeTool === 'fill'
+                            ? ((selectedLayer?.locked && selectedLayer.id !== 'background' && !selectedLayer.isBackground) ? 'not-allowed' : PAINT_BUCKET_CURSOR)
+                            : activeTool === 'gradient'
+                              ? GRADIENT_TOOL_CURSOR
+                              : activeTool === 'smart-bg-remover'
+                                ? (smartBgStatus.active ? 'wait' : 'pointer')
                             : activeTool === 'eyedropper' || activeTool === 'patch'
                               ? (activeTool === 'patch' && patchState?.isDragging ? 'grabbing' : 'crosshair')
                               : (isSelectionTool || isCropTool)
@@ -14686,7 +15333,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                             WebkitClipPath: layer.clippingMask && baseClipLayer ? `url(#clip-${baseClipLayer.id})` : undefined,
                             cursor: (activeTab === 'erase' || activeTool === 'eraser' || activeTool === 'background-eraser')
                               ? 'none'
-                              : activeTool === 'magic-eraser'
+                              : (activeTool === 'magic-eraser' || activeTool === 'fill' || activeTool === 'gradient')
                                 ? 'crosshair'
                                 : activeTool === 'smart-bg-remover'
                                   ? (smartBgStatus.active ? 'wait' : 'pointer')
@@ -14699,7 +15346,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                         : layer.locked
                                           ? 'default'
                                           : 'move',
-                            pointerEvents: (layer.locked || layer.type === 'group' || layer.isGroup || (layer.id === 'background' && layers.length > 1) || activeTab === 'erase' || ['brush', 'pencil', 'color-replacement', 'eraser', 'background-eraser', 'magic-eraser', 'smart-bg-remover', 'eyedropper', 'patch', 'spot-healing'].includes(activeTool) || isCropTool || isPenTool || isSelectionTool) ? 'none' : 'auto',
+                            pointerEvents: (layer.locked || layer.type === 'group' || layer.isGroup || (layer.id === 'background' && layers.length > 1) || activeTab === 'erase' || ['brush', 'pencil', 'eraser', 'background-eraser', 'magic-eraser', 'smart-bg-remover', 'eyedropper', 'patch', 'spot-healing', 'fill', 'gradient'].includes(activeTool) || isCropTool || isPenTool || isSelectionTool) ? 'none' : 'auto',
                           }}
                           onClick={(e) => {
                             if (layer.locked || layer.type === 'group' || layer.isGroup || (layer.id === 'background' && layers.length > 1) || Date.now() - lastMarqueeDragEndTimeRef.current < 250) return;
@@ -15860,12 +16507,23 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                     />
 
                     {/* Live Freehand Pencil Stroke Preview */}
-                    {activeTool === 'pencil' && pencilLivePreview?.d && (() => {
+                    {PENCIL_FAMILY_TOOLS.includes(activeTool) && pencilLivePreview?.d && (() => {
+                      const previewStrokeType =
+                        activeTool === 'pencil-solid-line'
+                          ? 'solid'
+                          : activeTool === 'pencil-dotted-line'
+                            ? 'dotted'
+                            : activeTool === 'pencil-dashed-line'
+                              ? 'dashed'
+                              : pencilStrokeType;
                       const liveCfg = resolveStrokeConfig({
                         strokeWidth: pencilSize,
                         strokeColor: pencilColor,
                         strokeOpacity: pencilOpacity,
-                        strokeType: pencilStrokeType,
+                        strokeType: previewStrokeType,
+                        strokeDashLength: pencilDashConfig.strokeDashLength,
+                        strokeGapLength: pencilDashConfig.strokeGapLength,
+                        strokeCustomDash: pencilDashConfig.strokeCustomDash,
                         strokeLinecap: 'round',
                         strokeLinejoin: 'round',
                       });
@@ -15885,13 +16543,14 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                             strokeLinecap="round"
                             strokeLinejoin="round"
                             strokeDasharray={liveCfg.dashArray ? liveCfg.dashArray.join(' ') : undefined}
+                            strokeDashoffset={liveCfg.dashOffset}
                           />
                         </svg>
                       );
                     })()}
 
                     {/* High-Fidelity Vector Path Canvas Overlay (Photoshop-style Pen & Node Editing) */}
-                    {(VECTOR_PATH_TOOLS.includes(activeTool) || Boolean(penPath?.points?.length)) && (
+                    {(VECTOR_PATH_TOOLS.includes(activeTool) || Boolean(penPath?.points?.length) || (PENCIL_FAMILY_TOOLS.includes(activeTool) && !pencilLivePreview && selectedLayer?.shapeType === 'custom-path')) && (
                       <VectorPathOverlay
                         activeTool={activeTool}
                         onSelectTool={setActiveTool}
@@ -15908,12 +16567,13 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                         canvasWidth={currentWidth}
                         canvasHeight={currentHeight}
                         onAnchorPointerDown={(idx, e) => {
+                          setAnchorContextMenu(null);
                           setSelectedVectorNodeIndex(idx);
                           if (penPathRef.current?.points?.length >= 3 && idx === 0) {
                             handleClosePenPath();
                             return;
                           }
-                          if (penHoverMode === 'delete') {
+                          if (activeTool === 'delete-anchor-point') {
                             handleDeleteVectorNode(idx);
                             return;
                           }
@@ -15931,11 +16591,25 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                             };
                           }
                         }}
-                        onHandlePointerDown={(idx, handleName) => {
+                        onAnchorDoubleClick={(idx) => {
+                          setAnchorContextMenu(null);
+                          handleDeleteVectorNode(idx);
+                        }}
+                        onAnchorContextMenu={(idx, e) => {
+                          setSelectedVectorNodeIndex(idx);
+                          setAnchorContextMenu({
+                            x: e.clientX,
+                            y: e.clientY,
+                            nodeIndex: idx,
+                          });
+                        }}
+                        onHandlePointerDown={(idx, handleName, e) => {
+                          const curShape = selectedLayer?.type === 'shape' ? selectedLayer : null;
                           penDragRef.current = {
                             type: 'drag-handle',
                             pointIndex: idx,
                             handleName,
+                            breakSymmetry: Boolean(curShape?.points?.[idx]?.handlesBroken || e?.altKey),
                             active: true,
                           };
                         }}
@@ -15953,6 +16627,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                           }
                         }}
                         hoveredSegment={hoveredSegment}
+                        isDrawingFreehand={Boolean(pencilLivePreview)}
                       />
                     )}
 
@@ -15977,6 +16652,20 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                           strokeLinejoin="round"
                         />
                       </svg>
+                    )}
+
+                    {/* Gradient Live Drag Preview */}
+                    {activeTool === 'gradient' && gradientDragLine && (
+                      <GradientLivePreview
+                        width={currentWidth}
+                        height={currentHeight}
+                        dragLine={gradientDragLine}
+                        gradState={gradientToolState}
+                        fgColor={foregroundColor}
+                        bgColor={backgroundColor}
+                        activeSelection={activeSelection}
+                        zoom={zoom}
+                      />
                     )}
 
                     {/* Patch Tool Preview Overlay */}
@@ -16013,8 +16702,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
               {/* Floating Circular Brush / Pencil / Color Replacement / Spot Healing / Eraser / Background Eraser Cursor */}
               {(activeTool === 'brush' ||
-                activeTool === 'pencil' ||
-                activeTool === 'color-replacement' ||
                 activeTool === 'spot-healing' ||
                 activeTool === 'eraser' ||
                 activeTool === 'background-eraser') &&
@@ -16022,8 +16709,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                   const cursorDiameter =
                     (activeTool === 'pencil'
                       ? pencilSize
-                      : activeTool === 'color-replacement'
-                        ? colorReplaceSize
                         : activeTool === 'spot-healing'
                           ? spotHealSize
                           : activeTool === 'eraser'
@@ -16391,6 +17076,67 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           onApply={handleApplyBlendingOptions}
           onLiveChange={handleLivePreviewBlending}
         />
+      )}
+
+      {/* Anchor Point Right-Click Contextual Menu */}
+      {anchorContextMenu && (
+        <div
+          data-testid="anchor-context-menu"
+          onPointerDown={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            left: Math.min(anchorContextMenu.x, window.innerWidth - 220),
+            top: Math.min(anchorContextMenu.y, window.innerHeight - 240),
+            zIndex: 9999,
+            minWidth: 205,
+            background: '#1e1b2e',
+            border: '1px solid rgba(139, 92, 246, 0.35)',
+            borderRadius: 8,
+            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.55)',
+            padding: '5px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 2,
+            color: '#e2e8f0',
+            fontSize: 12,
+          }}
+        >
+          {[
+            { id: 'smooth', label: 'Convert to Smooth Point' },
+            { id: 'corner', label: 'Convert to Corner Point' },
+            { id: 'break-handles', label: 'Break Handles' },
+            { id: 'join-handles', label: 'Join Handles' },
+            { id: 'symmetric', label: 'Make Handles Symmetrical' },
+            { id: 'delete', label: 'Delete Anchor Point', danger: true },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              data-testid={`anchor-menu-${item.id}`}
+              onClick={() => handleAnchorContextAction(item.id, anchorContextMenu.nodeIndex)}
+              style={{
+                textAlign: 'left',
+                padding: '6px 10px',
+                borderRadius: 5,
+                border: 'none',
+                background: 'transparent',
+                color: item.danger ? '#f87171' : '#e2e8f0',
+                cursor: 'pointer',
+                fontSize: 12,
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = item.danger
+                  ? 'rgba(239, 68, 68, 0.16)'
+                  : 'rgba(139, 92, 246, 0.22)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = 'transparent';
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
       )}
 
       {/* Photoshop Floating Gradient Editor Window */}

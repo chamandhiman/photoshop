@@ -58,7 +58,7 @@ export const MarqueeRectIcon = ({ size = 18, className, ...props }) => (
   </svg>
 );
 
-export const EraserToolIcon = ({ size = 18, className, ...props }) => (
+export const EraserToolIcon = ({ size = 20, className, ...props }) => (
   <svg
     width={size}
     height={size}
@@ -69,28 +69,33 @@ export const EraserToolIcon = ({ size = 18, className, ...props }) => (
     {...props}
   >
     <path
-      d="M5.2 14.8L14.2 5.8C15 5 16.3 5 17.1 5.8L19.7 8.4C20.5 9.2 20.5 10.5 19.7 11.3L12 19H6.8L5.2 17.4C4.4 16.6 4.4 15.6 5.2 14.8Z"
+      d="M3.2 14.5L13.4 4.3C14.3 3.4 15.8 3.4 16.7 4.3L20.5 8.1C21.4 9 21.4 10.5 20.5 11.4L12.1 19.8H6.1L3.2 16.9C2.4 16.1 2.4 15.3 3.2 14.5Z"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
     />
     <path
-      d="M9.4 10.6L14.6 15.8"
+      d="M8.5 9.2L15.6 16.3L20.5 11.4C21.4 10.5 21.4 9 20.5 8.1L16.7 4.3C15.8 3.4 14.3 3.4 13.4 4.3L8.5 9.2Z"
+      fill="currentColor"
+      fillOpacity="0.25"
+    />
+    <path
+      d="M8.5 9.2L15.6 16.3"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth="2"
       strokeLinecap="round"
     />
     <path
-      d="M6.8 19H20"
+      d="M6.1 19.8H21.2"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth="2"
       strokeLinecap="round"
     />
   </svg>
 );
 
-export const BackgroundEraserIcon = ({ size = 18, className, ...props }) => (
+export const BackgroundEraserIcon = ({ size = 20, className, ...props }) => (
   <svg
     width={size}
     height={size}
@@ -100,28 +105,28 @@ export const BackgroundEraserIcon = ({ size = 18, className, ...props }) => (
     className={className}
     {...props}
   >
-    {/* Tilted eraser over transparent checkerboard cells */}
+    {/* Bold eraser body */}
     <path
-      d="M4.2 11.5L11.2 4.5C11.9 3.8 13.1 3.8 13.8 4.5L16.3 7C17 7.7 17 8.9 16.3 9.6L10.3 15.6H6.2L4.2 13.6C3.5 12.9 3.5 12.2 4.2 11.5Z"
+      d="M2.8 11.2L10.8 3.2C11.7 2.3 13.1 2.3 14 3.2L17 6.2C17.9 7.1 17.9 8.5 17 9.4L10.2 16.2H5.6L2.8 13.4C2 12.6 2 12 2.8 11.2Z"
       stroke="currentColor"
-      strokeWidth="1.6"
+      strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
     />
     <path
-      d="M7.8 7.9L12.6 12.7"
+      d="M7 7L13.1 13.1"
       stroke="currentColor"
-      strokeWidth="1.5"
+      strokeWidth="1.9"
       strokeLinecap="round"
     />
-    {/* Checkerboard cutout indicator (bottom-right) */}
-    <rect x="13" y="13" width="3.5" height="3.5" fill="currentColor" fillOpacity="0.85" />
-    <rect x="16.5" y="16.5" width="3.5" height="3.5" fill="currentColor" fillOpacity="0.85" />
-    <rect x="13" y="13" width="7" height="7" rx="1" stroke="currentColor" strokeWidth="1.4" />
+    {/* High-contrast 2x2 transparency checkerboard */}
+    <rect x="13" y="13" width="4.2" height="4.2" fill="currentColor" />
+    <rect x="17.2" y="17.2" width="4.2" height="4.2" fill="currentColor" />
+    <rect x="13" y="13" width="8.4" height="8.4" rx="1.2" stroke="currentColor" strokeWidth="1.8" />
   </svg>
 );
 
-export const MagicEraserIcon = ({ size = 18, className, ...props }) => (
+export const MagicEraserIcon = ({ size = 20, className, ...props }) => (
   <svg
     width={size}
     height={size}
@@ -131,30 +136,30 @@ export const MagicEraserIcon = ({ size = 18, className, ...props }) => (
     className={className}
     {...props}
   >
-    {/* Compact eraser body */}
+    {/* Bold eraser body */}
     <path
-      d="M4 15.3L10.8 8.5C11.5 7.8 12.6 7.8 13.3 8.5L15.5 10.7C16.2 11.4 16.2 12.5 15.5 13.2L9.7 19H5.8L4 17.2C3.4 16.6 3.4 15.9 4 15.3Z"
+      d="M2.8 15.2L10.5 7.5C11.4 6.6 12.8 6.6 13.7 7.5L16.5 10.3C17.4 11.2 17.4 12.6 16.5 13.5L10 20H5.4L2.8 17.4C2.1 16.7 2.1 15.9 2.8 15.2Z"
       stroke="currentColor"
-      strokeWidth="1.6"
+      strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
     />
     <path
-      d="M7.5 11.8L12.1 16.4"
+      d="M6.8 11.2L12.6 17"
       stroke="currentColor"
-      strokeWidth="1.5"
+      strokeWidth="1.9"
       strokeLinecap="round"
     />
-    {/* Magic four-point sparkles */}
+    {/* Crisp magic sparkles */}
     <path
-      d="M17.5 3.5L18.2 5.6L20.3 6.3L18.2 7L17.5 9.1L16.8 7L14.7 6.3L16.8 5.6L17.5 3.5Z"
+      d="M18.2 2.4L19.1 5.1L21.8 6L19.1 6.9L18.2 9.6L17.3 6.9L14.6 6L17.3 5.1L18.2 2.4Z"
       fill="currentColor"
     />
     <path
-      d="M19.2 12.2L19.6 13.4L20.8 13.8L19.6 14.2L19.2 15.4L18.8 14.2L17.6 13.8L18.8 13.4L19.2 12.2Z"
+      d="M19.5 12.8L20.1 14.4L21.7 15L20.1 15.6L19.5 17.2L18.9 15.6L17.3 15L18.9 14.4L19.5 12.8Z"
       fill="currentColor"
     />
-    <path d="M5 19H12.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    <path d="M5.4 20H13.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
   </svg>
 );
 
@@ -332,6 +337,32 @@ export const PathCurveToolIcon = ({ size = 18, className, ...props }) => (
     <rect x="18.3" y="4.3" width="3.4" height="3.4" rx="0.6" fill="currentColor" />
     <circle cx="4" cy="10" r="1.4" stroke="currentColor" strokeWidth="1.2" fill="none" />
     <circle cx="13" cy="6" r="1.4" stroke="currentColor" strokeWidth="1.2" fill="none" />
+  </svg>
+);
+
+export const SmoothArcIcon = ({ size = 18, className, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
+    <path d="M4 17C7 7 17 17 20 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <circle cx="4" cy="17" r="2" fill="currentColor" />
+    <circle cx="20" cy="7" r="2" fill="currentColor" />
+  </svg>
+);
+
+export const SolidLineCurveIcon = ({ size = 18, className, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
+    <path d="M4 18Q12 6 20 12" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+  </svg>
+);
+
+export const DottedLineCurveIcon = ({ size = 18, className, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
+    <path d="M4 18Q12 6 20 12" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeDasharray="0.1 4.4" />
+  </svg>
+);
+
+export const DashedLineCurveIcon = ({ size = 18, className, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
+    <path d="M4 18Q12 6 20 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray="4.5 3.5" />
   </svg>
 );
 
@@ -608,14 +639,17 @@ export function LeftToolPanel({
           defaultTool: 'brush',
           tools: [
             { id: 'brush', label: 'Brush Tool', shortcut: 'B', icon: Paintbrush },
-            { id: 'color-replacement', label: 'Color Replacement Tool', shortcut: 'B', icon: Paintbrush },
+            { id: 'pencil', label: 'Pencil Tool', shortcut: 'N', icon: Pencil },
           ],
         },
         {
           id: 'slot-pencil',
-          defaultTool: 'pencil',
+          defaultTool: 'smooth-arc',
           tools: [
-            { id: 'pencil', label: 'Pencil Tool', shortcut: 'N', icon: Pencil },
+            { id: 'smooth-arc', label: 'Smooth Arc Tool', shortcut: '', icon: SmoothArcIcon },
+            { id: 'pencil-solid-line', label: 'Solid Line Tool', shortcut: '', icon: SolidLineCurveIcon },
+            { id: 'pencil-dotted-line', label: 'Dotted Line Tool', shortcut: '', icon: DottedLineCurveIcon },
+            { id: 'pencil-dashed-line', label: 'Dashed Line Tool', shortcut: '', icon: DashedLineCurveIcon },
           ],
         },
         {
@@ -772,7 +806,10 @@ export function LeftToolPanel({
                     disabled={!hasImage && currentTool.id !== 'move'}
                     aria-label={currentTool.label}
                   >
-                    <Icon size={16} className={styles.toolIcon} />
+                    <Icon
+                      size={['eraser', 'background-eraser', 'magic-eraser'].includes(currentTool.id) ? 19 : 16}
+                      className={styles.toolIcon}
+                    />
 
                     {/* Small corner triangle glyph for grouped tools with dedicated hit zone */}
                     {hasMultipleTools && (
@@ -831,7 +868,10 @@ export function LeftToolPanel({
                             aria-label={subTool.label}
                           >
                             <div className={styles.flyoutLeft}>
-                              <SubIcon size={15} className={styles.flyoutIcon} />
+                              <SubIcon
+                                size={['eraser', 'background-eraser', 'magic-eraser'].includes(subTool.id) ? 18 : 15}
+                                className={styles.flyoutIcon}
+                              />
                               <span>{subTool.label}</span>
                             </div>
                             {subTool.shortcut && (
