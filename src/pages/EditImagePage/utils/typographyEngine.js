@@ -9,7 +9,7 @@
  * Used identically by live SVG/DOM stage rendering AND 2D canvas / SVG export.
  */
 
-import { convertShapeLayerToVectorPoints } from './vectorPathUtils';
+import { convertShapeLayerToVectorPoints } from './vectorPathUtils.js';
 
 let measureCtx = null;
 const getMeasureCtx = () => {
@@ -202,17 +202,41 @@ export function getShapeDocPoints(shapeLayer) {
   if (!shapeLayer) return [];
   const ox = shapeLayer.x || 0;
   const oy = shapeLayer.y || 0;
+  const w = shapeLayer.width || 100;
+  const h = shapeLayer.height || 100;
+  const cx = ox + w / 2;
+  const cy = oy + h / 2;
+  const rot = Number(shapeLayer.rotation) || 0;
+  const rad = (rot * Math.PI) / 180;
+  const cosR = Math.cos(rad);
+  const sinR = Math.sin(rad);
+
+  const rotatePt = (px, py) => {
+    const gx = ox + px;
+    const gy = oy + py;
+    if (Math.abs(rot) < 0.01) return { x: gx, y: gy };
+    const dx = gx - cx;
+    const dy = gy - cy;
+    return {
+      x: cx + dx * cosR - dy * sinR,
+      y: cy + dx * sinR + dy * cosR,
+    };
+  };
+
   const localPts =
     shapeLayer.points && shapeLayer.points.length >= 2
       ? shapeLayer.points
       : convertShapeLayerToVectorPoints(shapeLayer);
 
-  return localPts.map((p) => ({
-    x: ox + p.x,
-    y: oy + p.y,
-    cp1: p.cp1 ? { x: ox + p.cp1.x, y: oy + p.cp1.y } : undefined,
-    cp2: p.cp2 ? { x: ox + p.cp2.x, y: oy + p.cp2.y } : undefined,
-  }));
+  return localPts.map((p) => {
+    const main = rotatePt(p.x, p.y);
+    return {
+      x: main.x,
+      y: main.y,
+      cp1: p.cp1 ? rotatePt(p.cp1.x, p.cp1.y) : undefined,
+      cp2: p.cp2 ? rotatePt(p.cp2.x, p.cp2.y) : undefined,
+    };
+  });
 }
 
 /**
@@ -290,6 +314,55 @@ export function getPointAtDistance(samples, totalLength, targetDist, closed = tr
 }
 
 /**
+ * Generates document-space Bezier path points for parametric path types
+ * ('circle', 'ellipse', 'arc', 'semicircle') centered at (cx, cy).
+ */
+export function generateParametricPathPoints(config = {}, cx = 400, cy = 300) {
+  const pathType = config.pathType || 'circle';
+  const rx = Math.max(20, Number(config.radius) || 140);
+  const ry = pathType === 'ellipse' ? Math.max(20, Number(config.radiusY ?? rx * 0.62)) : rx;
+  const ox = cx + (Number(config.offsetX) || 0);
+  const oy = cy + (Number(config.offsetY) || 0);
+
+  // Full closed circle or ellipse
+  if (pathType === 'circle' || pathType === 'ellipse') {
+    const sDeg = Number(config.startAngle ?? 0);
+    const eDeg = Number(config.endAngle ?? 360);
+    if (Math.abs(eDeg - sDeg) >= 359) {
+      const k = 0.5522847498307936;
+      const kx = rx * k;
+      const ky = ry * k;
+      // Start at top (12 o'clock) going clockwise so top text is centered naturally
+      const points = [
+        { x: ox, y: oy - ry, cp1: { x: ox - kx, y: oy - ry }, cp2: { x: ox + kx, y: oy - ry } },
+        { x: ox + rx, y: oy, cp1: { x: ox + rx, y: oy - ky }, cp2: { x: ox + rx, y: oy + ky } },
+        { x: ox, y: oy + ry, cp1: { x: ox + kx, y: oy + ry }, cp2: { x: ox - kx, y: oy + ry } },
+        { x: ox - rx, y: oy, cp1: { x: ox - rx, y: oy + ky }, cp2: { x: ox - rx, y: oy - ky } },
+      ];
+      return { points, closed: true };
+    }
+  }
+
+  // Open arc or semicircle
+  const defaultStart = pathType === 'semicircle' ? -180 : -150;
+  const defaultEnd = pathType === 'semicircle' ? 0 : -30;
+  const startDeg = Number(config.startAngle ?? defaultStart);
+  const endDeg = Number(config.endAngle ?? defaultEnd);
+  const spanDeg = Math.abs(endDeg - startDeg) < 5 ? 120 : endDeg - startDeg;
+  const segments = Math.max(4, Math.min(24, Math.ceil(Math.abs(spanDeg) / 30)));
+  const points = [];
+  for (let i = 0; i <= segments; i++) {
+    const deg = startDeg + (spanDeg * i) / segments;
+    const rad = (deg * Math.PI) / 180;
+    points.push({
+      x: ox + Math.cos(rad) * rx,
+      y: oy + Math.sin(rad) * ry,
+    });
+  }
+  return { points, closed: false };
+}
+
+/**
  * Computes per-grapheme positions & angles along a vector path.
  */
 export function computePathTextLayout(text, pathPoints, closed = true, layer = {}) {
@@ -303,12 +376,21 @@ export function computePathTextLayout(text, pathPoints, closed = true, layer = {
   if (totalLength <= 1) return { glyphs: [], totalLength: 0, samples };
 
   const fontSize = Number(layer.fontSize) || 32;
-  const tracking = Number(layer.tracking ?? layer.letterSpacing) || 0;
+  const spacingPct = Number(layer.pathSpacingPct) || 0;
+  const tracking = (Number(layer.tracking ?? layer.letterSpacing) || 0) + (spacingPct / 100) * fontSize * 0.5;
   const hScale = (Number(layer.horizontalScale) || 100) / 100;
   const vScale = (Number(layer.verticalScale) || 100) / 100;
-  const pathBaselineShift = Number(layer.pathBaselineShift ?? layer.baselineShift) || 0;
+  const placement = layer.pathPlacement || 'center';
+  const placementOffset =
+    placement === 'above' || placement === 'outside'
+      ? fontSize * 0.45
+      : placement === 'below' || placement === 'inside'
+        ? -fontSize * 0.45
+        : 0;
+  const pathBaselineShift = (Number(layer.pathBaselineShift ?? layer.baselineShift) || 0) + placementOffset;
   const flipSide = Boolean(layer.flipSide);
-  const align = layer.align || 'left';
+  const transformAlongPath = layer.transformAlongPath !== false;
+  const align = layer.align || (closed ? 'center' : 'left');
 
   const startPct = Math.max(0, Math.min(100, Number(layer.pathStartOffset ?? 0)));
   const endPct = Math.max(startPct + 1, Math.min(100, Number(layer.pathEndOffset ?? 100)));
@@ -325,7 +407,7 @@ export function computePathTextLayout(text, pathPoints, closed = true, layer = {
 
   let cursorDist = startDist;
   if (align === 'center') {
-    cursorDist = startDist + (availableDist - totalTextWidth) / 2;
+    cursorDist = closed ? 0 - totalTextWidth / 2 : startDist + (availableDist - totalTextWidth) / 2;
   } else if (align === 'right') {
     cursorDist = endDist - totalTextWidth;
   }
@@ -349,12 +431,44 @@ export function computePathTextLayout(text, pathPoints, closed = true, layer = {
       rawChar: g,
       x: pt.x + Math.cos(normalAngle) * perpOffset,
       y: pt.y + Math.sin(normalAngle) * perpOffset,
-      angleDeg: (angleRad * 180) / Math.PI,
+      angleDeg: transformAlongPath ? (angleRad * 180) / Math.PI : 0,
       fontSize: fontSize * scaleFactor,
       scaleX: hScale,
       scaleY: vScale,
     });
   });
+
+  // Optional bottom circular text (for badges/seals on closed circular/ellipse paths)
+  if (closed && layer.pathBottomText && String(layer.pathBottomText).trim()) {
+    const bottomGraphemes = segmentGraphemes(String(layer.pathBottomText));
+    const bWidths = bottomGraphemes.map((g) => {
+      const { displayChar, scaleFactor } = resolveGlyphStyle(g, layer);
+      return Math.max(4, measureTextWidth(displayChar, layer, fontSize * scaleFactor) + tracking);
+    });
+    const bTotalW = bWidths.reduce((a, b) => a + b, 0);
+    // Center around bottom (50% of closed perimeter), reversed along bottom so letters read upright left-to-right
+    let bCursor = totalLength * 0.5 + bTotalW / 2;
+    bottomGraphemes.forEach((g, idx) => {
+      const w = bWidths[idx];
+      const cDist = bCursor - w / 2;
+      bCursor -= w;
+      const pt = getPointAtDistance(samples, totalLength, cDist, true);
+      const angleRad = pt.angle + Math.PI;
+      const normalAngle = angleRad - Math.PI / 2;
+      const { displayChar, scaleFactor, yOffset } = resolveGlyphStyle(g, layer);
+      const perpOffset = -pathBaselineShift - yOffset;
+      glyphs.push({
+        char: displayChar,
+        rawChar: g,
+        x: pt.x + Math.cos(normalAngle) * perpOffset,
+        y: pt.y + Math.sin(normalAngle) * perpOffset,
+        angleDeg: transformAlongPath ? (angleRad * 180) / Math.PI : 0,
+        fontSize: fontSize * scaleFactor,
+        scaleX: hScale,
+        scaleY: vScale,
+      });
+    });
+  }
 
   return { glyphs, totalLength, samples };
 }
@@ -518,6 +632,8 @@ export const WARP_STYLES = [
   { id: 'inflate', label: 'Inflate' },
   { id: 'squeeze', label: 'Squeeze' },
   { id: 'twist', label: 'Twist' },
+  { id: 'perspective', label: 'Perspective' },
+  { id: 'custom-curve', label: 'Custom Curve' },
 ];
 
 /**
@@ -656,9 +772,30 @@ export function applyWarpToPoint(x, y, bounds, warp = {}) {
       angleDeg = (theta * 180) / Math.PI;
       break;
     }
+    case 'perspective': {
+      const pFactor = 1 + bend * 0.45 * u;
+      scaleX = Math.max(0.45, pFactor);
+      scaleY = Math.max(0.45, pFactor);
+      dy = v * (h / 2) * (pFactor - 1) * 0.7;
+      break;
+    }
+    case 'custom-curve': {
+      const intensity = Number(warp.curveIntensity ?? 50) / 50;
+      const s = Math.sin(u * Math.PI * 1.25);
+      dy = -amp * 0.8 * intensity * s;
+      angleDeg = -Math.atan2(amp * 0.8 * intensity * Math.PI * Math.cos(u * Math.PI * 1.25), w / 2) * (180 / Math.PI);
+      break;
+    }
     default:
       break;
   }
+
+  const wHScale = Number(warp.hScale ?? 100) / 100;
+  const wVScale = Number(warp.vScale ?? 100) / 100;
+  const wRot = Number(warp.rotation ?? 0);
+  scaleX *= wHScale;
+  scaleY *= wVScale;
+  angleDeg += wRot;
 
   let outX = cx + u * (w / 2) + dx;
   let outY = cy + v * (h / 2) + dy;

@@ -4,6 +4,7 @@ import {
   computePathTextLayout,
   computeShapeTextLayout,
   computeWarpedTextLayout,
+  generateParametricPathPoints,
   getShapeDocPoints,
   segmentGraphemes,
 } from '../utils/typographyEngine';
@@ -157,18 +158,40 @@ export function VectorTextRenderer({
 
   // 1. TYPE ON A PATH (Full-canvas coordinate space relative to layer)
   if (textMode === 'path') {
-    const targetShape =
-      allLayers.find((l) => l.id === layer.pathLayerId) ||
-      (layer.pathPoints ? { x: 0, y: 0, points: layer.pathPoints } : null);
-    const docPts = targetShape
-      ? getShapeDocPoints(targetShape)
-      : layer.pathPoints || [];
-    const closed = layer.pathClosed !== undefined ? layer.pathClosed : true;
-    const { glyphs } = computePathTextLayout(layer.text || '', docPts, closed, layer);
-
     const lx = layer.x || 0;
     const ly = layer.y || 0;
+    const targetShape =
+      allLayers.find((l) => l.id === layer.pathLayerId) ||
+      (Array.isArray(layer.pathPoints) && layer.pathPoints.length >= 2
+        ? { x: 0, y: 0, points: layer.pathPoints }
+        : null);
+
+    let docPts;
+    let closed;
+    if (targetShape) {
+      docPts = getShapeDocPoints(targetShape);
+      closed = layer.pathClosed !== undefined ? layer.pathClosed : true;
+    } else {
+      const cx = lx + (layer.width || 220) / 2;
+      const cy = ly + (layer.height || 220) / 2;
+      const param = generateParametricPathPoints(layer, cx, cy);
+      docPts = param.points;
+      closed = param.closed;
+    }
+    const { glyphs } = computePathTextLayout(layer.text || '', docPts, closed, layer);
     const pathD = docPts.length >= 2 ? generateSvgPath(docPts, closed) : '';
+
+    const ext = layer.extrusion3D?.enabled ? layer.extrusion3D : null;
+    const extDepth = ext ? Math.max(1, Math.min(36, Math.round(ext.depth ?? 12))) : 0;
+    const extRad = ext ? ((ext.angle ?? 135) * Math.PI) / 180 : 0;
+    const extStepX = ext ? Math.cos(extRad) * 0.9 : 0;
+    const extStepY = ext ? Math.sin(extRad) * 0.9 : 0;
+    const extColor = ext?.color || '#3b0764';
+
+    const gradId = `vtext-grad-${layer.id}`;
+    const mat = ext?.material || 'standard';
+    const hasGrad = Boolean(layer.styles?.gradientOverlay?.enabled || (ext && mat !== 'standard'));
+    const gradFill = hasGrad ? `url(#${gradId})` : effectiveColor;
 
     return (
       <div
@@ -193,6 +216,49 @@ export function VectorTextRenderer({
             pointerEvents: 'none',
           }}
         >
+          {hasGrad && (
+            <defs>
+              <linearGradient id={gradId} x1="0%" y1="0%" x2="0%" y2="100%">
+                {layer.styles?.gradientOverlay?.enabled ? (
+                  <>
+                    <stop offset="0%" stopColor={layer.styles.gradientOverlay.color1 || '#873bfa'} />
+                    <stop offset="100%" stopColor={layer.styles.gradientOverlay.color2 || '#ec4899'} />
+                  </>
+                ) : mat === 'gold' ? (
+                  <>
+                    <stop offset="0%" stopColor="#fef08a" />
+                    <stop offset="50%" stopColor="#f59e0b" />
+                    <stop offset="100%" stopColor="#b45309" />
+                  </>
+                ) : mat === 'chrome' ? (
+                  <>
+                    <stop offset="0%" stopColor="#ffffff" />
+                    <stop offset="48%" stopColor="#94a3b8" />
+                    <stop offset="52%" stopColor="#1e293b" />
+                    <stop offset="100%" stopColor="#e2e8f0" />
+                  </>
+                ) : mat === 'stone' ? (
+                  <>
+                    <stop offset="0%" stopColor="#cbd5e1" />
+                    <stop offset="50%" stopColor="#64748b" />
+                    <stop offset="100%" stopColor="#334155" />
+                  </>
+                ) : mat === 'plastic' ? (
+                  <>
+                    <stop offset="0%" stopColor="#f3e8ff" />
+                    <stop offset="45%" stopColor="#a855f7" />
+                    <stop offset="100%" stopColor="#6b21a8" />
+                  </>
+                ) : (
+                  <>
+                    <stop offset="0%" stopColor="#f8fafc" />
+                    <stop offset="55%" stopColor="#cbd5e1" />
+                    <stop offset="100%" stopColor="#64748b" />
+                  </>
+                )}
+              </linearGradient>
+            </defs>
+          )}
           {(isSelected || isEditing) && pathD && (
             <path
               d={pathD}
@@ -202,12 +268,33 @@ export function VectorTextRenderer({
               strokeDasharray="4 3"
             />
           )}
+          {ext &&
+            Array.from({ length: extDepth }, (_, stepIdx) => {
+              const depthIdx = extDepth - stepIdx;
+              return glyphs.map((g, idx) => (
+                <text
+                  key={`pg-ext-${depthIdx}-${idx}`}
+                  x={0}
+                  y={0}
+                  fill={extColor}
+                  fontFamily={fontFamily}
+                  fontSize={g.fontSize}
+                  fontWeight={fontWeight}
+                  fontStyle={fontStyle}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  transform={`translate(${g.x + extStepX * depthIdx}, ${g.y + extStepY * depthIdx}) rotate(${g.angleDeg}) scale(${g.scaleX}, ${g.scaleY})`}
+                >
+                  {g.char}
+                </text>
+              ));
+            })}
           {glyphs.map((g, idx) => (
             <text
               key={`pg-${idx}`}
               x={0}
               y={0}
-              fill={effectiveColor}
+              fill={gradFill}
               fontFamily={fontFamily}
               fontSize={g.fontSize}
               fontWeight={fontWeight}
@@ -373,10 +460,20 @@ export function VectorTextRenderer({
     );
   }
 
-  // 4. WARPED HORIZONTAL TEXT (or advanced typography horizontal text)
+  // 4. WARPED HORIZONTAL TEXT (or advanced typography horizontal text / 3D extrusion)
   const warped = computeWarpedTextLayout(layer.text || '', layer);
   const w = layer.width || 220;
   const h = layer.height || 80;
+  const ext = layer.extrusion3D?.enabled ? layer.extrusion3D : null;
+  const extDepth = ext ? Math.max(1, Math.min(36, Math.round(ext.depth ?? 12))) : 0;
+  const extRad = ext ? ((ext.angle ?? 135) * Math.PI) / 180 : 0;
+  const extStepX = ext ? Math.cos(extRad) * 0.9 : 0;
+  const extStepY = ext ? Math.sin(extRad) * 0.9 : 0;
+  const extColor = ext?.color || '#3b0764';
+  const gradId = `vwarp-grad-${layer.id}`;
+  const mat = ext?.material || 'standard';
+  const hasGrad = Boolean(layer.styles?.gradientOverlay?.enabled || (ext && mat !== 'standard'));
+  const gradFill = hasGrad ? `url(#${gradId})` : effectiveColor;
 
   return (
     <div
@@ -392,17 +489,80 @@ export function VectorTextRenderer({
         height: '100%',
         overflow: 'visible',
         userSelect: 'none',
-        border: isEditing ? '1px dashed rgba(59, 130, 246, 0.85)' : 'none',
       }}
     >
       {renderLinkedTextarea()}
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ overflow: 'visible', display: 'block', pointerEvents: 'none' }}>
+        {hasGrad && (
+          <defs>
+            <linearGradient id={gradId} x1="0%" y1="0%" x2="0%" y2="100%">
+              {layer.styles?.gradientOverlay?.enabled ? (
+                <>
+                  <stop offset="0%" stopColor={layer.styles.gradientOverlay.color1 || '#873bfa'} />
+                  <stop offset="100%" stopColor={layer.styles.gradientOverlay.color2 || '#ec4899'} />
+                </>
+              ) : mat === 'gold' ? (
+                <>
+                  <stop offset="0%" stopColor="#fef08a" />
+                  <stop offset="50%" stopColor="#f59e0b" />
+                  <stop offset="100%" stopColor="#b45309" />
+                </>
+              ) : mat === 'chrome' ? (
+                <>
+                  <stop offset="0%" stopColor="#ffffff" />
+                  <stop offset="48%" stopColor="#94a3b8" />
+                  <stop offset="52%" stopColor="#1e293b" />
+                  <stop offset="100%" stopColor="#e2e8f0" />
+                </>
+              ) : mat === 'stone' ? (
+                <>
+                  <stop offset="0%" stopColor="#cbd5e1" />
+                  <stop offset="50%" stopColor="#64748b" />
+                  <stop offset="100%" stopColor="#334155" />
+                </>
+              ) : mat === 'plastic' ? (
+                <>
+                  <stop offset="0%" stopColor="#f3e8ff" />
+                  <stop offset="45%" stopColor="#a855f7" />
+                  <stop offset="100%" stopColor="#6b21a8" />
+                </>
+              ) : (
+                <>
+                  <stop offset="0%" stopColor="#f8fafc" />
+                  <stop offset="55%" stopColor="#cbd5e1" />
+                  <stop offset="100%" stopColor="#64748b" />
+                </>
+              )}
+            </linearGradient>
+          </defs>
+        )}
+        {ext &&
+          Array.from({ length: extDepth }, (_, stepIdx) => {
+            const depthIdx = extDepth - stepIdx;
+            return warped.glyphs.map((g, idx) => (
+              <text
+                key={`wg-ext-${depthIdx}-${idx}`}
+                x={0}
+                y={0}
+                fill={extColor}
+                fontFamily={fontFamily}
+                fontSize={g.fontSize}
+                fontWeight={fontWeight}
+                fontStyle={fontStyle}
+                textAnchor="middle"
+                dominantBaseline="alphabetic"
+                transform={`translate(${g.x + extStepX * depthIdx}, ${g.y + extStepY * depthIdx}) rotate(${g.angleDeg}) scale(${g.scaleX}, ${g.scaleY})`}
+              >
+                {g.char}
+              </text>
+            ));
+          })}
         {warped.glyphs.map((g, idx) => (
           <text
             key={`wg-${idx}`}
             x={0}
             y={0}
-            fill={effectiveColor}
+            fill={gradFill}
             fontFamily={fontFamily}
             fontSize={g.fontSize}
             fontWeight={fontWeight}

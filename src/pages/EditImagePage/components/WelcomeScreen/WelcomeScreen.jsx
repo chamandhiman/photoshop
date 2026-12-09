@@ -2,122 +2,45 @@ import { useState, useRef } from 'react';
 import {
   Plus,
   FolderOpen,
-  Image as ImageIcon,
   UploadCloud,
-  Smartphone,
   Layers,
   ArrowRight,
+  LayoutGrid,
+  ShieldCheck,
+  Image as ImageIcon,
+  FileText,
+  Share2,
+  MapPin,
+  Briefcase,
+  FileCode,
+  ChevronDown,
+  Crown,
 } from 'lucide-react';
 import { isExternalFileDrag, extractFilesFromEvent } from '@/utils/dragDropHelpers';
 import heroIllustration from '@/assets/images/photoshop-hero-illustration.png';
-import dropzoneWave from '@/assets/decorations/dropzone-wave.svg';
 import { NewProjectModal } from './NewProjectModal';
 import { TemplatesModal } from './TemplatesModal';
+import { TemplatePreviewThumb, getTemplateThumbBackgroundStyle } from './TemplatePreviewThumb';
+import { EDITABLE_TEMPLATES, TEMPLATE_CATEGORIES } from '../../utils/editableTemplates';
 import styles from './WelcomeScreen.module.css';
 
-function InstagramIcon({ size = 20 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <linearGradient id="ps-ig-grad" x1="2" y1="22" x2="22" y2="2" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#ffda77" />
-          <stop offset="30%" stopColor="#f88344" />
-          <stop offset="65%" stopColor="#e1306c" />
-          <stop offset="100%" stopColor="#833ab4" />
-        </linearGradient>
-      </defs>
-      <rect x="2" y="2" width="20" height="20" rx="5.5" fill="url(#ps-ig-grad)" />
-      <rect x="5.5" y="5.5" width="13" height="13" rx="3.8" stroke="#FFFFFF" strokeWidth="1.7" />
-      <circle cx="12" cy="12" r="3.1" stroke="#FFFFFF" strokeWidth="1.7" />
-      <circle cx="16.1" cy="7.9" r="0.95" fill="#FFFFFF" />
-    </svg>
-  );
-}
+const CATEGORY_ICONS = {
+  All: LayoutGrid,
+  Logo: ShieldCheck,
+  Banner: ImageIcon,
+  Flyer: FileText,
+  'Social Media': Share2,
+  Poster: MapPin,
+  Business: Briefcase,
+  'One Page': FileCode,
+  More: ChevronDown,
+};
 
-function YouTubeIcon({ size = 21 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <rect x="1.5" y="4.5" width="21" height="15" rx="4.2" fill="#EF4444" />
-      <polygon points="10,8.7 16,12 10,15.3" fill="#FFFFFF" />
-    </svg>
-  );
-}
-
-function FacebookIcon({ size = 20 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <circle cx="12" cy="12" r="10" fill="#2563EB" />
-      <path
-        d="M13.5 8H15V5.5H13C10.8 5.5 10 6.8 10 9V11H8V13.5H10V19H13V13.5H15.2L15.6 11H13V9.2C13.01 8.5 13.2 8 13.5 8Z"
-        fill="#FFFFFF"
-      />
-    </svg>
-  );
-}
-
-function CustomSizeIcon({ size = 20 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <rect
-        x="3.5"
-        y="3.5"
-        width="17"
-        height="17"
-        rx="3"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeDasharray="3.2 2.6"
-      />
-    </svg>
-  );
-}
-
-const POPULAR_PRESETS = [
-  {
-    id: 'ig-post',
-    name: 'Instagram Post',
-    dims: '1080 × 1080',
-    width: 1080,
-    height: 1080,
-    featured: true,
-    icon: <InstagramIcon size={20} />,
-  },
-  {
-    id: 'ig-story',
-    name: 'Instagram Story',
-    dims: '1080 × 1920',
-    width: 1080,
-    height: 1920,
-    icon: <Smartphone size={19} color="#c084fc" />,
-  },
-  {
-    id: 'yt-thumb',
-    name: 'YouTube Thumbnail',
-    dims: '1280 × 720',
-    width: 1280,
-    height: 720,
-    icon: <YouTubeIcon size={21} />,
-  },
-  {
-    id: 'fb-cover',
-    name: 'Facebook Cover',
-    dims: '1640 × 664',
-    width: 1640,
-    height: 664,
-    icon: <FacebookIcon size={20} />,
-  },
-  {
-    id: 'custom',
-    name: 'Custom Size',
-    dims: 'Width × Height',
-    width: null,
-    height: null,
-    icon: <CustomSizeIcon size={19} />,
-  },
-];
+const UPLOAD_FORMAT_TAGS = ['PSD', 'JPG', 'PNG', 'GIF', 'BMP', 'SVG', 'AVIF'];
 
 export function WelcomeScreen({
   onCreateBlankCanvas,
+  onOpenTemplate,
   onOpenFile,
   onOpenImage,
   onLoadFiles,
@@ -125,6 +48,8 @@ export function WelcomeScreen({
 }) {
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false);
   const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
+  const [templatesModalMode, setTemplatesModalMode] = useState('templates');
+  const [selectedTemplateCat, setSelectedTemplateCat] = useState('All');
   const [customPresetConfig, setCustomPresetConfig] = useState(null);
   const [localDragOver, setLocalDragOver] = useState(false);
 
@@ -134,21 +59,6 @@ export function WelcomeScreen({
     if (onOpenFile) onOpenFile();
     else if (onOpenImage) onOpenImage();
     else if (fileInputRef.current) fileInputRef.current.click();
-  };
-
-  const handlePresetClick = (preset) => {
-    if (preset.width && preset.height) {
-      onCreateBlankCanvas({
-        name: `${preset.name.replace(/\s+/g, '-')}.png`,
-        width: preset.width,
-        height: preset.height,
-        bgColor: '#FFFFFF',
-        isTransparent: false,
-      });
-    } else {
-      setCustomPresetConfig({ label: 'Custom Canvas' });
-      setIsNewProjectOpen(true);
-    }
   };
 
   const handleDragOverArea = (e) => {
@@ -260,11 +170,11 @@ export function WelcomeScreen({
           </div>
         </section>
 
-        {/* CENTER: Wide Drag & Drop Upload Area */}
+        {/* CENTER: Compact Horizontal Upload & Edit Bar (60-70px) */}
         <div
           role="button"
           tabIndex={0}
-          className={`${styles.mainUploadBox} ${localDragOver || externalDragOver ? styles.mainUploadBoxActive : ''}`}
+          className={`${styles.compactUploadBar} ${localDragOver || externalDragOver ? styles.mainUploadBoxActive : ''}`}
           onDragOver={handleDragOverArea}
           onDragLeave={handleDragLeaveArea}
           onDrop={handleDropFiles}
@@ -273,25 +183,25 @@ export function WelcomeScreen({
           data-testid="welcome-upload-dropzone"
           data-drag-drop-area="true"
           id="welcome-upload-dropzone"
-          aria-label="Drop your files here or browse files from your computer"
+          aria-label="Upload & Edit: Drag & drop your file here or click to browse"
         >
-          <img
-            src={dropzoneWave}
-            alt=""
-            aria-hidden="true"
-            className={styles.dropzoneWaveBg}
-          />
-
-          <div className={styles.uploadForeground}>
-            <UploadCloud size={40} strokeWidth={1.85} className={styles.uploadCloudIcon} aria-hidden="true" />
-            <h2 className={styles.uploadHeading}>Drop your files here</h2>
-            <p className={styles.uploadSubtext}>
-              or <span className={styles.browseLink}>browse files</span> from your computer
-            </p>
-            <div className={styles.formatsBadge}>
-              <ImageIcon size={13} className={styles.formatsIcon} aria-hidden="true" />
-              <span>Supports PSD, JPG, PNG, WEBP, GIF, BMP, SVG and AVIF</span>
+          <div className={styles.uploadBarLeft}>
+            <div className={styles.uploadBarIconWrap}>
+              <UploadCloud size={22} strokeWidth={2} className={styles.uploadCloudIcon} aria-hidden="true" />
             </div>
+            <span className={styles.uploadBarLabel}>Upload &amp; Edit</span>
+            <span className={styles.uploadBarDivider} aria-hidden="true" />
+            <span className={styles.uploadBarPrompt}>
+              Drag &amp; drop your file here or click to <span className={styles.browseLink}>browse</span>
+            </span>
+          </div>
+
+          <div className={styles.uploadFormatTags} aria-hidden="true">
+            {UPLOAD_FORMAT_TAGS.map((fmt) => (
+              <span key={fmt} className={styles.uploadFormatTag}>
+                {fmt}
+              </span>
+            ))}
           </div>
         </div>
 
@@ -305,39 +215,82 @@ export function WelcomeScreen({
           data-testid="welcome-file-input"
         />
 
-        {/* BOTTOM: Popular Canvas Sizes */}
-        <section className={styles.presetsSection} aria-label="Popular Canvas Sizes">
+        {/* TEMPLATES: Start with an Editable Template */}
+        <section className={styles.templatesSection} aria-label="Start with a Template" data-testid="welcome-templates-section">
           <div className={styles.presetsHeaderRow}>
-            <div className={styles.presetsTitleGroup}>
-              <Layers size={15} className={styles.presetsHeaderIcon} aria-hidden="true" />
-              <span className={styles.presetsSectionLabel}>Popular Canvas Sizes</span>
+            <div className={styles.templatesTitleBlock}>
+              <div className={styles.presetsTitleGroup}>
+                <Layers size={15} className={styles.presetsHeaderIcon} aria-hidden="true" />
+                <span className={styles.presetsSectionLabel}>Start with a Template</span>
+              </div>
+              <p className={styles.templatesSubtext}>
+                Choose from professional, fully editable templates. Customize text, images, colors and more.
+              </p>
             </div>
 
             <button
               type="button"
-              className={styles.viewAllSizesBtn}
-              onClick={() => setIsTemplatesOpen(true)}
-              data-testid="view-all-sizes-btn"
+              className={styles.seeAllTemplatesBtn}
+              onClick={() => {
+                setTemplatesModalMode('templates');
+                setIsTemplatesOpen(true);
+              }}
+              data-testid="see-all-templates-btn"
             >
-              <span>View All Sizes</span>
-              <ArrowRight size={13} aria-hidden="true" />
+              <LayoutGrid size={14} aria-hidden="true" />
+              <span>See All Templates</span>
+              <ArrowRight size={14} aria-hidden="true" />
             </button>
           </div>
 
-          <div className={styles.presetMiniCardsRow} data-testid="popular-presets-row">
-            {POPULAR_PRESETS.map((p) => (
+          <div className={styles.templateCatsRow} role="tablist" aria-label="Template Categories">
+            {TEMPLATE_CATEGORIES.map((cat) => {
+              const CatIcon = CATEGORY_ICONS[cat] || LayoutGrid;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedTemplateCat === cat}
+                  className={`${styles.templateCatPill} ${selectedTemplateCat === cat ? styles.templateCatPillActive : ''}`}
+                  onClick={() => setSelectedTemplateCat(cat)}
+                  data-testid={`welcome-tpl-cat-${cat.toLowerCase().replace(/\s+/g, '-')}`}
+                >
+                  <CatIcon size={13} aria-hidden="true" />
+                  <span>{cat}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className={styles.templateCardsGrid} data-testid="welcome-templates-grid">
+            {(selectedTemplateCat === 'All'
+              ? EDITABLE_TEMPLATES
+              : EDITABLE_TEMPLATES.filter((t) => t.category === selectedTemplateCat)
+            ).map((tpl) => (
               <button
-                key={p.id}
+                key={tpl.id}
                 type="button"
-                className={`${styles.presetMiniCard} ${p.featured ? styles.presetMiniCardFeatured : ''}`}
-                onClick={() => handlePresetClick(p)}
-                data-testid={`preset-card-${p.id}`}
-                title={`${p.name} (${p.dims})`}
+                className={styles.templatePreviewCard}
+                onClick={() => onOpenTemplate?.(tpl)}
+                data-testid={`welcome-template-card-${tpl.id}`}
+                title={`${tpl.name} (${tpl.width}×${tpl.height} • ${tpl.layers.length + 1} editable layers)`}
               >
-                <div className={styles.presetMiniIcon}>{p.icon}</div>
-                <div className={styles.presetMiniText}>
-                  <span className={styles.presetMiniName}>{p.name}</span>
-                  <span className={styles.presetMiniDims}>{p.dims}</span>
+                <div className={styles.templateThumbWrap} style={getTemplateThumbBackgroundStyle(tpl)}>
+                  <TemplatePreviewThumb template={tpl} className={styles.templateThumbSvg} />
+                  {tpl.isPremium && (
+                    <span
+                      className={styles.premiumCrownBadge}
+                      title="Premium Template (Free during launch)"
+                      data-testid={`template-premium-badge-${tpl.id}`}
+                    >
+                      <Crown size={11} strokeWidth={2.2} aria-hidden="true" />
+                    </span>
+                  )}
+                </div>
+                <div className={styles.templateCardMeta}>
+                  <span className={styles.templateCardTitle}>{tpl.name}</span>
+                  <span className={styles.templateCardSub}>{tpl.category} • {tpl.layers.length + 1} layers</span>
                 </div>
               </button>
             ))}
@@ -363,7 +316,12 @@ export function WelcomeScreen({
       {/* Existing All Canvas Sizes / Templates Dialog */}
       <TemplatesModal
         isOpen={isTemplatesOpen}
+        initialMode={templatesModalMode}
         onClose={() => setIsTemplatesOpen(false)}
+        onOpenEditableTemplate={(tpl) => {
+          onOpenTemplate?.(tpl);
+          setIsTemplatesOpen(false);
+        }}
         onSelectTemplate={(config) => {
           onCreateBlankCanvas(config);
           setIsTemplatesOpen(false);

@@ -11,11 +11,18 @@ import {
   Link2,
   Unlink2,
   Check,
+  ChevronDown,
+  Square,
 } from 'lucide-react';
 import { modalStyles, ModalHeader, ModalFooter, useModalBehavior } from '../ModalSystem';
 import styles from './NewProjectModal.module.css';
 
 const RECENT_STORAGE_KEY = 'ps_studio_recent_presets_v1';
+
+const QUICK_DIMENSIONS = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000].map((size) => ({
+  size,
+  label: `${size} × ${size} px`,
+}));
 
 const CATEGORIES = [
   { id: 'custom', label: 'Custom', icon: Sparkles },
@@ -105,12 +112,16 @@ export function NewProjectModal({ isOpen, onClose, onCreate, initialPreset = nul
   const dialogRef = useRef(null);
   const nameInputRef = useRef(null);
   const colorInputRef = useRef(null);
+  const quickDropdownRef = useRef(null);
 
   const [activeCategory, setActiveCategory] = useState('custom');
   const [selectedPresetId, setSelectedPresetId] = useState(null);
-  const [name, setName] = useState('Untitled-1');
-  const [widthInput, setWidthInput] = useState('1080');
-  const [heightInput, setHeightInput] = useState('1080');
+  const [selectedQuickSize, setSelectedQuickSize] = useState(500);
+  const [quickMenuOpen, setQuickMenuOpen] = useState(false);
+  const [hasManualName, setHasManualName] = useState(false);
+  const [name, setName] = useState('Square 500');
+  const [widthInput, setWidthInput] = useState('500');
+  const [heightInput, setHeightInput] = useState('500');
   const [unit, setUnit] = useState('px');
   const [dpi, setDpi] = useState(72);
   const [lockAspect, setLockAspect] = useState(false);
@@ -122,11 +133,16 @@ export function NewProjectModal({ isOpen, onClose, onCreate, initialPreset = nul
   useEffect(() => {
     if (!isOpen) return;
     setRecentPresets(loadRecentPresets());
-    const initW = initialPreset?.width || 1080;
-    const initH = initialPreset?.height || 1080;
-    const initName = initialPreset?.name || 'Untitled-1';
+    const initW = initialPreset?.width || 500;
+    const initH = initialPreset?.height || 500;
+    const matchedInitQuick =
+      initW === initH && QUICK_DIMENSIONS.some((q) => q.size === initW) ? initW : null;
+    const initName = initialPreset?.name || (matchedInitQuick ? `Square ${matchedInitQuick}` : 'Square 500');
     setActiveCategory('custom');
     setSelectedPresetId(null);
+    setSelectedQuickSize(matchedInitQuick);
+    setQuickMenuOpen(false);
+    setHasManualName(Boolean(initialPreset?.name));
     setName(initName);
     setUnit('px');
     setDpi(initialPreset?.dpi || 72);
@@ -144,13 +160,39 @@ export function NewProjectModal({ isOpen, onClose, onCreate, initialPreset = nul
     return () => clearTimeout(t);
   }, [isOpen, initialPreset]);
 
+  useEffect(() => {
+    if (!quickMenuOpen) return;
+    const handleOutsideClick = (e) => {
+      if (quickDropdownRef.current && !quickDropdownRef.current.contains(e.target)) {
+        setQuickMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [quickMenuOpen]);
+
   const widthPx = unitToPx(widthInput, unit, dpi);
   const heightPx = unitToPx(heightInput, unit, dpi);
   const isValidDimensions = widthPx >= 1 && widthPx <= 16384 && heightPx >= 1 && heightPx <= 16384;
 
+  const activeQuickSize = useMemo(() => {
+    if (unit === 'px') {
+      const exact = QUICK_DIMENSIONS.find((q) => q.size === widthPx && q.size === heightPx);
+      return exact ? exact.size : null;
+    }
+    if (selectedQuickSize !== null) {
+      const expectedUnitVal = String(pxToUnit(selectedQuickSize, unit, dpi));
+      if (widthInput === expectedUnitVal && heightInput === expectedUnitVal) {
+        return selectedQuickSize;
+      }
+    }
+    const exact = QUICK_DIMENSIONS.find((q) => q.size === widthPx && q.size === heightPx);
+    return exact ? exact.size : null;
+  }, [unit, widthPx, heightPx, selectedQuickSize, widthInput, heightInput, dpi]);
+
   const submitForm = () => {
     if (!isValidDimensions) return;
-    const trimmedName = name.trim() || 'Untitled-1';
+    const trimmedName = name.trim() || 'Square 500';
     const isTransparent = bgType === 'transparent';
     const finalBgColor =
       bgType === 'white'
@@ -200,6 +242,7 @@ export function NewProjectModal({ isOpen, onClose, onCreate, initialPreset = nul
   const handleWidthChange = (rawVal) => {
     setWidthInput(rawVal);
     setSelectedPresetId(null);
+    setSelectedQuickSize(null);
     if (lockAspect && aspectRatio > 0) {
       const n = parseFloat(rawVal);
       if (Number.isFinite(n) && n > 0) {
@@ -212,6 +255,7 @@ export function NewProjectModal({ isOpen, onClose, onCreate, initialPreset = nul
   const handleHeightChange = (rawVal) => {
     setHeightInput(rawVal);
     setSelectedPresetId(null);
+    setSelectedQuickSize(null);
     if (lockAspect && aspectRatio > 0) {
       const n = parseFloat(rawVal);
       if (Number.isFinite(n) && n > 0) {
@@ -236,22 +280,35 @@ export function NewProjectModal({ isOpen, onClose, onCreate, initialPreset = nul
   };
 
   const handleUnitChange = (nextUnit) => {
-    const curWpx = unitToPx(widthInput, unit, dpi) || 1080;
-    const curHpx = unitToPx(heightInput, unit, dpi) || 1080;
+    const curWpx = unitToPx(widthInput, unit, dpi) || 500;
+    const curHpx = unitToPx(heightInput, unit, dpi) || 500;
     setUnit(nextUnit);
     setWidthInput(String(pxToUnit(curWpx, nextUnit, dpi)));
     setHeightInput(String(pxToUnit(curHpx, nextUnit, dpi)));
   };
 
+  const handleSelectQuickDimension = (size) => {
+    setSelectedQuickSize(size);
+    setSelectedPresetId(null);
+    setQuickMenuOpen(false);
+    setWidthInput(String(pxToUnit(size, unit, dpi)));
+    setHeightInput(String(pxToUnit(size, unit, dpi)));
+    setAspectRatio(1);
+    if (!hasManualName) {
+      setName(`Square ${size}`);
+    }
+  };
+
   const handleSelectPreset = (preset) => {
     setSelectedPresetId(preset.id);
+    setSelectedQuickSize(null);
     const nextDpi = preset.dpi || 72;
     setDpi(nextDpi);
     setWidthInput(String(pxToUnit(preset.w, unit, nextDpi)));
     setHeightInput(String(pxToUnit(preset.h, unit, nextDpi)));
     setAspectRatio(preset.h > 0 ? preset.w / preset.h : 1);
-    if (!name || name.startsWith('Untitled')) {
-      setName(preset.label || 'Untitled-1');
+    if (!hasManualName || !name || name.startsWith('Untitled')) {
+      setName(preset.label || 'Square 500');
     }
   };
 
@@ -295,7 +352,10 @@ export function NewProjectModal({ isOpen, onClose, onCreate, initialPreset = nul
                     key={cat.id}
                     type="button"
                     className={`${styles.categoryBtn} ${isActive ? styles.categoryBtnActive : ''}`}
-                    onClick={() => setActiveCategory(cat.id)}
+                    onClick={() => {
+                      setActiveCategory(cat.id);
+                      setQuickMenuOpen(false);
+                    }}
                     data-testid={`new-project-cat-${cat.id}`}
                   >
                     <Icon size={14} aria-hidden="true" />
@@ -318,213 +378,448 @@ export function NewProjectModal({ isOpen, onClose, onCreate, initialPreset = nul
                   type="text"
                   className={modalStyles.textInput}
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setHasManualName(true);
+                  }}
                   onKeyDown={(e) => e.stopPropagation()}
-                  placeholder="Untitled-1"
+                  placeholder="Square 500"
                   data-testid="input-doc-name"
                 />
               </div>
 
-              {/* Contextual Preset Chips (keeps all categories & Recent genuinely functional) */}
-              <div className={styles.presetStripWrap}>
-                <div className={styles.presetStripHeader}>
-                  <span>
-                    {CATEGORIES.find((c) => c.id === activeCategory)?.label || 'Presets'} Presets
-                  </span>
-                  {isValidDimensions && (
-                    <span className={styles.pxReadout}>
-                      {widthPx} × {heightPx} px
-                    </span>
-                  )}
-                </div>
-                {visiblePresets.length === 0 ? (
-                  <div className={styles.emptyRecentHint}>
-                    Create a project to save its size under Recent.
-                  </div>
-                ) : (
-                  <div className={styles.presetChipsGrid}>
-                    {visiblePresets.map((p) => {
-                      const isSel = selectedPresetId === p.id;
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          className={`${styles.presetChip} ${isSel ? styles.presetChipActive : ''}`}
-                          onClick={() => handleSelectPreset(p)}
-                          data-testid={`preset-chip-${p.id}`}
-                        >
-                          <span className={styles.presetChipTitle}>{p.label}</span>
-                          <span className={styles.presetChipDims}>
-                            {p.w} × {p.h}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Canvas Dimensions */}
-              <div className={styles.fieldRow}>
-                <label className={modalStyles.fieldLabel}>Canvas Dimensions</label>
-                <div className={styles.dimsGrid}>
-                  <div>
-                    <span className={styles.subLabel}>Width</span>
-                    <div className={modalStyles.inputWithSuffix}>
-                      <input
-                        type="number"
-                        step={unit === 'px' ? '1' : 'any'}
-                        min={unit === 'px' ? '1' : '0.01'}
-                        max="16384"
-                        value={widthInput}
-                        onChange={(e) => handleWidthChange(e.target.value)}
-                        onKeyDown={(e) => e.stopPropagation()}
-                        className={modalStyles.numberInput}
-                        data-testid="input-canvas-width"
-                      />
-                      <span className={modalStyles.inputSuffix}>{unit}</span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className={`${styles.lockBtn} ${lockAspect ? styles.lockBtnActive : ''}`}
-                    onClick={handleToggleLock}
-                    title={lockAspect ? 'Unlock Aspect Ratio' : 'Lock Aspect Ratio'}
-                    aria-label="Toggle Aspect Ratio Lock"
-                    aria-pressed={lockAspect}
-                    data-testid="btn-lock-aspect"
-                  >
-                    {lockAspect ? <Link2 size={14} /> : <Unlink2 size={14} />}
-                  </button>
-
-                  <div>
-                    <span className={styles.subLabel}>Height</span>
-                    <div className={modalStyles.inputWithSuffix}>
-                      <input
-                        type="number"
-                        step={unit === 'px' ? '1' : 'any'}
-                        min={unit === 'px' ? '1' : '0.01'}
-                        max="16384"
-                        value={heightInput}
-                        onChange={(e) => handleHeightChange(e.target.value)}
-                        onKeyDown={(e) => e.stopPropagation()}
-                        className={modalStyles.numberInput}
-                        data-testid="input-canvas-height"
-                      />
-                      <span className={modalStyles.inputSuffix}>{unit}</span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className={styles.subLabel}>Unit</span>
-                    <select
-                      className={modalStyles.selectInput}
-                      value={unit}
-                      onChange={(e) => handleUnitChange(e.target.value)}
-                      data-testid="select-canvas-unit"
-                    >
-                      <option value="px">Pixels (px)</option>
-                      <option value="in">Inches (in)</option>
-                      <option value="cm">Centimeters (cm)</option>
-                      <option value="mm">Millimeters (mm)</option>
-                    </select>
-                  </div>
-                </div>
-                {!isValidDimensions && (
-                  <p className={styles.validationText}>
-                    Canvas dimensions must be between 1 and 16,384 pixels.
-                  </p>
-                )}
-              </div>
-
-              {/* Resolution (DPI) */}
-              <div className={styles.fieldRow}>
-                <label className={modalStyles.fieldLabel} htmlFor="new-proj-dpi">
-                  Resolution (DPI)
-                </label>
-                <div className={styles.dpiRow}>
-                  <select
-                    id="new-proj-dpi"
-                    className={modalStyles.selectInput}
-                    value={dpi}
-                    onChange={(e) => setDpi(Number(e.target.value))}
-                    data-testid="select-canvas-dpi"
-                  >
-                    <option value={72}>72 DPI (Screen/Web)</option>
-                    <option value={150}>150 DPI (Medium Print)</option>
-                    <option value={300}>300 DPI (High-Res Print)</option>
-                  </select>
-                  <div className={styles.dpiQuickChips}>
-                    {[72, 150, 300].map((val) => (
+              {activeCategory === 'custom' ? (
+                <div className={styles.customTwoCol}>
+                  {/* Left Column: Quick Dimensions Dropdown */}
+                  <div className={styles.quickDimsCol} ref={quickDropdownRef}>
+                    <label className={modalStyles.fieldLabel} id="quick-dims-label">
+                      Quick Dimensions
+                    </label>
+                    <div className={styles.quickDropdownWrap}>
                       <button
-                        key={val}
                         type="button"
-                        className={`${styles.dpiChip} ${dpi === val ? styles.dpiChipActive : ''}`}
-                        onClick={() => setDpi(val)}
-                        data-testid={`dpi-chip-${val}`}
+                        className={`${styles.quickDropdownTrigger} ${quickMenuOpen ? styles.quickDropdownTriggerOpen : ''}`}
+                        onClick={() => setQuickMenuOpen((prev) => !prev)}
+                        aria-haspopup="listbox"
+                        aria-expanded={quickMenuOpen}
+                        aria-labelledby="quick-dims-label"
+                        data-testid="quick-dimensions-dropdown"
                       >
-                        {val}
+                        <span className={styles.quickTriggerLeft}>
+                          <Square size={14} className={styles.quickSquareIcon} aria-hidden="true" />
+                          <span>
+                            {activeQuickSize ? `${activeQuickSize} × ${activeQuickSize} px` : 'Custom'}
+                          </span>
+                        </span>
+                        <ChevronDown
+                          size={15}
+                          className={`${styles.quickChevron} ${quickMenuOpen ? styles.quickChevronOpen : ''}`}
+                          aria-hidden="true"
+                        />
                       </button>
-                    ))}
+
+                      {quickMenuOpen && (
+                        <div
+                          className={styles.quickDropdownMenu}
+                          role="listbox"
+                          aria-labelledby="quick-dims-label"
+                          data-testid="quick-dimensions-menu"
+                        >
+                          {QUICK_DIMENSIONS.map((item) => {
+                            const isSelected = activeQuickSize === item.size;
+                            return (
+                              <button
+                                key={item.size}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                className={`${styles.quickDropdownOption} ${isSelected ? styles.quickDropdownOptionActive : ''}`}
+                                onClick={() => handleSelectQuickDimension(item.size)}
+                                data-testid={`quick-dim-option-${item.size}`}
+                              >
+                                <span>{item.label}</span>
+                                {isSelected && <Check size={14} aria-hidden="true" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right Column: Canvas Dimensions, Unit, DPI, Background */}
+                  <div className={styles.customRightCol}>
+                    {/* Canvas Dimensions */}
+                    <div className={styles.fieldRow}>
+                      <label className={modalStyles.fieldLabel}>Canvas Dimensions</label>
+                      <div className={styles.dimsGridCompact}>
+                        <div>
+                          <span className={styles.subLabel}>Width</span>
+                          <div className={modalStyles.inputWithSuffix}>
+                            <input
+                              type="number"
+                              step={unit === 'px' ? '1' : 'any'}
+                              min={unit === 'px' ? '1' : '0.01'}
+                              max="16384"
+                              value={widthInput}
+                              onChange={(e) => handleWidthChange(e.target.value)}
+                              onKeyDown={(e) => e.stopPropagation()}
+                              className={modalStyles.numberInput}
+                              data-testid="input-canvas-width"
+                            />
+                            <span className={modalStyles.inputSuffix}>{unit}</span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          className={`${styles.lockBtn} ${lockAspect ? styles.lockBtnActive : ''}`}
+                          onClick={handleToggleLock}
+                          title={lockAspect ? 'Unlock Aspect Ratio' : 'Lock Aspect Ratio'}
+                          aria-label="Toggle Aspect Ratio Lock"
+                          aria-pressed={lockAspect}
+                          data-testid="btn-lock-aspect"
+                        >
+                          {lockAspect ? <Link2 size={14} /> : <Unlink2 size={14} />}
+                        </button>
+
+                        <div>
+                          <span className={styles.subLabel}>Height</span>
+                          <div className={modalStyles.inputWithSuffix}>
+                            <input
+                              type="number"
+                              step={unit === 'px' ? '1' : 'any'}
+                              min={unit === 'px' ? '1' : '0.01'}
+                              max="16384"
+                              value={heightInput}
+                              onChange={(e) => handleHeightChange(e.target.value)}
+                              onKeyDown={(e) => e.stopPropagation()}
+                              className={modalStyles.numberInput}
+                              data-testid="input-canvas-height"
+                            />
+                            <span className={modalStyles.inputSuffix}>{unit}</span>
+                          </div>
+                        </div>
+                      </div>
+                      {!isValidDimensions && (
+                        <p className={styles.validationText}>
+                          Canvas dimensions must be between 1 and 16,384 pixels.
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Unit */}
+                    <div className={styles.fieldRow}>
+                      <label className={modalStyles.fieldLabel} htmlFor="new-proj-unit-custom">
+                        Unit
+                      </label>
+                      <select
+                        id="new-proj-unit-custom"
+                        className={modalStyles.selectInput}
+                        value={unit}
+                        onChange={(e) => handleUnitChange(e.target.value)}
+                        data-testid="select-canvas-unit"
+                      >
+                        <option value="px">Pixels (px)</option>
+                        <option value="in">Inches (in)</option>
+                        <option value="cm">Centimeters (cm)</option>
+                        <option value="mm">Millimeters (mm)</option>
+                      </select>
+                    </div>
+
+                    {/* Resolution (DPI) */}
+                    <div className={styles.fieldRow}>
+                      <label className={modalStyles.fieldLabel} htmlFor="new-proj-dpi">
+                        Resolution (DPI)
+                      </label>
+                      <div className={styles.dpiRow}>
+                        <select
+                          id="new-proj-dpi"
+                          className={modalStyles.selectInput}
+                          value={dpi}
+                          onChange={(e) => setDpi(Number(e.target.value))}
+                          data-testid="select-canvas-dpi"
+                        >
+                          <option value={72}>72 DPI (Screen/Web)</option>
+                          <option value={150}>150 DPI (Medium Print)</option>
+                          <option value={300}>300 DPI (High-Res Print)</option>
+                        </select>
+                        <div className={styles.dpiQuickChips}>
+                          {[72, 150, 300].map((val) => (
+                            <button
+                              key={val}
+                              type="button"
+                              className={`${styles.dpiChip} ${dpi === val ? styles.dpiChipActive : ''}`}
+                              onClick={() => setDpi(val)}
+                              data-testid={`dpi-chip-${val}`}
+                            >
+                              {val}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Background Fill */}
+                    <div className={styles.fieldRow}>
+                      <label className={modalStyles.fieldLabel}>Background Fill</label>
+                      <div className={styles.bgOptionsRow}>
+                        <button
+                          type="button"
+                          className={`${styles.bgOptionBtn} ${bgType === 'white' ? styles.bgOptionBtnActive : ''}`}
+                          onClick={() => setBgType('white')}
+                          data-testid="bg-option-white"
+                        >
+                          <span className={`${styles.bgSwatch} ${styles.swatchWhite}`} aria-hidden="true" />
+                          <span>White</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`${styles.bgOptionBtn} ${bgType === 'transparent' ? styles.bgOptionBtnActive : ''}`}
+                          onClick={() => setBgType('transparent')}
+                          data-testid="bg-option-transparent"
+                        >
+                          <span className={`${styles.bgSwatch} ${styles.swatchTransparent}`} aria-hidden="true" />
+                          <span>Transparent</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`${styles.bgOptionBtn} ${bgType === 'custom' ? styles.bgOptionBtnActive : ''}`}
+                          onClick={() => {
+                            setBgType('custom');
+                            colorInputRef.current?.click();
+                          }}
+                          data-testid="bg-option-custom"
+                        >
+                          <span
+                            className={styles.bgSwatch}
+                            style={{ backgroundColor: customColor }}
+                            aria-hidden="true"
+                          />
+                          <span>Custom Color</span>
+                        </button>
+
+                        <input
+                          ref={colorInputRef}
+                          type="color"
+                          value={customColor}
+                          onChange={(e) => {
+                            setCustomColor(e.target.value);
+                            setBgType('custom');
+                          }}
+                          className={styles.hiddenColorInput}
+                          aria-label="Custom background color"
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
+              ) : (
+                <>
+                  {/* Contextual Preset Chips (Recent, Social Media, Print, Web, Mobile, Preset Sizes) */}
+                  <div className={styles.presetStripWrap}>
+                    <div className={styles.presetStripHeader}>
+                      <span>
+                        {CATEGORIES.find((c) => c.id === activeCategory)?.label || 'Presets'} Presets
+                      </span>
+                      {isValidDimensions && (
+                        <span className={styles.pxReadout}>
+                          {widthPx} × {heightPx} px
+                        </span>
+                      )}
+                    </div>
+                    {visiblePresets.length === 0 ? (
+                      <div className={styles.emptyRecentHint}>
+                        Create a project to save its size under Recent.
+                      </div>
+                    ) : (
+                      <div className={styles.presetChipsGrid}>
+                        {visiblePresets.map((p) => {
+                          const isSel = selectedPresetId === p.id;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              className={`${styles.presetChip} ${isSel ? styles.presetChipActive : ''}`}
+                              onClick={() => handleSelectPreset(p)}
+                              data-testid={`preset-chip-${p.id}`}
+                            >
+                              <span className={styles.presetChipTitle}>{p.label}</span>
+                              <span className={styles.presetChipDims}>
+                                {p.w} × {p.h}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
 
-              {/* Background Fill */}
-              <div className={styles.fieldRow}>
-                <label className={modalStyles.fieldLabel}>Background Fill</label>
-                <div className={styles.bgOptionsRow}>
-                  <button
-                    type="button"
-                    className={`${styles.bgOptionBtn} ${bgType === 'white' ? styles.bgOptionBtnActive : ''}`}
-                    onClick={() => setBgType('white')}
-                    data-testid="bg-option-white"
-                  >
-                    <span className={`${styles.bgSwatch} ${styles.swatchWhite}`} aria-hidden="true" />
-                    <span>White</span>
-                  </button>
+                  {/* Canvas Dimensions */}
+                  <div className={styles.fieldRow}>
+                    <label className={modalStyles.fieldLabel}>Canvas Dimensions</label>
+                    <div className={styles.dimsGrid}>
+                      <div>
+                        <span className={styles.subLabel}>Width</span>
+                        <div className={modalStyles.inputWithSuffix}>
+                          <input
+                            type="number"
+                            step={unit === 'px' ? '1' : 'any'}
+                            min={unit === 'px' ? '1' : '0.01'}
+                            max="16384"
+                            value={widthInput}
+                            onChange={(e) => handleWidthChange(e.target.value)}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            className={modalStyles.numberInput}
+                            data-testid="input-canvas-width"
+                          />
+                          <span className={modalStyles.inputSuffix}>{unit}</span>
+                        </div>
+                      </div>
 
-                  <button
-                    type="button"
-                    className={`${styles.bgOptionBtn} ${bgType === 'transparent' ? styles.bgOptionBtnActive : ''}`}
-                    onClick={() => setBgType('transparent')}
-                    data-testid="bg-option-transparent"
-                  >
-                    <span className={`${styles.bgSwatch} ${styles.swatchTransparent}`} aria-hidden="true" />
-                    <span>Transparent</span>
-                  </button>
+                      <button
+                        type="button"
+                        className={`${styles.lockBtn} ${lockAspect ? styles.lockBtnActive : ''}`}
+                        onClick={handleToggleLock}
+                        title={lockAspect ? 'Unlock Aspect Ratio' : 'Lock Aspect Ratio'}
+                        aria-label="Toggle Aspect Ratio Lock"
+                        aria-pressed={lockAspect}
+                        data-testid="btn-lock-aspect"
+                      >
+                        {lockAspect ? <Link2 size={14} /> : <Unlink2 size={14} />}
+                      </button>
 
-                  <button
-                    type="button"
-                    className={`${styles.bgOptionBtn} ${bgType === 'custom' ? styles.bgOptionBtnActive : ''}`}
-                    onClick={() => {
-                      setBgType('custom');
-                      colorInputRef.current?.click();
-                    }}
-                    data-testid="bg-option-custom"
-                  >
-                    <span
-                      className={styles.bgSwatch}
-                      style={{ backgroundColor: customColor }}
-                      aria-hidden="true"
-                    />
-                    <span>Custom Color</span>
-                  </button>
+                      <div>
+                        <span className={styles.subLabel}>Height</span>
+                        <div className={modalStyles.inputWithSuffix}>
+                          <input
+                            type="number"
+                            step={unit === 'px' ? '1' : 'any'}
+                            min={unit === 'px' ? '1' : '0.01'}
+                            max="16384"
+                            value={heightInput}
+                            onChange={(e) => handleHeightChange(e.target.value)}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            className={modalStyles.numberInput}
+                            data-testid="input-canvas-height"
+                          />
+                          <span className={modalStyles.inputSuffix}>{unit}</span>
+                        </div>
+                      </div>
 
-                  <input
-                    ref={colorInputRef}
-                    type="color"
-                    value={customColor}
-                    onChange={(e) => {
-                      setCustomColor(e.target.value);
-                      setBgType('custom');
-                    }}
-                    className={styles.hiddenColorInput}
-                    aria-label="Custom background color"
-                  />
-                </div>
-              </div>
+                      <div>
+                        <span className={styles.subLabel}>Unit</span>
+                        <select
+                          className={modalStyles.selectInput}
+                          value={unit}
+                          onChange={(e) => handleUnitChange(e.target.value)}
+                          data-testid="select-canvas-unit"
+                        >
+                          <option value="px">Pixels (px)</option>
+                          <option value="in">Inches (in)</option>
+                          <option value="cm">Centimeters (cm)</option>
+                          <option value="mm">Millimeters (mm)</option>
+                        </select>
+                      </div>
+                    </div>
+                    {!isValidDimensions && (
+                      <p className={styles.validationText}>
+                        Canvas dimensions must be between 1 and 16,384 pixels.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Resolution (DPI) */}
+                  <div className={styles.fieldRow}>
+                    <label className={modalStyles.fieldLabel} htmlFor="new-proj-dpi">
+                      Resolution (DPI)
+                    </label>
+                    <div className={styles.dpiRow}>
+                      <select
+                        id="new-proj-dpi"
+                        className={modalStyles.selectInput}
+                        value={dpi}
+                        onChange={(e) => setDpi(Number(e.target.value))}
+                        data-testid="select-canvas-dpi"
+                      >
+                        <option value={72}>72 DPI (Screen/Web)</option>
+                        <option value={150}>150 DPI (Medium Print)</option>
+                        <option value={300}>300 DPI (High-Res Print)</option>
+                      </select>
+                      <div className={styles.dpiQuickChips}>
+                        {[72, 150, 300].map((val) => (
+                          <button
+                            key={val}
+                            type="button"
+                            className={`${styles.dpiChip} ${dpi === val ? styles.dpiChipActive : ''}`}
+                            onClick={() => setDpi(val)}
+                            data-testid={`dpi-chip-${val}`}
+                          >
+                            {val}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Background Fill */}
+                  <div className={styles.fieldRow}>
+                    <label className={modalStyles.fieldLabel}>Background Fill</label>
+                    <div className={styles.bgOptionsRow}>
+                      <button
+                        type="button"
+                        className={`${styles.bgOptionBtn} ${bgType === 'white' ? styles.bgOptionBtnActive : ''}`}
+                        onClick={() => setBgType('white')}
+                        data-testid="bg-option-white"
+                      >
+                        <span className={`${styles.bgSwatch} ${styles.swatchWhite}`} aria-hidden="true" />
+                        <span>White</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`${styles.bgOptionBtn} ${bgType === 'transparent' ? styles.bgOptionBtnActive : ''}`}
+                        onClick={() => setBgType('transparent')}
+                        data-testid="bg-option-transparent"
+                      >
+                        <span className={`${styles.bgSwatch} ${styles.swatchTransparent}`} aria-hidden="true" />
+                        <span>Transparent</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`${styles.bgOptionBtn} ${bgType === 'custom' ? styles.bgOptionBtnActive : ''}`}
+                        onClick={() => {
+                          setBgType('custom');
+                          colorInputRef.current?.click();
+                        }}
+                        data-testid="bg-option-custom"
+                      >
+                        <span
+                          className={styles.bgSwatch}
+                          style={{ backgroundColor: customColor }}
+                          aria-hidden="true"
+                        />
+                        <span>Custom Color</span>
+                      </button>
+
+                      <input
+                        ref={colorInputRef}
+                        type="color"
+                        value={customColor}
+                        onChange={(e) => {
+                          setCustomColor(e.target.value);
+                          setBgType('custom');
+                        }}
+                        className={styles.hiddenColorInput}
+                        aria-label="Custom background color"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 

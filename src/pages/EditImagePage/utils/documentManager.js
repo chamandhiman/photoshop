@@ -66,6 +66,121 @@ export function cloneLayerData(layer, newId = null, existingLayers = []) {
   return cloned;
 }
 
+let canvasObjectIdSeq = 0;
+const canvasObjectIdMap = new WeakMap();
+const longStringHashCache = new Map();
+
+function getObjectRefId(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+  let id = canvasObjectIdMap.get(obj);
+  if (!id) {
+    canvasObjectIdSeq += 1;
+    id = canvasObjectIdSeq;
+    canvasObjectIdMap.set(obj, id);
+  }
+  return id;
+}
+
+function hashLongString(str) {
+  const cached = longStringHashCache.get(str);
+  if (cached !== undefined) return cached;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const digest = `len:${str.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+  if (longStringHashCache.size >= 64) {
+    const firstKey = longStringHashCache.keys().next().value;
+    longStringHashCache.delete(firstKey);
+  }
+  longStringHashCache.set(str, digest);
+  return digest;
+}
+
+const TRANSIENT_LAYER_KEYS = new Set([
+  'isSelected',
+  'selected',
+  'isHovered',
+  'domRef',
+  'nodeRef',
+  '_transient',
+  'imageElement',
+  'imgElement',
+  'img',
+]);
+
+function serializeEditableValue(val, seen = new WeakSet()) {
+  if (val === null || val === undefined) return val;
+  const t = typeof val;
+  if (t === 'string') {
+    return val.length > 256 ? hashLongString(val) : val;
+  }
+  if (t === 'number' || t === 'boolean') return Number.isNaN(val) ? null : val;
+  if (t === 'function' || t === 'symbol') return undefined;
+
+  if (typeof HTMLCanvasElement !== 'undefined' && val instanceof HTMLCanvasElement) {
+    return `canvas#${getObjectRefId(val)}:${val.width}x${val.height}`;
+  }
+  if (typeof HTMLImageElement !== 'undefined' && val instanceof HTMLImageElement) {
+    return `img#${getObjectRefId(val)}:${val.src ? hashLongString(val.src) : ''}`;
+  }
+  if (typeof OffscreenCanvas !== 'undefined' && val instanceof OffscreenCanvas) {
+    return `offscreen#${getObjectRefId(val)}:${val.width}x${val.height}`;
+  }
+  if (typeof HTMLElement !== 'undefined' && val instanceof HTMLElement) {
+    return undefined;
+  }
+
+  if (seen.has(val)) return undefined;
+  seen.add(val);
+
+  if (Array.isArray(val)) {
+    return val.map((item) => serializeEditableValue(item, seen));
+  }
+
+  const keys = Object.keys(val).sort();
+  const out = {};
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (TRANSIENT_LAYER_KEYS.has(k)) continue;
+    const serialized = serializeEditableValue(val[k], seen);
+    if (serialized !== undefined) {
+      out[k] = serialized;
+    }
+  }
+  return out;
+}
+
+/**
+ * Computes a deterministic signature of a document's actual editable content.
+ * Excludes transient UI/selection/zoom/pan state so only real document edits change it.
+ */
+export function computeDocumentContentSignature({
+  layers = [],
+  width = 0,
+  height = 0,
+  canvasBgOption = 'transparent',
+  canvasCustomColor = '#222222',
+  resolution = 72,
+  canvas = null,
+} = {}) {
+  const payload = {
+    width: Number(width) || 0,
+    height: Number(height) || 0,
+    canvasBgOption: canvasBgOption || 'transparent',
+    canvasCustomColor: canvasCustomColor || '#222222',
+    resolution: Number(resolution) || 72,
+    canvasId: canvas ? getObjectRefId(canvas) : null,
+    layers: (layers || []).map((l) => serializeEditableValue(l)),
+  };
+  return JSON.stringify(payload);
+}
+
 /**
  * Create a new Document Model
  */
@@ -95,6 +210,11 @@ export function createDocumentModel({
   history = null,
   historyIndex = 0,
   isDirty = false,
+  fileHandle = null,
+  fileFormat = 'psd',
+  hasBeenSaved = false,
+  lastSavedAt = null,
+  saveStatus = 'unsaved',
 }) {
   const docId = id || generateDocId();
   const width =
@@ -142,6 +262,21 @@ export function createDocumentModel({
         },
       ];
 
+  const normalizedLayers = ensureUniqueLayerIds(layers.map((l) => ({ ...l })));
+  const activeEntryCanvas =
+    initialHistory[Math.max(0, initialHistory.length - 1)]?.canvas || canvas;
+  const savedContentSignature = isDirty
+    ? null
+    : computeDocumentContentSignature({
+      layers: normalizedLayers,
+      width,
+      height,
+      canvasBgOption,
+      canvasCustomColor,
+      resolution,
+      canvas: activeEntryCanvas,
+    });
+
   return {
     id: docId,
     name,
@@ -158,9 +293,9 @@ export function createDocumentModel({
     bitsPerChannel,
     channels,
     isTransparent,
-    layers: layers.map((l) => ({ ...l })),
-    selectedLayerId: selectedLayerId || (layers[0] ? layers[0].id : null),
-    selectedLayerIds: selectedLayerId ? [selectedLayerId] : layers[0] ? [layers[0].id] : [],
+    layers: normalizedLayers,
+    selectedLayerId: selectedLayerId || (normalizedLayers[0] ? normalizedLayers[0].id : null),
+    selectedLayerIds: selectedLayerId ? [selectedLayerId] : normalizedLayers[0] ? [normalizedLayers[0].id] : [],
     activeMaskLayerId: null,
     activeTool,
     zoom,
@@ -188,6 +323,12 @@ export function createDocumentModel({
     history: initialHistory,
     historyIndex: Math.max(0, initialHistory.length - 1),
     isDirty,
+    savedContentSignature,
+    fileHandle,
+    fileFormat,
+    hasBeenSaved,
+    lastSavedAt,
+    saveStatus,
     createdAt: Date.now(),
   };
 }

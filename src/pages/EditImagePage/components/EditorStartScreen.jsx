@@ -37,6 +37,7 @@ export function EditorStartScreen({
   onOpenFile,
   onOpenImage,
   onCreateBlankCanvas,
+  onOpenTemplate,
   onLoadFiles,
   onImportPsdResult,
   isDragOver,
@@ -46,6 +47,7 @@ export function EditorStartScreen({
       onOpenFile={onOpenFile || onOpenImage}
       onOpenImage={onOpenFile || onOpenImage}
       onCreateBlankCanvas={onCreateBlankCanvas}
+      onOpenTemplate={onOpenTemplate}
       onLoadFiles={onLoadFiles}
       onImportPsdResult={onImportPsdResult}
       isDragOver={isDragOver}

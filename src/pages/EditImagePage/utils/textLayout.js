@@ -4,6 +4,8 @@
  * for Photoshop-style point text and paragraph text boxes.
  */
 
+import { splitRunsByParagraph, extractBaseCharStyle, extractBaseParagraphStyle } from './richTextUtils';
+
 let measurementCtx = null;
 let domMirrorEl = null;
 
@@ -38,7 +40,7 @@ const getDomMirror = () => {
       pointerEvents: 'none',
       boxSizing: 'border-box',
       margin: '0',
-      padding: '4px',
+      padding: '2px',
       border: '0',
       overflow: 'visible',
     });
@@ -64,7 +66,17 @@ const measureTextWithDomMirror = (text, options = {}) => {
     lineHeight = 1.2,
     width = 180,
     autoWidth = false,
-    padding = 8,
+    padding = 4,
+    richTextRuns = null,
+    paragraphStyles = null,
+    wordSpacing = 0,
+    spaceBefore = 0,
+    spaceAfter = 0,
+    firstLineIndent = 0,
+    leftIndent = 0,
+    rightIndent = 0,
+    listType = 'none',
+    direction = 'ltr',
   } = options;
 
   const padSide = Math.max(0, padding / 2);
@@ -103,11 +115,86 @@ const measureTextWithDomMirror = (text, options = {}) => {
   const displayText = raw === '' ? 'M' : raw.endsWith('\n') ? `${raw}\u200b` : raw;
   // Force text layout invalidation when only fontSize/fontFamily changes on identical text
   mirror.textContent = '';
-  mirror.textContent = displayText;
+
+  const hasRich =
+    (Array.isArray(richTextRuns) && richTextRuns.length > 0) ||
+    (Array.isArray(paragraphStyles) && paragraphStyles.length > 0) ||
+    spaceBefore ||
+    spaceAfter ||
+    firstLineIndent ||
+    leftIndent ||
+    rightIndent ||
+    (listType && listType !== 'none') ||
+    wordSpacing;
+
+  if (hasRich) {
+    const mockLayer = {
+      text: raw,
+      fontSize,
+      fontFamily,
+      fontWeight,
+      fontStyle,
+      letterSpacing,
+      lineHeight,
+      wordSpacing,
+      spaceBefore,
+      spaceAfter,
+      firstLineIndent,
+      leftIndent,
+      rightIndent,
+      listType,
+      direction,
+      richTextRuns,
+      paragraphStyles,
+    };
+    const paras = splitRunsByParagraph(mockLayer);
+    const baseChar = extractBaseCharStyle(mockLayer);
+    const basePara = extractBaseParagraphStyle(mockLayer);
+    paras.forEach((p, idx) => {
+      const pEl = document.createElement('div');
+      const ps = { ...basePara, ...(p.style || {}) };
+      pEl.style.marginTop = `${ps.spaceBefore || 0}px`;
+      pEl.style.marginBottom = `${ps.spaceAfter || 0}px`;
+      pEl.style.paddingLeft = `${ps.leftIndent || 0}px`;
+      pEl.style.paddingRight = `${ps.rightIndent || 0}px`;
+      pEl.style.textIndent = `${ps.firstLineIndent || 0}px`;
+      pEl.style.lineHeight = String(ps.lineHeight || lineHeight || 1.2);
+      pEl.style.direction = ps.direction || 'ltr';
+      if (ps.listType === 'bullet' || ps.listType === 'number') {
+        const prefix = document.createElement('span');
+        prefix.textContent = ps.listType === 'bullet' ? '• ' : `${idx + 1}. `;
+        pEl.appendChild(prefix);
+      }
+      if (!p.runs || p.runs.length === 0) {
+        pEl.appendChild(document.createTextNode('\u200b'));
+      } else {
+        p.runs.forEach((r) => {
+          const st = { ...baseChar, ...(r.style || {}) };
+          const span = document.createElement('span');
+          const rFamily = st.fontFamily
+            ? `"${st.fontFamily}", "Noto Sans Devanagari", "Noto Sans Gurmukhi", sans-serif`
+            : resolvedFamily;
+          span.style.fontFamily = rFamily;
+          span.style.fontSize = `${(st.fontSize || fontSize) * (st.superscript || st.subscript ? 0.62 : 1)}px`;
+          span.style.fontWeight = String(st.fontWeight || 'normal');
+          span.style.fontStyle = st.fontStyle || 'normal';
+          span.style.letterSpacing = `${st.letterSpacing || 0}px`;
+          span.style.wordSpacing = `${st.wordSpacing || 0}px`;
+          let txt = r.text || '';
+          if (st.allCaps) txt = txt.toUpperCase();
+          span.textContent = txt;
+          pEl.appendChild(span);
+        });
+      }
+      mirror.appendChild(pEl);
+    });
+  } else {
+    mirror.textContent = displayText;
+  }
 
   const rect = mirror.getBoundingClientRect();
   let ctxMaxLineW = 0;
-  if (autoWidth) {
+  if (autoWidth && !hasRich) {
     const ctx = getMeasurementCtx();
     if (ctx) {
       ctx.font = `${fontStyle || 'normal'} ${fontWeight || 'normal'} ${fontSize}px ${resolvedFamily}`;
@@ -120,11 +207,11 @@ const measureTextWithDomMirror = (text, options = {}) => {
       }
     }
   }
-  const minLineH = Math.round(fontSize * (lineHeight || 1.2)) + padding + 2;
+  const minLineH = Math.ceil(fontSize * (lineHeight || 1.2)) + padding;
   const measuredW = autoWidth
-    ? Math.max(Math.ceil(fontSize * 0.8) + padding + 6, Math.ceil(rect.width) + 6, Math.ceil(ctxMaxLineW) + padding + 6)
+    ? Math.max(Math.ceil(fontSize * 0.6) + padding, Math.ceil(rect.width), Math.ceil(ctxMaxLineW) + padding)
     : Math.max(24, width || 180);
-  const measuredH = Math.max(minLineH, Math.ceil(rect.height) + 2);
+  const measuredH = Math.max(minLineH, Math.ceil(rect.height));
 
   return { width: measuredW, height: measuredH };
 };
@@ -147,7 +234,7 @@ export const computeTextWrapLines = (text, options = {}) => {
     letterSpacing = 0,
     width = 180,
     autoWidth = false,
-    padding = 8, // 4px left + 4px right padding matching DOM .stageTextContent
+    padding = 4, // 2px left + 2px right padding matching DOM .stageTextContent
   } = options;
 
   const rawText = text ?? '';
@@ -254,7 +341,17 @@ export const calculateTextDimensions = (text, options = {}) => {
     lineHeight = 1.2,
     width = 180,
     autoWidth = false,
-    padding = 8,
+    padding = 4,
+    richTextRuns = null,
+    paragraphStyles = null,
+    wordSpacing = 0,
+    spaceBefore = 0,
+    spaceAfter = 0,
+    firstLineIndent = 0,
+    leftIndent = 0,
+    rightIndent = 0,
+    listType = 'none',
+    direction = 'ltr',
   } = options;
 
   const domMeasured = measureTextWithDomMirror(text, {
@@ -267,6 +364,16 @@ export const calculateTextDimensions = (text, options = {}) => {
     width,
     autoWidth,
     padding,
+    richTextRuns,
+    paragraphStyles,
+    wordSpacing,
+    spaceBefore,
+    spaceAfter,
+    firstLineIndent,
+    leftIndent,
+    rightIndent,
+    listType,
+    direction,
   });
 
   let targetWidth = domMeasured ? domMeasured.width : (width || 180);

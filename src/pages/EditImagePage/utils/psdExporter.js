@@ -21,6 +21,7 @@ import {
   getRoundedRectPath,
 } from './transformMatrix';
 import { drawExtendedShapeOnCanvas2D } from './shapeGeometry';
+import { generateSvgPath } from './vectorPathUtils';
 
 // Initialize DOM canvas creation in browser environment
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -149,18 +150,37 @@ export function renderShapeCanvas(layer, width, height) {
     ? layer.styles.colorOverlay.color
     : fillColor;
 
-  if (shapeType === 'custom-path' && pathData) {
+  const customD =
+    shapeType === 'custom-path'
+      ? pathData ||
+        (Array.isArray(layer.points) && layer.points.length >= 2
+          ? generateSvgPath(layer.points, layer.closed !== false)
+          : null)
+      : null;
+
+  if (customD) {
     try {
-      const p = new Path2D(pathData);
+      const p = new Path2D(customD);
+      ctx.save();
+      if (layer.pathWidth > 0 && layer.pathHeight > 0) {
+        const sx = canvas.width / layer.pathWidth;
+        const sy = canvas.height / layer.pathHeight;
+        if (Math.abs(sx - 1) > 1e-4 || Math.abs(sy - 1) > 1e-4) {
+          ctx.scale(sx, sy);
+        }
+      }
       if (effectiveFill && effectiveFill !== 'transparent') {
         ctx.fillStyle = effectiveFill;
-        ctx.fill(p);
+        ctx.fill(p, layer.fillRule || 'nonzero');
       }
       if (strokeWidth > 0 && strokeColor && strokeColor !== 'transparent') {
         ctx.strokeStyle = strokeColor;
         ctx.lineWidth = strokeWidth;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
         ctx.stroke(p);
       }
+      ctx.restore();
       return canvas;
     } catch {
       // Fallback to geometric
@@ -231,6 +251,12 @@ export function renderShapeCanvas(layer, width, height) {
     ctx.moveTo(w / 2, 0);
     ctx.lineTo(w, h);
     ctx.lineTo(0, h);
+    ctx.closePath();
+  } else if (shapeType === 'diamond') {
+    ctx.moveTo(w / 2, 0);
+    ctx.lineTo(w, h / 2);
+    ctx.lineTo(w / 2, h);
+    ctx.lineTo(0, h / 2);
     ctx.closePath();
   } else if (shapeType === 'star') {
     const cx = w / 2;
@@ -472,8 +498,14 @@ export async function exportDocumentAsPsd(documentModel, layers = [], options = 
   );
 
   // 2. Build Clean Composite Canvas (psd.canvas)
-  let compositeCanvas = null;
-  if (typeof document !== 'undefined') {
+  let compositeCanvas =
+    options.compositeCanvas &&
+    options.compositeCanvas.width === docWidth &&
+    options.compositeCanvas.height === docHeight
+      ? options.compositeCanvas
+      : null;
+
+  if (!compositeCanvas && typeof document !== 'undefined') {
     compositeCanvas = document.createElement('canvas');
     compositeCanvas.width = docWidth;
     compositeCanvas.height = docHeight;
@@ -482,18 +514,6 @@ export async function exportDocumentAsPsd(documentModel, layers = [], options = 
     if (cCtx) {
       cCtx.imageSmoothingEnabled = true;
       cCtx.imageSmoothingQuality = 'high';
-
-      // Draw background if not transparent
-      const bgOption = documentModel.canvasBgOption || 'transparent';
-      if (bgOption !== 'transparent') {
-        cCtx.fillStyle =
-          bgOption === 'custom' || bgOption === 'color'
-            ? documentModel.canvasCustomColor || '#222222'
-            : bgOption === 'white'
-              ? '#ffffff'
-              : bgOption;
-        cCtx.fillRect(0, 0, docWidth, docHeight);
-      }
 
       // Draw layers strictly inside document bounds
       cCtx.save();
@@ -770,6 +790,10 @@ export async function exportDocumentAsPsd(documentModel, layers = [], options = 
       customShapeId: l.customShapeId,
       customPathTemplate: l.customPathTemplate,
       pathData: l.pathData,
+      pathWidth: l.pathWidth,
+      pathHeight: l.pathHeight,
+      closed: l.closed,
+      fillRule: l.fillRule,
       points: l.points,
       rotation: l.rotation || 0,
     }));
@@ -794,7 +818,31 @@ export async function exportDocumentAsPsd(documentModel, layers = [], options = 
     }
   }
 
-  // 4. Create Root PSD Object
+  // 4. Build PSD Thumbnail Resource (1036) from composite (white-backed for JPEG preview)
+  let thumbnailCanvas;
+  if (compositeCanvas && typeof document !== 'undefined') {
+    const thumbMax = 160;
+    const scale = docWidth > docHeight ? thumbMax / docWidth : thumbMax / docHeight;
+    const tw = Math.max(1, Math.floor(docWidth * scale));
+    const th = Math.max(1, Math.floor(docHeight * scale));
+    thumbnailCanvas = document.createElement('canvas');
+    thumbnailCanvas.width = tw;
+    thumbnailCanvas.height = th;
+    const tCtx = thumbnailCanvas.getContext('2d');
+    if (tCtx) {
+      tCtx.fillStyle = '#ffffff';
+      tCtx.fillRect(0, 0, tw, th);
+      tCtx.imageSmoothingEnabled = true;
+      tCtx.imageSmoothingQuality = 'high';
+      tCtx.drawImage(compositeCanvas, 0, 0, tw, th);
+    }
+  }
+
+  const imageResources = {};
+  if (xmpMetadata) imageResources.xmpMetadata = xmpMetadata;
+  if (thumbnailCanvas) imageResources.thumbnail = thumbnailCanvas;
+
+  // 5. Create Root PSD Object
   const psd = {
     width: docWidth,
     height: docHeight,
@@ -802,13 +850,13 @@ export async function exportDocumentAsPsd(documentModel, layers = [], options = 
     colorMode: 3, // RGB
     canvas: compositeCanvas || undefined,
     children: psdChildren,
-    ...(xmpMetadata ? { imageResources: { xmpMetadata } } : {}),
+    ...(Object.keys(imageResources).length > 0 ? { imageResources } : {}),
   };
 
-  // 5. Serialize with ag-psd
+  // 6. Serialize with ag-psd
   const uint8 = writePsdUint8Array(psd, {
     noBackground: true,
-    generateThumbnail: Boolean(compositeCanvas),
+    generateThumbnail: false,
   });
 
   // 6. Wrap in Blob

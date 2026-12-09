@@ -706,7 +706,7 @@ export function LayersPanel({
                 {/* Non-Group Layer Checkerboard Thumbnail with Content Preview */}
                 {!isGroup && (
                   <div
-                    className={`${styles.layerThumbnail} ${!isEditingMask ? styles.thumbSelectedTarget : ''
+                    className={`${styles.layerThumbnail} ${layer.type === 'text' ? styles.textLayerThumb : ''} ${!isEditingMask ? styles.thumbSelectedTarget : ''
                       }`}
                     draggable={false}
                     onDragStart={(e) => {
@@ -729,7 +729,9 @@ export function LayersPanel({
                     title="Double-click to open Layer Style / Blending Options"
                     data-testid={`layer-thumb-${layer.id}`}
                   >
-                    {layer.dataUrl ? (
+                    {layer.type === 'text' ? (
+                      <span className={styles.textBadgeIcon} data-testid={`layer-text-icon-${layer.id}`}>T</span>
+                    ) : layer.dataUrl ? (
                       <img
                         src={layer.dataUrl}
                         alt={layer.name || 'Image'}
@@ -738,8 +740,6 @@ export function LayersPanel({
                       />
                     ) : layer.type === 'image' || layer.type === 'blank' ? (
                       <div className={styles.blankLayerThumb} />
-                    ) : layer.type === 'text' ? (
-                      <span className={styles.textBadgeIcon}>T</span>
                     ) : layer.type === 'shape' ? (() => {
                       const thumbBg = layer.styles?.colorOverlay?.enabled
                         ? layer.styles.colorOverlay.color

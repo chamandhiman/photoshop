@@ -59,7 +59,10 @@ import {
   ArrowRightLeft,
   Heart,
   PaintBucket,
+  SlidersHorizontal,
 } from 'lucide-react';
+import { getStyleAtRange } from '../utils/richTextUtils';
+import { EditableMetricDropdown } from './EditableMetricDropdown';
 import {
   SHAPE_TOOL_IDS,
   CUSTOM_SHAPE_PRESETS,
@@ -285,6 +288,11 @@ export function ContextualToolbar({
   patchMode = 'source',
   onPatchModeChange,
   onOpenWarpText,
+  onOpenTextStyles,
+  onOpenFontSettings,
+  isFontSettingsOpen = false,
+  textSelection = null,
+  onUpdateTextFormatting,
   patchFeather = 4,
   onPatchFeatherChange,
   hasPatchSelection = false,
@@ -659,9 +667,15 @@ export function ContextualToolbar({
   };
 
   const currentText = isTextLayer ? selectedLayer : textSettings;
+  const currentCharStyle =
+    isTextLayer && textSelection && textSelection.start !== textSelection.end
+      ? { ...currentText, ...getStyleAtRange(selectedLayer, textSelection.start, textSelection.end) }
+      : currentText;
 
   const handleTextUpdate = (changes) => {
-    if (isTextLayer && onUpdateLayer) {
+    if (isTextLayer && onUpdateTextFormatting) {
+      onUpdateTextFormatting(changes);
+    } else if (isTextLayer && onUpdateLayer) {
       onUpdateLayer(selectedLayer.id, changes, true);
     } else if (onUpdateTextSettings) {
       onUpdateTextSettings((prev) => ({ ...prev, ...changes }));
@@ -1558,7 +1572,7 @@ export function ContextualToolbar({
             {/* 2. Font Family */}
             <div title="Font Family">
               <SearchableFontSelect
-                value={currentText.fontFamily || 'Poppins'}
+                value={currentCharStyle.fontFamily || 'Poppins'}
                 onChange={(font) => handleTextUpdate({ fontFamily: font })}
                 dataTestId="select-text-font-family"
               />
@@ -1573,29 +1587,21 @@ export function ContextualToolbar({
               />
             </div>
 
-            {/* 3. Font Size */}
-            <div className={styles.premiumSelectWrap} title="Font Size (pixels)">
-              <select
-                value={currentText.fontSize || 36}
-                onChange={(e) => {
-                  const val = parseInt(e.target.value, 10) || 36;
-                  handleTextUpdate({ fontSize: val });
-                }}
-                className={styles.premiumSelect}
-                style={{ minWidth: '48px' }}
-                data-testid="select-text-font-size"
-              >
-                {!FONT_SIZES.includes(currentText.fontSize || 36) && (
-                  <option value={currentText.fontSize}>{currentText.fontSize}</option>
-                )}
-                {FONT_SIZES.map((sz) => (
-                  <option key={sz} value={sz}>
-                    {sz}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={11} className={styles.premiumSelectChevron} aria-hidden="true" />
-            </div>
+            {/* 3. Font Size (Directly Editable + Mouse Wheel + Dropdown Presets) */}
+            <EditableMetricDropdown
+              value={currentCharStyle.fontSize === '' ? '' : (currentCharStyle.fontSize || 32)}
+              options={FONT_SIZES}
+              min={4}
+              max={500}
+              step={1}
+              shiftStep={10}
+              width={56}
+              title="Font Size (px) — Type any number, scroll wheel, or ↑/↓ to adjust"
+              ariaLabel="Font Size"
+              dataTestId="input-text-font-size"
+              selectTestId="select-text-font-size"
+              onChange={(val) => handleTextUpdate({ fontSize: val })}
+            />
 
             <div className={styles.pillDivider} aria-hidden="true" />
 
@@ -1603,14 +1609,14 @@ export function ContextualToolbar({
             <div className={styles.premiumBtnGroup} aria-label="Text Formatting">
               <button
                 type="button"
-                className={`${styles.premiumToggleBtn} ${currentText.fontWeight === 'bold' || currentText.fontWeight >= 700
+                className={`${styles.premiumToggleBtn} ${currentCharStyle.fontWeight === 'bold' || currentCharStyle.fontWeight >= 700
                   ? styles.premiumToggleBtnActive
                   : ''
                   }`}
                 onClick={() =>
                   handleTextUpdate({
                     fontWeight:
-                      currentText.fontWeight === 'bold' || currentText.fontWeight >= 700
+                      currentCharStyle.fontWeight === 'bold' || currentCharStyle.fontWeight >= 700
                         ? 'normal'
                         : 'bold',
                   })
@@ -1623,11 +1629,11 @@ export function ContextualToolbar({
               </button>
               <button
                 type="button"
-                className={`${styles.premiumToggleBtn} ${currentText.fontStyle === 'italic' ? styles.premiumToggleBtnActive : ''
+                className={`${styles.premiumToggleBtn} ${currentCharStyle.fontStyle === 'italic' ? styles.premiumToggleBtnActive : ''
                   }`}
                 onClick={() =>
                   handleTextUpdate({
-                    fontStyle: currentText.fontStyle === 'italic' ? 'normal' : 'italic',
+                    fontStyle: currentCharStyle.fontStyle === 'italic' ? 'normal' : 'italic',
                   })
                 }
                 title="Italic"
@@ -1638,9 +1644,9 @@ export function ContextualToolbar({
               </button>
               <button
                 type="button"
-                className={`${styles.premiumToggleBtn} ${currentText.underline ? styles.premiumToggleBtnActive : ''
+                className={`${styles.premiumToggleBtn} ${currentCharStyle.underline ? styles.premiumToggleBtnActive : ''
                   }`}
-                onClick={() => handleTextUpdate({ underline: !currentText.underline })}
+                onClick={() => handleTextUpdate({ underline: !currentCharStyle.underline })}
                 title="Underline"
                 aria-label="Underline"
                 data-testid="btn-text-underline"
@@ -1696,14 +1702,14 @@ export function ContextualToolbar({
               <button
                 type="button"
                 className={styles.premiumColorSwatch}
-                style={{ backgroundColor: currentText.color || '#000000' }}
+                style={{ backgroundColor: currentCharStyle.color || '#000000' }}
                 onClick={() => textColorRef.current?.click()}
                 aria-label="Change text color"
               />
               <input
                 ref={textColorRef}
                 type="color"
-                value={currentText.color || '#000000'}
+                value={currentCharStyle.color || '#000000'}
                 onChange={(e) => handleTextUpdate({ color: e.target.value })}
                 className={styles.hiddenColorInput}
                 data-testid="input-text-color"
@@ -1712,22 +1718,22 @@ export function ContextualToolbar({
 
             <div className={styles.pillDivider} aria-hidden="true" />
 
-            {/* 7. Stroke: Label + Swatch + Stroke Width */}
+            {/* 7. Stroke: Label + Swatch + Editable Stroke Width */}
             <div className={styles.premiumStrokeGroup}>
               <span className={styles.premiumControlLabel}>Stroke</span>
               <button
                 type="button"
-                className={`${styles.premiumStrokeSwatch} ${(!currentText.strokeWidth || currentText.strokeWidth === 0) ? styles.strokeSwatchDisabled : ''
+                className={`${styles.premiumStrokeSwatch} ${(!currentCharStyle.strokeWidth || currentCharStyle.strokeWidth === 0) ? styles.strokeSwatchDisabled : ''
                   }`}
                 style={{
                   backgroundColor:
-                    (!currentText.strokeWidth || currentText.strokeWidth === 0)
+                    (!currentCharStyle.strokeWidth || currentCharStyle.strokeWidth === 0)
                       ? '#ffffff'
-                      : (currentText.strokeColor || '#000000'),
+                      : (currentCharStyle.strokeColor || '#000000'),
                 }}
                 onClick={() => {
-                  if (!currentText.strokeWidth || currentText.strokeWidth === 0) {
-                    handleTextUpdate({ strokeWidth: 1, strokeColor: currentText.strokeColor || '#000000' });
+                  if (!currentCharStyle.strokeWidth || currentCharStyle.strokeWidth === 0) {
+                    handleTextUpdate({ strokeWidth: 1, strokeColor: currentCharStyle.strokeColor || '#000000' });
                   }
                   textStrokeColorRef.current?.click();
                 }}
@@ -1735,7 +1741,7 @@ export function ContextualToolbar({
                 aria-label="Stroke Color"
                 data-testid="wrap-text-stroke-color"
               >
-                {(!currentText.strokeWidth || currentText.strokeWidth === 0) && (
+                {(!currentCharStyle.strokeWidth || currentCharStyle.strokeWidth === 0) && (
                   <svg
                     className={styles.strokeSlashSvg}
                     viewBox="0 0 20 20"
@@ -1750,39 +1756,37 @@ export function ContextualToolbar({
               <input
                 ref={textStrokeColorRef}
                 type="color"
-                value={currentText.strokeColor || '#000000'}
+                value={currentCharStyle.strokeColor || '#000000'}
                 onChange={(e) =>
                   handleTextUpdate({
                     strokeColor: e.target.value,
-                    strokeWidth: currentText.strokeWidth || 1,
+                    strokeWidth: currentCharStyle.strokeWidth || 1,
                   })
                 }
                 className={styles.hiddenColorInput}
                 data-testid="input-text-stroke-color"
               />
 
-              <div className={styles.premiumSelectWrap} title="Stroke Width">
-                <select
-                  value={currentText.strokeWidth ?? 0}
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value, 10);
-                    handleTextUpdate({
-                      strokeWidth: val,
-                      strokeColor: currentText.strokeColor || '#000000',
-                    });
-                  }}
-                  className={styles.premiumSelect}
-                  style={{ minWidth: '58px' }}
-                  data-testid="select-text-stroke-width"
-                >
-                  {STROKE_WIDTH_OPTIONS.map((sw) => (
-                    <option key={sw.value} value={sw.value}>
-                      {sw.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={11} className={styles.premiumSelectChevron} aria-hidden="true" />
-              </div>
+              <EditableMetricDropdown
+                value={currentCharStyle.strokeWidth ?? 0}
+                options={STROKE_WIDTH_OPTIONS}
+                min={0}
+                max={100}
+                step={0.5}
+                shiftStep={5}
+                suffix="px"
+                width={66}
+                title="Stroke Width (px) — Type any number, Enter to apply, 0 for none"
+                ariaLabel="Stroke Width"
+                dataTestId="input-text-stroke-width"
+                selectTestId="select-text-stroke-width"
+                onChange={(val) =>
+                  handleTextUpdate({
+                    strokeWidth: val,
+                    strokeColor: currentCharStyle.strokeColor || '#000000',
+                  })
+                }
+              />
             </div>
 
             <div className={styles.pillDivider} aria-hidden="true" />
@@ -1810,8 +1814,8 @@ export function ContextualToolbar({
 
             <div className={styles.pillDivider} aria-hidden="true" />
 
-            {/* 8b. Orientation Toggle & Warp Text */}
-            <div className={styles.premiumBtnGroup} aria-label="Text Orientation and Warp">
+            {/* 8b. Orientation Toggle, Font Settings & Text Styles */}
+            <div className={styles.premiumBtnGroup} aria-label="Text Orientation, Font Settings and Styles">
               <button
                 type="button"
                 className={`${styles.premiumToggleBtn} ${(currentText.textMode === 'vertical' || currentText.orientation === 'vertical') ? styles.premiumToggleBtnActive : ''}`}
@@ -1829,18 +1833,28 @@ export function ContextualToolbar({
                   {currentText.textMode === 'vertical' || currentText.orientation === 'vertical' ? '↕T' : '↔T'}
                 </span>
               </button>
-              {selectedLayer && selectedLayer.id !== 'draft' && (
-                <button
-                  type="button"
-                  className={`${styles.premiumToggleBtn} ${selectedLayer.warp?.style && selectedLayer.warp.style !== 'none' ? styles.premiumToggleBtnActive : ''}`}
-                  onClick={() => onOpenWarpText?.(selectedLayer.id)}
-                  title="Warp Text"
-                  data-testid="btn-open-warp-text"
-                  style={{ width: 'auto', padding: '0 7px', fontSize: 11, fontWeight: 600 }}
-                >
-                  Warp
-                </button>
-              )}
+              <button
+                type="button"
+                className={`${styles.premiumToggleBtn} ${isFontSettingsOpen ? styles.premiumToggleBtnActive : ''}`}
+                onClick={() => onOpenFontSettings?.()}
+                title="Font Settings (Character, Paragraph & Effects)"
+                aria-label="Font Settings"
+                data-testid="btn-open-font-settings"
+                style={{ width: 'auto', padding: '0 7px', fontSize: 11, fontWeight: 600, gap: 4, display: 'inline-flex', alignItems: 'center' }}
+              >
+                <SlidersHorizontal size={12} />
+                <span>Font Settings</span>
+              </button>
+              <button
+                type="button"
+                className={`${styles.premiumToggleBtn} ${(selectedLayer?.warp?.style && selectedLayer.warp.style !== 'none') || (selectedLayer?.textStyleId && selectedLayer.textStyleId !== 'normal') ? styles.premiumToggleBtnActive : ''}`}
+                onClick={() => (onOpenTextStyles || onOpenWarpText)?.(selectedLayer?.id)}
+                title="Text Styles & Warp Library"
+                data-testid="btn-open-text-styles"
+                style={{ width: 'auto', padding: '0 7px', fontSize: 11, fontWeight: 600 }}
+              >
+                Text Styles
+              </button>
             </div>
 
             <div className={styles.pillDivider} aria-hidden="true" />

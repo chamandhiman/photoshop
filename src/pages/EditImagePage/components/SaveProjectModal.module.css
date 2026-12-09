@@ -38,6 +38,40 @@
   color: var(--ed-modal-text-secondary, #a9adc5);
 }
 
+.locationRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.locationValue {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--ed-modal-section, #191b2d);
+  border: 1px solid var(--ed-modal-border, #303452);
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  font-size: 0.76rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fallbackNotice {
+  margin-top: 8px;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fde68a;
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
 .spinnerIcon {
   animation: spin 0.8s linear infinite;
 }

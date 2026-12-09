@@ -1,0 +1,407 @@
+.studioWindow {
+  width: min(820px, 94vw);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+  resize: both;
+  overflow: hidden;
+}
+
+.topTabsBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ed-modal-border, #303452);
+  background: var(--ed-modal-section, #191b2d);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.topTabBtn {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 7px;
+  border: 1px solid rgba(169, 173, 197, 0.14);
+  background: rgba(23, 25, 43, 0.6);
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.topTabBtn:hover:not(.topTabBtnActive) {
+  background: var(--ed-modal-hover, #292b47);
+  color: #ffffff;
+}
+
+.topTabBtnActive {
+  background: linear-gradient(135deg, #873bfa 0%, #c43fe8 100%);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(135, 59, 250, 0.35);
+}
+
+.workspaceBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Presets 2-Column */
+.presetsSplit {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 164px minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.presetsFilterSidebar {
+  border-right: 1px solid var(--ed-modal-border, #303452);
+  background: var(--ed-modal-section, #191b2d);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow-y: auto;
+}
+
+.filterItem {
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  font-size: 0.76rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.filterItem:hover:not(.filterItemActive) {
+  background: var(--ed-modal-hover, #292b47);
+  color: #ffffff;
+}
+
+.filterItemActive {
+  background: rgba(135, 59, 250, 0.25);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.presetsGrid {
+  padding: 14px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  overflow-y: auto;
+  align-content: start;
+}
+
+.presetCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 14px 8px;
+  min-height: 92px;
+  border-radius: 9px;
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  background: #121424;
+  cursor: pointer;
+}
+
+.presetCard:hover {
+  background: #1d2038;
+}
+
+.presetTitle {
+  font-size: 0.96rem;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.presetSub {
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: #94a3b8;
+  letter-spacing: 0.9px;
+}
+
+/* 3-Column Layout for Path, Warp, 3D, Effects, Creative */
+.threeColBody {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr) 240px;
+  overflow: hidden;
+}
+
+.previewStagePane {
+  border-right: 1px solid var(--ed-modal-border, #303452);
+  background: radial-gradient(circle at center, #1e213a 0%, #101221 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.liveTextBadgePreview {
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.creativeBadgePreview {
+  padding: 14px 20px;
+  border-radius: 10px;
+  border: 2px solid #b91c1c;
+  background: rgba(23, 25, 43, 0.85);
+}
+
+.middleCardsPane {
+  padding: 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rightSettingsPane {
+  border-left: 1px solid var(--ed-modal-border, #303452);
+  background: rgba(19, 21, 36, 0.7);
+  padding: 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.paneTitle {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #f5f5ff;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--ed-modal-border, #303452);
+}
+
+.miniCardsGrid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.miniCardsGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.miniCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 6px;
+  min-height: 60px;
+  border-radius: 7px;
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  background: var(--ed-modal-input, #17192b);
+  cursor: pointer;
+}
+
+.miniCard:hover {
+  background: var(--ed-modal-hover, #292b47);
+}
+
+.cardActive {
+  border-color: #873bfa !important;
+  background: rgba(135, 59, 250, 0.22) !important;
+  box-shadow: 0 0 0 1px rgba(135, 59, 250, 0.45);
+}
+
+.miniGlyph {
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: #e2e8f0;
+  line-height: 1.1;
+}
+
+.miniLabel {
+  font-size: 0.69rem;
+  font-weight: 600;
+  color: #cbd5e1;
+  text-align: center;
+}
+
+.fieldRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fieldLabel {
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: var(--ed-modal-text-secondary, #a9adc5);
+}
+
+.select,
+.numInput {
+  height: 29px;
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 6px;
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  background: var(--ed-modal-input, #17192b);
+  color: #f5f5ff;
+  font-size: 0.76rem;
+  font-family: inherit;
+  padding: 0 8px;
+  outline: none;
+}
+
+.segGroup {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.segBtn {
+  height: 27px;
+  border-radius: 6px;
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  background: var(--ed-modal-input, #17192b);
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  font-size: 0.71rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.segBtnActive {
+  background: rgba(135, 59, 250, 0.28);
+  border-color: #873bfa;
+  color: #ffffff;
+}
+
+.sliderRow {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sliderTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.71rem;
+  color: var(--ed-modal-text-secondary, #a9adc5);
+}
+
+.twoColInputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.actionBtn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  background: var(--ed-modal-input, #17192b);
+  color: #e2e8f0;
+  font-size: 0.73rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.colorPicker {
+  width: 100%;
+  height: 29px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  background: var(--ed-modal-input, #17192b);
+  cursor: pointer;
+}
+
+.hintNote {
+  margin: 4px 0 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--ed-modal-text-muted, #8e96b8);
+}
+
+.studioFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-top: 1px solid var(--ed-modal-border, #303452);
+  background: var(--ed-modal-section, #191b2d);
+  flex-shrink: 0;
+}
+
+.footerLeft,
+.footerRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.livePreviewToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.resetBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 29px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  background: var(--ed-modal-input, #17192b);
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  .presetsSplit,
+  .threeColBody {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+
+  .presetsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

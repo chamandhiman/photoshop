@@ -295,11 +295,18 @@
   display: block;
 }
 
+.textLayerThumb {
+  background-image: none !important;
+  background-color: #1e2136 !important;
+  border-color: rgba(167, 139, 250, 0.5) !important;
+}
+
 .textBadgeIcon {
-  font-size: 0.85rem;
+  font-size: 0.9rem;
   font-weight: 800;
-  color: var(--ed-text-secondary, #475569);
-  font-family: serif;
+  color: #f5f5ff;
+  font-family: Georgia, 'Times New Roman', serif;
+  line-height: 1;
 }
 
 .circleThumb {

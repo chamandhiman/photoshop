@@ -27,6 +27,7 @@ import {
   transferLayerToDocument,
   copyLayersToClipboard,
   pasteClipboardIntoDocument,
+  computeDocumentContentSignature,
 } from './utils/documentManager';
 import { EditorTopBar } from './components/EditorTopBar';
 import { CanvasRulers } from './components/CanvasRulers';
@@ -34,6 +35,7 @@ import { ContextualToolbar } from './components/ContextualToolbar';
 import { RightWorkspace } from './components/RightWorkspace';
 import { BottomStatusBar } from './components/BottomStatusBar';
 import { EditorStartScreen, CanvasSetupModal } from './components/EditorStartScreen';
+import { renderTemplateBackgroundToCanvas } from './utils/editableTemplates';
 import {
   parsePsdFile,
   createPsdDocumentModel,
@@ -48,11 +50,24 @@ import {
   computePathTextLayout,
   computeShapeTextLayout,
   computeWarpedTextLayout,
+  generateParametricPathPoints,
   getShapeDocPoints,
   buildCanvasFont,
 } from './utils/typographyEngine';
 import { VectorTextRenderer } from './components/VectorTextRenderer';
-import { WarpTextModal } from './components/WarpTextModal';
+import { TextStylesModal } from './components/TextStylesModal';
+import { FontSettingsModal } from './components/FontSettingsModal';
+import { RichTextDisplay, RichTextEditable } from './components/RichTextRenderer';
+import {
+  hasRichTextFormatting,
+  applyStyleToRange,
+  applyParagraphStyleToSelection,
+  syncRunsWithText,
+  splitRunsByParagraph,
+  extractBaseCharStyle,
+  extractBaseParagraphStyle,
+  PARAGRAPH_STYLE_KEYS,
+} from './utils/richTextUtils';
 import { LayerStyleSvgDefs, hasSvgLayerEffects } from './components/LayerStyleSvgDefs';
 import { floodFillImageData, renderGradientToCanvas } from './utils/paintAndGradient';
 import {
@@ -135,6 +150,7 @@ import { TransformOverlay } from './components/TransformOverlay';
 import { SelectionOverlay } from './components/SelectionOverlay';
 import { MultiTransformOverlay } from './components/MultiTransformOverlay';
 import { AssetsOverlay } from './components/AssetsOverlay';
+import { TemplatesModal } from './components/WelcomeScreen/TemplatesModal';
 import { trackPhotoDownload, recordRecentAsset } from './utils/assetsService';
 import {
   getMatrix3dCss,
@@ -143,6 +159,11 @@ import {
   drawTransformedImageToCanvas,
   getLayerCorners,
 } from './utils/transformMatrix';
+import {
+  getLayerLocalGeometryBounds,
+  getLayerTightDisplayBox,
+  hitTestVectorShapeLocal,
+} from './utils/layerBounds';
 import { getEffectiveBg, getContrastingCaretColor } from './utils/colorContrastUtils';
 import {
   SHAPE_TOOL_IDS,
@@ -472,23 +493,32 @@ function renderVectorShapeSvg(shape, effectiveFill) {
       />
     );
   }
-  if (st === 'custom-path' && shape.pathData) {
-    const sx = shape.pathWidth > 0 ? w / shape.pathWidth : 1;
-    const sy = shape.pathHeight > 0 ? h / shape.pathHeight : 1;
-    const scaleTransform =
-      Math.abs(sx - 1) > 1e-4 || Math.abs(sy - 1) > 1e-4
-        ? `scale(${sx}, ${sy})`
-        : undefined;
-    return (
-      <path
-        d={shape.pathData}
-        fill={fill}
-        fillRule={shape.fillRule || 'nonzero'}
-        stroke={stroke}
-        strokeWidth={strokeWidth ?? 0}
-        transform={scaleTransform}
-      />
-    );
+  if (st === 'custom-path') {
+    const customD =
+      shape.pathData ||
+      (Array.isArray(shape.points) && shape.points.length >= 2
+        ? generateSvgPath(shape.points, shape.closed !== false)
+        : null);
+    if (customD) {
+      const sx = shape.pathWidth > 0 ? w / shape.pathWidth : 1;
+      const sy = shape.pathHeight > 0 ? h / shape.pathHeight : 1;
+      const scaleTransform =
+        Math.abs(sx - 1) > 1e-4 || Math.abs(sy - 1) > 1e-4
+          ? `scale(${sx}, ${sy})`
+          : undefined;
+      return (
+        <path
+          d={customD}
+          fill={fill}
+          fillRule={shape.fillRule || 'nonzero'}
+          stroke={stroke}
+          strokeWidth={strokeWidth ?? 0}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          transform={scaleTransform}
+        />
+      );
+    }
   }
   if (st === 'diamond') {
     return (
@@ -932,7 +962,31 @@ function warmLayerAlphaCache(dataUrl) {
       const ctx = c.getContext('2d', { willReadFrequently: true });
       ctx.drawImage(img, 0, 0, w, h);
       const imageData = ctx.getImageData(0, 0, w, h);
-      layerAlphaCache.set(dataUrl, { status: 'ready', width: w, height: h, data: imageData.data });
+      const d = imageData.data;
+      let minPx = w;
+      let minPy = h;
+      let maxPx = -1;
+      let maxPy = -1;
+      for (let py = 0; py < h; py++) {
+        for (let px = 0; px < w; px++) {
+          if (d[(py * w + px) * 4 + 3] > 8) {
+            if (px < minPx) minPx = px;
+            if (px > maxPx) maxPx = px;
+            if (py < minPy) minPy = py;
+            if (py > maxPy) maxPy = py;
+          }
+        }
+      }
+      const alphaBounds =
+        maxPx >= minPx && maxPy >= minPy
+          ? {
+              minU: minPx / w,
+              minV: minPy / h,
+              maxU: (maxPx + 1) / w,
+              maxV: (maxPy + 1) / h,
+            }
+          : null;
+      layerAlphaCache.set(dataUrl, { status: 'ready', width: w, height: h, data: d, alphaBounds });
     } catch {
       layerAlphaCache.set(dataUrl, { status: 'error' });
     }
@@ -993,7 +1047,14 @@ function isPointInsideLayerGeometry(clickX, clickY, layer) {
     py = cy + dx * sin + dy * cos;
   }
 
-  if (px < lx || px > lx + lw || py < ly || py > ly + lh) {
+  const localBounds = getLayerLocalGeometryBounds(layer, layerAlphaCache);
+  const hitPad = layer.type === 'shape' ? Math.max(6, ((layer.strokeWidth || 0) / 2) + 4) : 0;
+  if (
+    px < lx + localBounds.minX - hitPad ||
+    px > lx + localBounds.maxX + hitPad ||
+    py < ly + localBounds.minY - hitPad ||
+    py > ly + localBounds.maxY + hitPad
+  ) {
     return false;
   }
 
@@ -1020,6 +1081,9 @@ function isPointInsideLayerGeometry(clickX, clickY, layer) {
         distToSegment(px, py, lx + ep.x1, ly + ep.y1, lx + ep.x2, ly + ep.y2) <=
         Math.max(12, (layer.strokeWidth || 3) + 6)
       );
+    }
+    if (st === 'custom-path' || st === 'polygon' || st === 'star') {
+      return hitTestVectorShapeLocal(px - lx, py - ly, layer);
     }
     return true;
   }
@@ -1057,6 +1121,14 @@ function findHitLayersAtPoint(clickX, clickY, layers, selectedLayerId, selectedL
   for (const l of reversed) {
     if (isLayerEffectivelyHidden(l, layers) || l.locked) continue;
     if (l.id === 'background' || l.type === 'group' || l.isGroup) continue;
+    if (
+      l.type === 'shape' &&
+      (!l.fillColor || l.fillColor === 'transparent') &&
+      (!l.strokeColor || l.strokeColor === 'transparent') &&
+      !l.styles?.stroke?.enabled
+    ) {
+      continue;
+    }
 
     if (l.clippingMask) {
       const lIdx = layers.findIndex((x) => x.id === l.id);
@@ -1177,6 +1249,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const [isPanActive, setIsPanActive] = useState(false);
   const [warpModalLayerId, setWarpModalLayerId] = useState(null);
   const warpPreviewBackupRef = useRef(null);
+  const [showFontSettingsModal, setShowFontSettingsModal] = useState(false);
+  const [textSelection, setTextSelection] = useState({ start: 0, end: 0 });
+  const textSelectionRef = useRef({ start: 0, end: 0 });
   const [mobilePanelTab, setMobilePanelTab] = useState(null);
   const activePointersRef = useRef(new Map());
   const pinchStateRef = useRef(null);
@@ -1373,6 +1448,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   // ===========================================================================
   const [documents, setDocuments] = useState([]);
   const [activeDocumentId, setActiveDocumentId] = useState(null);
+  const activeDocumentIdRef = useRef(activeDocumentId);
+  activeDocumentIdRef.current = activeDocumentId;
   const documentStoreRef = useRef(new Map());
   const clipboardRef = useRef(null);
   const [pendingCloseDoc, setPendingCloseDoc] = useState(null);
@@ -1538,6 +1615,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   // Photoshop-Style Canvas Context Menu & Free Transform State
   const [canvasContextMenu, setCanvasContextMenu] = useState(null);
   const [activeTransformMode, setActiveTransformMode] = useState(null);
+  const [resizeDimensionHud, setResizeDimensionHud] = useState(null);
   const transformBackupRef = useRef(null);
   const handleStartTransformRef = useRef(null);
 
@@ -1770,8 +1848,17 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const [isSaveProjectModalOpen, setIsSaveProjectModalOpen] = useState(false);
   const [isSavingPsd, setIsSavingPsd] = useState(false);
   const [psdSaveError, setPsdSaveError] = useState(null);
+  const [saveToast, setSaveToast] = useState(null);
+  const isSavingPsdRef = useRef(false);
+  const saveToastTimerRef = useRef(null);
   const handleSaveProjectRef = useRef(null);
   const handleSaveProjectAsRef = useRef(null);
+
+  const showSaveToast = useCallback((text, mode = 'saved') => {
+    setSaveToast({ text, mode });
+    if (saveToastTimerRef.current) clearTimeout(saveToastTimerRef.current);
+    saveToastTimerRef.current = setTimeout(() => setSaveToast(null), 2600);
+  }, []);
 
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -1915,6 +2002,57 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     }
   }, [activeDocumentId]);
 
+  // Synchronize active document's dirty state by comparing editable content against saved baseline
+  useEffect(() => {
+    if (!activeDocumentId) return;
+    const existing = documentStoreRef.current.get(activeDocumentId);
+    if (!existing) return;
+
+    if (existing.savedContentSignature === undefined) {
+      existing.savedContentSignature = computeDocumentContentSignature({
+        layers,
+        width: currentWidth,
+        height: currentHeight,
+        canvasBgOption,
+        canvasCustomColor,
+        resolution: documentResolution,
+        canvas: activeCanvas,
+      });
+      documentStoreRef.current.set(activeDocumentId, existing);
+    }
+
+    const nextDirty =
+      existing.savedContentSignature === null
+        ? true
+        : computeDocumentContentSignature({
+            layers,
+            width: currentWidth,
+            height: currentHeight,
+            canvasBgOption,
+            canvasCustomColor,
+            resolution: documentResolution,
+            canvas: activeCanvas,
+          }) !== existing.savedContentSignature;
+
+    if (Boolean(existing.isDirty) !== nextDirty) {
+      existing.isDirty = nextDirty;
+      documentStoreRef.current.set(activeDocumentId, existing);
+      setDocuments((prev) =>
+        prev.map((d) => (d.id === activeDocumentId ? { ...d, isDirty: nextDirty } : d))
+      );
+    }
+  }, [
+    activeDocumentId,
+    layers,
+    currentWidth,
+    currentHeight,
+    canvasBgOption,
+    canvasCustomColor,
+    documentResolution,
+    activeCanvas,
+    historyIndex,
+  ]);
+
   // Push new state to History Stack
   const pushHistory = useCallback(
     (newCanvas, newLayers = null, label = 'Edit') => {
@@ -2000,6 +2138,20 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       origHeight,
       origSize,
     };
+    if (existing.savedContentSignature !== undefined) {
+      snapshot.isDirty =
+        existing.savedContentSignature === null
+          ? true
+          : computeDocumentContentSignature({
+              layers: snapshot.layers,
+              width: currentWidth,
+              height: currentHeight,
+              canvasBgOption,
+              canvasCustomColor,
+              resolution: documentResolution,
+              canvas: activeCanvas,
+            }) !== existing.savedContentSignature;
+    }
     documentStoreRef.current.set(activeDocumentId, snapshot);
   }, [
     activeDocumentId,
@@ -2162,7 +2314,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       const doc = documentStoreRef.current.get(docId);
       if (!doc) return;
 
-      if (doc.isDirty || (doc.historyIndex > 0 && doc.history && doc.history.length > 1)) {
+      if (doc.isDirty) {
         setPendingCloseDoc(doc);
       } else {
         executeCloseDocument(docId);
@@ -2944,6 +3096,22 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       if (changed) {
         layersRef.current = nextLayers;
         setLayers(nextLayers);
+        const docId = activeDocumentIdRef?.current;
+        if (docId) {
+          const existing = documentStoreRef.current.get(docId);
+          if (existing && !existing.isDirty) {
+            existing.savedContentSignature = computeDocumentContentSignature({
+              layers: nextLayers,
+              width: existing.width ?? 0,
+              height: existing.height ?? 0,
+              canvasBgOption: existing.canvasBgOption ?? 'transparent',
+              canvasCustomColor: existing.canvasCustomColor ?? '#222222',
+              resolution: existing.resolution ?? 72,
+              canvas: existing.history?.[existing.historyIndex]?.canvas || existing.canvas || null,
+            });
+            documentStoreRef.current.set(docId, existing);
+          }
+        }
       }
     };
     document.fonts.addEventListener('loadingdone', handleFontsLoaded);
@@ -3032,47 +3200,286 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   }, []);
 
   const handleOpenWarpModal = useCallback((layerId) => {
-    const targetId = layerId || selectedLayerIdRef.current || selectedLayerId;
+    let targetId = layerId || selectedLayerIdRef.current || selectedLayerId;
+    if ((targetId === 'draft' || !targetId) && activeTextDraftRef.current) {
+      const committed = commitOrDiscardDraftRef.current?.();
+      if (committed?.id) targetId = committed.id;
+    }
     if (!targetId) return;
     const layer = (layersRef.current || []).find((l) => l.id === targetId);
     if (!layer || layer.type !== 'text') return;
-    warpPreviewBackupRef.current = layer.warp ? { ...layer.warp } : { style: 'none', orientation: 'horizontal', bend: 50, hDistortion: 0, vDistortion: 0 };
+    warpPreviewBackupRef.current = {
+      layersSnapshot: JSON.parse(JSON.stringify(layersRef.current || [])),
+      text: layer.text,
+      textMode: layer.textMode || 'horizontal',
+      pathType: layer.pathType || 'circle',
+      pathLayerId: layer.pathLayerId || '',
+      pathBottomText: layer.pathBottomText || '',
+      pathPlacement: layer.pathPlacement || 'center',
+      radius: layer.radius,
+      radiusY: layer.radiusY,
+      startAngle: layer.startAngle,
+      endAngle: layer.endAngle,
+      pathSpacingPct: layer.pathSpacingPct,
+      flipSide: layer.flipSide,
+      reverseDirection: layer.reverseDirection,
+      transformAlongPath: layer.transformAlongPath,
+      align: layer.align,
+      offsetX: layer.offsetX,
+      offsetY: layer.offsetY,
+      warp: layer.warp ? { ...layer.warp } : { style: 'none', orientation: 'horizontal', bend: 0, hDistortion: 0, vDistortion: 0 },
+      extrusion3D: layer.extrusion3D ? { ...layer.extrusion3D } : { enabled: false },
+      textStyleId: layer.textStyleId || null,
+      fontWeight: layer.fontWeight,
+      letterSpacing: layer.letterSpacing,
+      color: layer.color,
+      strokeWidth: layer.strokeWidth,
+      strokeColor: layer.strokeColor,
+      shadowBlur: layer.shadowBlur,
+      blendMode: layer.blendMode,
+      opacity: layer.opacity,
+      fillOpacity: layer.fillOpacity,
+      styles: layer.styles ? JSON.parse(JSON.stringify(layer.styles)) : undefined,
+    };
     setWarpModalLayerId(targetId);
   }, [selectedLayerId]);
 
-  const handlePreviewWarp = useCallback((warpConfig) => {
+  const handlePreviewWarp = useCallback((stylePatch) => {
     if (!warpModalLayerId) return;
+    const snapshot = warpPreviewBackupRef.current?.layersSnapshot;
+    if (stylePatch === null && snapshot) {
+      const snap = JSON.parse(JSON.stringify(snapshot));
+      layersRef.current = snap;
+      setLayers(snap);
+      return;
+    }
+    const patch = stylePatch?.style !== undefined ? { warp: stylePatch } : (stylePatch || {});
+    const safePatch = { ...patch };
+    delete safePatch.layersSnapshot;
+    delete safePatch.text;
     setLayers((prev) => {
-      const next = (prev || []).map((l) => (l.id === warpModalLayerId ? { ...l, warp: warpConfig } : l));
+      let base = prev || [];
+      if (safePatch.textMode && safePatch.textMode !== 'path' && snapshot) {
+        const snapIds = new Set(snapshot.map((l) => l.id));
+        base = base.filter((l) => snapIds.has(l.id) || !String(l.id).startsWith('shape-path-'));
+      }
+      const next = base.map((l) => (l.id === warpModalLayerId ? { ...l, ...safePatch } : l));
       layersRef.current = next;
       return next;
     });
   }, [warpModalLayerId]);
 
-  const handleApplyWarp = useCallback((warpConfig) => {
+  const handleApplyWarp = useCallback((stylePatch) => {
     if (!warpModalLayerId) return;
-    const nextLayers = (layersRef.current || []).map((l) =>
-      l.id === warpModalLayerId ? { ...l, warp: warpConfig } : l
+    const patch = stylePatch?.style !== undefined ? { warp: stylePatch } : (stylePatch || {});
+    const snapshot = warpPreviewBackupRef.current?.layersSnapshot;
+    let base = layersRef.current || [];
+    if (patch.textMode && patch.textMode !== 'path' && snapshot) {
+      const snapIds = new Set(snapshot.map((l) => l.id));
+      base = base.filter((l) => snapIds.has(l.id) || !String(l.id).startsWith('shape-path-'));
+    }
+    const nextLayers = base.map((l) =>
+      l.id === warpModalLayerId ? { ...l, ...patch } : l
     );
     layersRef.current = nextLayers;
     setLayers(nextLayers);
-    pushHistory(null, nextLayers, 'Warp Text');
+    pushHistory(null, nextLayers, 'Apply Text Style');
     warpPreviewBackupRef.current = null;
     setWarpModalLayerId(null);
   }, [warpModalLayerId, pushHistory]);
 
   const handleCancelWarp = useCallback(() => {
-    if (warpModalLayerId && warpPreviewBackupRef.current) {
-      const prevWarp = warpPreviewBackupRef.current;
-      const nextLayers = (layersRef.current || []).map((l) =>
-        l.id === warpModalLayerId ? { ...l, warp: prevWarp } : l
-      );
-      layersRef.current = nextLayers;
-      setLayers(nextLayers);
+    if (warpModalLayerId && warpPreviewBackupRef.current?.layersSnapshot) {
+      const restored = JSON.parse(JSON.stringify(warpPreviewBackupRef.current.layersSnapshot));
+      layersRef.current = restored;
+      setLayers(restored);
     }
     warpPreviewBackupRef.current = null;
     setWarpModalLayerId(null);
   }, [warpModalLayerId]);
+
+  const handleApplyGroupPreset = useCallback((preset, draftState) => {
+    if (!warpModalLayerId) return;
+    const curLayers = layersRef.current || [];
+    const targetText = curLayers.find((l) => l.id === warpModalLayerId);
+    if (!targetText) return;
+    const groupId = `group-ts-${Date.now()}`;
+    const cx = (targetText.x || 120) + (targetText.width || 220) / 2;
+    const cy = (targetText.y || 120) + (targetText.height || 120) / 2;
+    const r = Math.max(80, Number(draftState.radius) || 130);
+    const isBadge = preset.groupTemplate === 'circular-badge' || preset.groupTemplate === 'vintage-stamp';
+    const groupLayer = {
+      id: groupId,
+      name: preset.label,
+      type: 'group',
+      isGroup: true,
+      expanded: true,
+      visible: true,
+      hidden: false,
+      opacity: 100,
+    };
+    const decorShapes = isBadge
+      ? [
+          {
+            id: `shape-ring-outer-${Date.now()}`,
+            name: `${preset.label} Outer Ring`,
+            type: 'shape',
+            shapeType: 'circle',
+            parentId: groupId,
+            x: Math.round(cx - (r + 36)),
+            y: Math.round(cy - (r + 36)),
+            width: (r + 36) * 2,
+            height: (r + 36) * 2,
+            fillColor: preset.groupTemplate === 'vintage-stamp' ? 'transparent' : '#4c1d95',
+            strokeColor: preset.groupTemplate === 'vintage-stamp' ? '#dc2626' : '#fbbf24',
+            strokeWidth: 4,
+            opacity: 100,
+            rotation: 0,
+          },
+        ]
+      : [
+          {
+            id: `shape-ribbon-${Date.now()}`,
+            name: `${preset.label} Banner`,
+            type: 'shape',
+            shapeType: 'rounded-rect',
+            parentId: groupId,
+            x: Math.round((targetText.x || 100) - 24),
+            y: Math.round((targetText.y || 100) - 14),
+            width: Math.max(180, (targetText.width || 200) + 48),
+            height: Math.max(54, (targetText.height || 44) + 28),
+            borderRadius: 12,
+            fillColor: '#6d28d9',
+            strokeColor: '#c084fc',
+            strokeWidth: 2,
+            opacity: 100,
+            rotation: 0,
+          },
+        ];
+    const updatedText = { ...targetText, ...draftState, textStyleId: preset.id, parentId: groupId };
+    const nextLayers = curLayers.filter((l) => l.id !== targetText.id);
+    nextLayers.push(groupLayer, ...decorShapes, updatedText);
+    layersRef.current = nextLayers;
+    setLayers(nextLayers);
+    applyLayerSelection([updatedText.id], updatedText.id, nextLayers);
+    pushHistory(null, nextLayers, `Apply ${preset.label}`);
+    warpPreviewBackupRef.current = null;
+    setWarpModalLayerId(null);
+  }, [warpModalLayerId, applyLayerSelection, pushHistory]);
+
+  const handleSelectPathTypeForText = useCallback((textLayerId, pathType, draftState = {}) => {
+    const curLayers = layersRef.current || [];
+    const txt = curLayers.find((l) => l.id === textLayerId);
+    if (!txt) return null;
+    const r = Math.max(40, Number(draftState.radius) || 120);
+    const ry = pathType === 'ellipse' ? Math.max(30, Number(draftState.radiusY) || Math.round(r * 0.65)) : r;
+    const existingPath = txt.pathLayerId ? curLayers.find((l) => l.id === txt.pathLayerId) : null;
+    const cx = existingPath ? (existingPath.x || 0) + (existingPath.width || r * 2) / 2 : (txt.x || 120) + (txt.width || 160) / 2;
+    const cy = existingPath ? (existingPath.y || 0) + (existingPath.height || ry * 2) / 2 : (txt.y || 120) + (txt.height || 50) / 2;
+    const isClosed = pathType === 'circle' || pathType === 'ellipse';
+    const pathId = existingPath ? existingPath.id : `shape-path-${Date.now()}`;
+
+    let shapePatch;
+    if (pathType === 'circle' || pathType === 'ellipse') {
+      shapePatch = {
+        name: pathType === 'circle' ? 'Circle Path' : 'Ellipse Path',
+        shapeType: pathType,
+        closed: true,
+        points: undefined,
+        x: Math.round(cx - r),
+        y: Math.round(cy - ry),
+        width: Math.round(r * 2),
+        height: Math.round(ry * 2),
+      };
+    } else {
+      const pw = Math.round(r * 2);
+      const ph = 90;
+      shapePatch = {
+        name: pathType === 'arc' ? 'Arc Path' : 'Custom Bezier Path',
+        shapeType: 'custom-path',
+        closed: false,
+        x: Math.round(cx - pw / 2),
+        y: Math.round(cy - ph / 2),
+        width: pw,
+        height: ph,
+        pathWidth: pw,
+        pathHeight: ph,
+        points: [
+          { x: 0, y: 70, cp2: { x: pw * 0.28, y: 0 } },
+          { x: pw, y: 70, cp1: { x: pw * 0.72, y: 0 } },
+        ],
+      };
+    }
+
+    let nextLayers;
+    if (existingPath) {
+      nextLayers = curLayers.map((l) => {
+        if (l.id === existingPath.id) return { ...l, ...shapePatch };
+        if (l.id === txt.id) return { ...l, textMode: 'path', pathType, pathLayerId: pathId, pathClosed: isClosed };
+        return l;
+      });
+    } else {
+      const newPathLayer = {
+        id: pathId,
+        type: 'shape',
+        fillColor: 'transparent',
+        strokeColor: '#8b5cf6',
+        strokeWidth: 1.5,
+        opacity: 100,
+        rotation: 0,
+        ...shapePatch,
+      };
+      const txtIdx = curLayers.findIndex((l) => l.id === txt.id);
+      nextLayers = curLayers.map((l) =>
+        l.id === txt.id ? { ...l, textMode: 'path', pathType, pathLayerId: pathId, pathClosed: isClosed } : l
+      );
+      nextLayers.splice(Math.max(0, txtIdx), 0, newPathLayer);
+    }
+    layersRef.current = nextLayers;
+    setLayers(nextLayers);
+    return pathId;
+  }, []);
+
+  const handleStartCustomPathForText = useCallback((textLayerId) => {
+    const curLayers = layersRef.current || [];
+    const txt = curLayers.find((l) => l.id === textLayerId);
+    if (!txt) return;
+    const sx = Math.max(40, txt.x || 120);
+    const sy = Math.max(40, (txt.y || 120) + 40);
+    const pw = Math.max(240, txt.width || 240);
+    const curveLayer = {
+      id: `shape-path-${Date.now()}`,
+      name: 'Text Bezier Path',
+      type: 'shape',
+      shapeType: 'custom-path',
+      closed: false,
+      x: sx,
+      y: sy,
+      width: pw,
+      height: 80,
+      pathWidth: pw,
+      pathHeight: 80,
+      fillColor: 'transparent',
+      strokeColor: 'rgba(135, 59, 250, 0.5)',
+      strokeWidth: 1.5,
+      opacity: 100,
+      rotation: 0,
+      points: [
+        { x: 0, y: 50, cp2: { x: pw * 0.3, y: 0 } },
+        { x: pw, y: 50, cp1: { x: pw * 0.7, y: 0 } },
+      ],
+    };
+    const updatedText = { ...txt, textMode: 'path', pathType: 'shape', pathLayerId: curveLayer.id, pathClosed: false };
+    const nextLayers = curLayers.map((l) => (l.id === txt.id ? updatedText : l));
+    nextLayers.splice(nextLayers.findIndex((l) => l.id === txt.id), 0, curveLayer);
+    layersRef.current = nextLayers;
+    setLayers(nextLayers);
+    setEditingShapePathLayerId(curveLayer.id);
+    applyLayerSelection([curveLayer.id], curveLayer.id, nextLayers);
+    pushHistory(null, nextLayers, 'Create Custom Text Path');
+    warpPreviewBackupRef.current = null;
+    setWarpModalLayerId(null);
+  }, [applyLayerSelection, pushHistory]);
 
   const handleUpdateLayer = useCallback(
     (id, updates, commitHistory = false) => {
@@ -3178,7 +3585,16 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         });
       }
       if (targetLayer && targetLayer.type === 'text') {
-        const merged = { ...targetLayer, ...updates };
+        if (updates.text !== undefined && Array.isArray(targetLayer.richTextRuns) && updates.richTextRuns === undefined) {
+          const syncedRuns = syncRunsWithText(
+            targetLayer.richTextRuns,
+            targetLayer.text || '',
+            updates.text,
+            extractBaseCharStyle(targetLayer)
+          );
+          finalUpdates.richTextRuns = syncedRuns;
+        }
+        const merged = { ...targetLayer, ...finalUpdates };
         const textToMeasure = (merged.text !== undefined ? merged.text : targetLayer.text) || '';
         const mode = merged.textMode || (merged.orientation === 'vertical' ? 'vertical' : 'horizontal');
         if (mode === 'vertical') {
@@ -3199,6 +3615,16 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             width: merged.width,
             autoWidth: merged.autoWidth,
             maxCanvasWidth,
+            richTextRuns: merged.richTextRuns,
+            paragraphStyles: merged.paragraphStyles,
+            wordSpacing: merged.wordSpacing,
+            spaceBefore: merged.spaceBefore,
+            spaceAfter: merged.spaceAfter,
+            firstLineIndent: merged.firstLineIndent,
+            leftIndent: merged.leftIndent,
+            rightIndent: merged.rightIndent,
+            listType: merged.listType,
+            direction: merged.direction,
           });
 
           if (merged.autoWidth) {
@@ -3223,6 +3649,38 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       }
     },
     [pushHistory, currentWidth]
+  );
+
+  const handleUpdateTextFormatting = useCallback(
+    (changes, forceParagraph = false) => {
+      const targetId = editingTextLayerIdRef.current || selectedLayerIdRef.current || selectedLayerId;
+      const target = (layersRef.current || []).find((l) => l.id === targetId);
+      if (!target || target.type !== 'text') return;
+      const isEditing = editingTextLayerIdRef.current === target.id;
+      const sel = textSelectionRef.current || { start: 0, end: 0 };
+      const hasSel = isEditing && sel.start !== sel.end;
+      const changeKeys = Object.keys(changes || {});
+      const isParaOnly = forceParagraph || (changeKeys.length > 0 && changeKeys.every((k) => PARAGRAPH_STYLE_KEYS.includes(k)));
+
+      let updatedLayer;
+      if (isParaOnly) {
+        updatedLayer = applyParagraphStyleToSelection(target, sel.start, sel.end, changes, isEditing);
+      } else {
+        updatedLayer = applyStyleToRange(target, hasSel ? sel.start : 0, hasSel ? sel.end : 0, changes);
+      }
+
+      const diffPatch = {};
+      Object.keys(updatedLayer).forEach((k) => {
+        if (updatedLayer[k] !== target[k]) {
+          diffPatch[k] = updatedLayer[k];
+        }
+      });
+      if (updatedLayer.richTextRuns === undefined && target.richTextRuns !== undefined) {
+        diffPatch.richTextRuns = undefined;
+      }
+      handleUpdateLayer(target.id, diffPatch, true);
+    },
+    [selectedLayerId, handleUpdateLayer]
   );
 
   const handleChangeInputLanguage = useCallback(
@@ -3816,22 +4274,26 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       const ly = (layer.y || 0) - minY;
       const lw = layer.width || mergeW;
       const lh = layer.height || mergeH;
+      const pad =
+        layer.type === 'shape' || layer.type === 'text'
+          ? Math.max(12, Math.ceil((Number(layer.strokeWidth) || 0) * 2 + 12))
+          : 0;
 
       const layerBuffer = document.createElement('canvas');
-      layerBuffer.width = lw;
-      layerBuffer.height = lh;
+      layerBuffer.width = lw + pad * 2;
+      layerBuffer.height = lh + pad * 2;
       const bCtx = layerBuffer.getContext('2d');
       if (!bCtx) return;
 
       if (layer.type === 'shape') {
-        drawShapeOnCanvas(bCtx, layer, 0, 0, lw, lh);
+        drawShapeOnCanvas(bCtx, layer, pad, pad, lw, lh);
       } else if (layer.type === 'text') {
-        drawTextOnCanvas(bCtx, layer, 0, 0, lw, lh);
+        drawTextOnCanvas(bCtx, layer, pad, pad, lw, lh);
       } else if (imgMap[layer.id]) {
-        bCtx.drawImage(imgMap[layer.id], 0, 0, lw, lh);
+        bCtx.drawImage(imgMap[layer.id], pad, pad, lw, lh);
       }
 
-      applyLayerEffectsToCanvas(mCtx, layer, layerBuffer, lx, ly, lw, lh);
+      applyLayerEffectsToCanvas(mCtx, layer, layerBuffer, lx - pad, ly - pad, lw + pad * 2, lh + pad * 2);
     });
 
     const mergedDataUrl = mergeCanvas.toDataURL('image/png');
@@ -5778,6 +6240,146 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     [calculateFitZoom, saveActiveDocumentToStore, loadDocumentFromStore]
   );
 
+  // Open a structured multi-layer editable template as a new native document
+  const handleOpenEditableTemplate = useCallback(
+    (template) => {
+      if (!template) return;
+      saveActiveDocumentToStore();
+
+      const w = Math.max(100, Math.min(MAX_CANVAS_DIMENSION, Number(template.width) || 1000));
+      const h = Math.max(100, Math.min(MAX_CANVAS_DIMENSION, Number(template.height) || 1000));
+      const docDpi = template.dpi || 72;
+      const docName = `${(template.name || 'Template').replace(/[^\w\s-]/g, '').trim() || 'Template'}.psd`;
+
+      const { canvas: bgCanvas, dataUrl: bgDataUrl } = renderTemplateBackgroundToCanvas({
+        ...template,
+        width: w,
+        height: h,
+      });
+
+      const bgLayer = {
+        id: 'background',
+        name: 'Background',
+        type: 'image',
+        dataUrl: bgDataUrl,
+        x: 0,
+        y: 0,
+        width: w,
+        height: h,
+        origWidth: w,
+        origHeight: h,
+        opacity: 100,
+        rotation: 0,
+        locked: true,
+        hidden: false,
+        visible: true,
+        isBackground: true,
+      };
+
+      const idMap = new Map();
+      const rawLayers = Array.isArray(template.layers) ? template.layers : [];
+      rawLayers.forEach((raw) => {
+        if (!raw) return;
+        const nextId = generateLayerId(raw.type || 'layer');
+        if (raw.id) idMap.set(raw.id, nextId);
+      });
+
+      const clonedLayers = rawLayers.map((raw) => {
+        const cloned = JSON.parse(JSON.stringify(raw));
+        const mappedId = raw.id && idMap.has(raw.id) ? idMap.get(raw.id) : generateLayerId(raw.type || 'layer');
+        const mappedParent = raw.parentId && idMap.has(raw.parentId) ? idMap.get(raw.parentId) : raw.parentId;
+        const base = {
+          ...cloned,
+          id: mappedId,
+          ...(mappedParent ? { parentId: mappedParent } : {}),
+          opacity: cloned.opacity ?? 100,
+          rotation: cloned.rotation ?? 0,
+          locked: Boolean(cloned.locked),
+          hidden: Boolean(cloned.hidden),
+          visible: cloned.visible !== false,
+        };
+        if (base.type === 'text') {
+          return {
+            ...base,
+            fontFamily: base.fontFamily || 'Poppins',
+            fontSize: base.fontSize || 48,
+            fontWeight: base.fontWeight || '700',
+            fontStyle: base.fontStyle || 'normal',
+            color: base.color || '#ffffff',
+            align: base.align || 'left',
+            lineHeight: base.lineHeight || 1.2,
+            letterSpacing: base.letterSpacing ?? 0,
+            strokeWidth: base.strokeWidth ?? 0,
+            strokeColor: base.strokeColor || '#000000',
+            autoWidth: false,
+            autoHeight: false,
+          };
+        }
+        return base;
+      });
+
+      const docLayers = [bgLayer, ...clonedLayers];
+      const preferredSelId =
+        (template.primaryTextLayerId && idMap.get(template.primaryTextLayerId)) ||
+        clonedLayers.find((l) => l.type === 'text')?.id ||
+        clonedLayers[0]?.id ||
+        'background';
+
+      const fitZoom = calculateFitZoom(w, h);
+      const docId = generateDocId();
+      const docModel = createDocumentModel({
+        id: docId,
+        name: docName,
+        width: w,
+        height: h,
+        resolution: docDpi,
+        zoom: fitZoom,
+        pan: { x: 0, y: 0 },
+        isTransparent: false,
+        canvasBgOption: 'custom',
+        canvasCustomColor: template.background?.colors?.[0] || template.background?.color || '#0f172a',
+        originalFile: { name: docName, type: 'application/x-photoshop', size: 0 },
+        origWidth: w,
+        origHeight: h,
+        origSize: 0,
+        layers: docLayers,
+        selectedLayerId: preferredSelId,
+        selectedLayerIds: [preferredSelId],
+        history: [
+          {
+            canvas: bgCanvas,
+            width: w,
+            height: h,
+            layers: docLayers.map((l) => ({ ...l })),
+            label: `Open Template (${template.name})`,
+            timestamp: Date.now(),
+          },
+        ],
+        historyIndex: 0,
+        isDirty: false,
+      });
+
+      documentStoreRef.current.set(docId, docModel);
+      setDocuments((prev) => [
+        ...prev,
+        {
+          id: docId,
+          name: docName,
+          isDirty: false,
+          width: w,
+          height: h,
+          layersCount: docLayers.length,
+        },
+      ]);
+      setActiveDocumentId(docId);
+      loadDocumentFromStore(docId);
+      loadAllProjectFonts(docLayers);
+      setError('');
+      setIsBlankModalOpen(false);
+    },
+    [calculateFitZoom, saveActiveDocumentToStore, loadDocumentFromStore]
+  );
+
   // Trigger layer image picker
   const handleTriggerAddImageLayer = useCallback(() => {
     if (layerImageInputRef.current) {
@@ -5867,6 +6469,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   // FIGMA-STYLE ASSETS OVERLAY STATE & INSERTION ENGINE
   // ---------------------------------------------------------------------------
   const [isAssetsOpen, setIsAssetsOpen] = useState(false);
+  const [isTemplatesModalOpen, setIsTemplatesModalOpen] = useState(false);
   const [isDraggingAssetOverCanvas, setIsDraggingAssetOverCanvas] = useState(false);
   const [editorTheme, setEditorTheme] = useState(() => {
     try {
@@ -6181,6 +6784,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     if (!vp) return;
 
     const handleWheel = (e) => {
+      if (e.target?.closest?.('[data-testid="editor-welcome-screen"]')) {
+        return;
+      }
       e.preventDefault();
 
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
@@ -8632,7 +9238,19 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       id: newId,
       name: `${currentDoc.name || 'Document'} copy`,
       layers: clonedLayers,
+      fileHandle: null,
+      hasBeenSaved: false,
+      saveStatus: 'unsaved',
       isDirty: false,
+      savedContentSignature: computeDocumentContentSignature({
+        layers: clonedLayers,
+        width: currentDoc.width ?? currentWidth,
+        height: currentDoc.height ?? currentHeight,
+        canvasBgOption: currentDoc.canvasBgOption ?? canvasBgOption,
+        canvasCustomColor: currentDoc.canvasCustomColor ?? canvasCustomColor,
+        resolution: currentDoc.resolution ?? documentResolution,
+        canvas: currentDoc.history?.[currentDoc.historyIndex]?.canvas || currentDoc.canvas || activeCanvas,
+      }),
     };
 
     documentStoreRef.current.set(newId, newDoc);
@@ -10962,16 +11580,12 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         setEditingShapePathLayerId(null);
         setAnchorContextMenu(null);
       }
-      // Simple click on canvas without dragging: select Background if clicked inside document bounds
+      // Simple click on empty canvas without dragging: deselect active layer(s)
       if (bW <= 3 && bH <= 3) {
         setEditingTextLayerId(null);
-        if (!isShift && cX >= 0 && cY >= 0 && cX <= currentWidth && cY <= currentHeight) {
-          const bgLayer = layersRef.current.find(
-            (l) => (l.id === 'background' || l.isBackground) && !isLayerEffectivelyHidden(l, layersRef.current)
-          );
-          if (bgLayer) {
-            applyLayerSelection([bgLayer.id], bgLayer.id, layersRef.current);
-          }
+        setSelectedGuideId(null);
+        if (!isShift) {
+          handleSelectLayer(null);
         }
         return;
       }
@@ -11083,6 +11697,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       }
       if (!activeBlendingLayer) {
         setEditingTextLayerId(null);
+        setSelectedGuideId(null);
+        handleSelectLayer(null);
       }
     }
   };
@@ -12594,6 +13210,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         arrowHeadSize,
         shiftKey,
         altKey,
+        clientX: e.clientX,
+        clientY: e.clientY,
       };
       shapeDrawRef.current.preview = previewObj;
       setDrawingShapePreview(previewObj);
@@ -12652,6 +13270,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       customPathTemplate,
       shiftKey,
       altKey,
+      clientX: e.clientX,
+      clientY: e.clientY,
     };
     shapeDrawRef.current.preview = previewObj;
     setDrawingShapePreview(previewObj);
@@ -12803,6 +13423,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     if (!layer || layer.hidden || layer.locked || (layer.id === 'background' && layersRef.current.length > 1)) return;
 
     e.stopPropagation();
+    if (e.cancelable !== false && e.preventDefault) {
+      e.preventDefault();
+    }
 
     justDraggedLayerRef.current = false;
     const currentSelectedIds = selectedLayerIdsRef.current || [];
@@ -12967,46 +13590,50 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         const localDx = dx * cosR + dy * sinR;
         const localDy = -dx * sinR + dy * cosR;
 
+        const tight0 = getLayerLocalGeometryBounds(startLayer, layerAlphaCache);
+        const tw0 = Math.max(5, tight0.width);
+        const th0 = Math.max(5, tight0.height);
+
         let L = 0;
-        let R = w0;
+        let R = tw0;
         let T = 0;
-        let B = h0;
+        let B = th0;
 
         if (['e', 'ne', 'se'].includes(handleType)) {
-          R = Math.max(5, w0 + localDx);
+          R = Math.max(5, tw0 + localDx);
           if (isCenterResize) {
-            L = Math.min(w0 / 2 - 2.5, -localDx);
-            R = Math.max(L + 5, w0 + localDx);
+            L = Math.min(tw0 / 2 - 2.5, -localDx);
+            R = Math.max(L + 5, tw0 + localDx);
           }
         } else if (['w', 'nw', 'sw'].includes(handleType)) {
-          L = Math.min(w0 - 5, localDx);
+          L = Math.min(tw0 - 5, localDx);
           if (isCenterResize) {
-            R = Math.max(w0 / 2 + 2.5, w0 - localDx);
+            R = Math.max(tw0 / 2 + 2.5, tw0 - localDx);
             L = Math.min(R - 5, localDx);
           }
         }
 
         if (['s', 'se', 'sw'].includes(handleType)) {
-          B = Math.max(5, h0 + localDy);
+          B = Math.max(5, th0 + localDy);
           if (isCenterResize) {
-            T = Math.min(h0 / 2 - 2.5, -localDy);
-            B = Math.max(T + 5, h0 + localDy);
+            T = Math.min(th0 / 2 - 2.5, -localDy);
+            B = Math.max(T + 5, th0 + localDy);
           }
         } else if (['n', 'ne', 'nw'].includes(handleType)) {
-          T = Math.min(h0 - 5, localDy);
+          T = Math.min(th0 - 5, localDy);
           if (isCenterResize) {
-            B = Math.max(h0 / 2 + 2.5, h0 - localDy);
+            B = Math.max(th0 / 2 + 2.5, th0 - localDy);
             T = Math.min(B - 5, localDy);
           }
         }
 
         // Aspect ratio constraint (Shift key for corner handles)
         const isCorner = ['nw', 'ne', 'se', 'sw'].includes(handleType);
-        if (isCorner && moveEvt.shiftKey && h0 > 0 && w0 > 0) {
-          const aspect = w0 / h0;
+        if (isCorner && moveEvt.shiftKey && th0 > 0 && tw0 > 0) {
+          const aspect = tw0 / th0;
           const curW = R - L;
           const curH = B - T;
-          if (curW / w0 > curH / h0) {
+          if (curW / tw0 > curH / th0) {
             const targetH = Math.max(5, curW / aspect);
             if (isCenterResize) {
               const midY = (T + B) / 2;
@@ -13031,28 +13658,50 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           }
         }
 
-        // Round L, R, T, B directly so the opposite anchor never oscillates by ±1px
         const rL = Math.round(L);
         const rR = Math.round(R);
         const rT = Math.round(T);
         const rB = Math.round(B);
 
-        const newWidth = Math.max(5, rR - rL);
-        const newHeight = Math.max(5, rB - rT);
+        const newTightW = Math.max(5, rR - rL);
+        const newTightH = Math.max(5, rB - rT);
+        const scaleX = newTightW / tw0;
+        const scaleY = newTightH / th0;
+        const newWidth = Math.max(5, Math.round(w0 * scaleX));
+        const newHeight = Math.max(5, Math.round(h0 * scaleY));
 
         let newX;
         let newY;
         if (Math.abs(startRotation) < 0.01) {
-          newX = Math.round(x0 + rL);
-          newY = Math.round(y0 + rT);
+          newX = Math.round(x0 + tight0.minX + rL - tight0.minX * scaleX);
+          newY = Math.round(y0 + tight0.minY + rT - tight0.minY * scaleY);
         } else {
-          const dLocalCenterX = (rL + rR - w0) / 2;
-          const dLocalCenterY = (rT + rB - h0) / 2;
-          const dDocCenterX = dLocalCenterX * cosR - dLocalCenterY * sinR;
-          const dDocCenterY = dLocalCenterX * sinR + dLocalCenterY * cosR;
-          newX = Math.round(center0X + dDocCenterX - newWidth / 2);
-          newY = Math.round(center0Y + dDocCenterY - newHeight / 2);
+          const tightCx0 = (tight0.minX + tight0.maxX) / 2;
+          const tightCy0 = (tight0.minY + tight0.maxY) / 2;
+          const dTightCenterX = (rL + rR - tw0) / 2;
+          const dTightCenterY = (rT + rB - th0) / 2;
+          const newTightLocalCx = tightCx0 * scaleX;
+          const newTightLocalCy = tightCy0 * scaleY;
+          const dDocCenterX =
+            (tightCx0 - w0 / 2 + dTightCenterX) * cosR - (tightCy0 - h0 / 2 + dTightCenterY) * sinR;
+          const dDocCenterY =
+            (tightCx0 - w0 / 2 + dTightCenterX) * sinR + (tightCy0 - h0 / 2 + dTightCenterY) * cosR;
+          const targetWorldTightCx = center0X + dDocCenterX;
+          const targetWorldTightCy = center0Y + dDocCenterY;
+          const offCx = newTightLocalCx - newWidth / 2;
+          const offCy = newTightLocalCy - newHeight / 2;
+          const newOrigCx = targetWorldTightCx - (offCx * cosR - offCy * sinR);
+          const newOrigCy = targetWorldTightCy - (offCx * sinR + offCy * cosR);
+          newX = Number((newOrigCx - newWidth / 2).toFixed(2));
+          newY = Number((newOrigCy - newHeight / 2).toFixed(2));
         }
+        setResizeDimensionHud({
+          active: true,
+          width: newTightW,
+          height: newTightH,
+          clientX: curX,
+          clientY: curY,
+        });
 
         const layerUpdates = {
           x: newX,
@@ -13150,9 +13799,22 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         setRotatingLayerId(null);
         setRotatingAngle(null);
       }
+      if (action.startsWith('resize-')) {
+        setResizeDimensionHud(null);
+      }
 
       justDraggedLayerRef.current = hasMoved;
       if (hasMoved) {
+        if (action.startsWith('resize-') && Math.abs(startRotation) >= 0.01 && startLayer.shapeType !== 'custom-path') {
+          const curFinal = (layersRef.current || []).find((l) => l.id === layerId);
+          if (curFinal) {
+            const roundedLayers = (layersRef.current || []).map((l) =>
+              l.id === layerId ? { ...l, x: Math.round(l.x ?? 0), y: Math.round(l.y ?? 0) } : l
+            );
+            setLayers(roundedLayers);
+            layersRef.current = roundedLayers;
+          }
+        }
         if (action.startsWith('resize-') && startLayer.shapeType === 'custom-path' && Array.isArray(startLayer.points)) {
           const finalLayer = (layersRef.current || []).find((l) => l.id === layerId);
           if (finalLayer) {
@@ -13513,7 +14175,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       layer.strikethrough ||
       (layer.horizontalScale && layer.horizontalScale !== 100) ||
       (layer.verticalScale && layer.verticalScale !== 100) ||
-      (layer.baselineShift && layer.baselineShift !== 0)
+      (layer.baselineShift && layer.baselineShift !== 0) ||
+      Boolean(layer.extrusion3D?.enabled)
     );
 
     // Advanced Canvas Rendering: Vertical, Path, Shape, Warped, or Advanced Styled Text
@@ -13522,6 +14185,25 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         ctx.save();
         ctx.textAlign = 'center';
         ctx.textBaseline = baseline;
+        const ext = layer.extrusion3D?.enabled ? layer.extrusion3D : null;
+        if (ext) {
+          const depth = Math.max(1, Math.min(36, Math.round(ext.depth ?? 12)));
+          const rad = ((ext.angle ?? 135) * Math.PI) / 180;
+          const sx = Math.cos(rad) * 0.9;
+          const sy = Math.sin(rad) * 0.9;
+          for (let d = depth; d >= 1; d--) {
+            glyphs.forEach((g) => {
+              ctx.save();
+              ctx.translate(x + offsetX + g.x + sx * d, y + offsetY + g.y + sy * d);
+              if (g.angleDeg) ctx.rotate((g.angleDeg * Math.PI) / 180);
+              if (g.scaleX !== 1 || g.scaleY !== 1) ctx.scale(g.scaleX || 1, g.scaleY || 1);
+              ctx.font = buildCanvasFont(layer, g.fontSize);
+              ctx.fillStyle = ext.color || '#3b0764';
+              ctx.fillText(g.char, 0, 0);
+              ctx.restore();
+            });
+          }
+        }
         glyphs.forEach((g) => {
           ctx.save();
           ctx.translate(x + offsetX + g.x, y + offsetY + g.y);
@@ -13542,8 +14224,20 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
       if (tMode === 'path') {
         const targetShape = (layersRef.current || []).find((l) => l.id === layer.pathLayerId);
-        const docPts = targetShape ? getShapeDocPoints(targetShape) : layer.pathPoints || [];
-        const { glyphs } = computePathTextLayout(content, docPts, layer.pathClosed !== false, layer);
+        let docPts;
+        let closed;
+        if (targetShape) {
+          docPts = getShapeDocPoints(targetShape);
+          closed = layer.pathClosed !== false;
+        } else if (Array.isArray(layer.pathPoints) && layer.pathPoints.length >= 2) {
+          docPts = layer.pathPoints;
+          closed = layer.pathClosed !== false;
+        } else {
+          const param = generateParametricPathPoints(layer, (layer.x || 0) + (layer.width || 220) / 2, (layer.y || 0) + (layer.height || 220) / 2);
+          docPts = param.points;
+          closed = param.closed;
+        }
+        const { glyphs } = computePathTextLayout(content, docPts, closed, layer);
         renderGlyphList(glyphs, -(layer.x || 0), -(layer.y || 0), 'middle');
         return;
       }
@@ -13580,6 +14274,95 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
       const warped = computeWarpedTextLayout(content, layer);
       renderGlyphList(warped.glyphs, 0, 0, 'alphabetic');
+      return;
+    }
+
+    if (hasRichTextFormatting(layer)) {
+      const paras = splitRunsByParagraph(layer);
+      const baseChar = extractBaseCharStyle(layer);
+      const basePara = extractBaseParagraphStyle(layer);
+      let curY = y + 4;
+      paras.forEach((para, pIdx) => {
+        const ps = { ...basePara, ...(para.style || {}) };
+        curY += ps.spaceBefore || 0;
+        const paraRuns = para.runs.length > 0 ? para.runs : [{ text: '', style: baseChar }];
+        const maxParaFont = paraRuns.reduce((m, r) => Math.max(m, Number(r.style?.fontSize || fontSize)), fontSize || 32);
+        const paraLineH = Math.round(maxParaFont * (ps.lineHeight || lineHeight || 1.2));
+        const leftPad = 4 + (ps.leftIndent || 0) + (ps.firstLineIndent || 0);
+        const rightPad = 4 + (ps.rightIndent || 0);
+        const availW = Math.max(10, w - leftPad - rightPad);
+
+        // Build display segments (with optional list marker)
+        const segs = [];
+        if (ps.listType === 'bullet' || ps.listType === 'number') {
+          segs.push({ text: ps.listType === 'bullet' ? '• ' : `${pIdx + 1}. `, style: paraRuns[0]?.style || baseChar });
+        }
+        paraRuns.forEach((r) => segs.push(r));
+
+        // Measure total paragraph line width for alignment
+        let totalLineW = 0;
+        const measuredSegs = segs.map((seg) => {
+          const st = { ...baseChar, ...(seg.style || {}) };
+          const fs = (st.fontSize || 32) * (st.superscript || st.subscript ? 0.62 : st.smallCaps ? 0.8 : 1);
+          const hScale = (Number(st.horizontalScale) || 100) / 100;
+          ctx.font = `${st.fontStyle || 'normal'} ${st.fontWeight || 'normal'} ${fs}px "${st.fontFamily || 'Poppins'}", sans-serif`;
+          if (ctx.letterSpacing !== undefined) ctx.letterSpacing = `${st.letterSpacing || 0}px`;
+          const txt = st.allCaps ? seg.text.toUpperCase() : seg.text;
+          const segW = ctx.measureText(txt).width * hScale;
+          totalLineW += segW;
+          return { txt, st, fs, hScale, segW };
+        });
+
+        let cursorX = x + leftPad;
+        if (ps.align === 'center') cursorX = x + leftPad + Math.max(0, (availW - totalLineW) / 2);
+        else if (ps.align === 'right') cursorX = x + w - rightPad - totalLineW;
+
+        ctx.save();
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        const baselineY = curY + Math.round(maxParaFont * 0.85);
+        measuredSegs.forEach((ms) => {
+          if (!ms.txt) return;
+          const { txt, st, fs, hScale, segW } = ms;
+          const vScale = (Number(st.verticalScale) || 100) / 100;
+          let yOff = -(Number(st.baselineShift) || 0);
+          if (st.superscript) yOff -= (st.fontSize || 32) * 0.32;
+          else if (st.subscript) yOff += (st.fontSize || 32) * 0.18;
+          ctx.save();
+          ctx.translate(cursorX, baselineY + yOff);
+          if (hScale !== 1 || vScale !== 1) ctx.scale(hScale, vScale);
+          ctx.font = `${st.fontStyle || 'normal'} ${st.fontWeight || 'normal'} ${fs}px "${st.fontFamily || 'Poppins'}", sans-serif`;
+          if (ctx.letterSpacing !== undefined) ctx.letterSpacing = `${st.letterSpacing || 0}px`;
+          const segColor = layer.styles?.colorOverlay?.enabled ? layer.styles.colorOverlay.color : (st.color || '#000000');
+          if (st.strokeWidth > 0 && st.strokeColor && st.strokeColor !== 'transparent') {
+            ctx.strokeStyle = st.strokeColor;
+            ctx.lineWidth = st.strokeWidth;
+            ctx.strokeText(txt, 0, 0);
+          }
+          ctx.fillStyle = segColor;
+          ctx.fillText(txt, 0, 0);
+          if (st.underline) {
+            ctx.beginPath();
+            ctx.lineWidth = Math.max(1, Math.round(fs / 16));
+            ctx.strokeStyle = segColor;
+            ctx.moveTo(0, 3);
+            ctx.lineTo(segW / hScale, 3);
+            ctx.stroke();
+          }
+          if (st.strikethrough) {
+            ctx.beginPath();
+            ctx.lineWidth = Math.max(1, Math.round(fs / 16));
+            ctx.strokeStyle = segColor;
+            ctx.moveTo(0, -fs * 0.3);
+            ctx.lineTo(segW / hScale, -fs * 0.3);
+            ctx.stroke();
+          }
+          ctx.restore();
+          cursorX += segW;
+        });
+        ctx.restore();
+        curY += paraLineH + (ps.spaceAfter || 0);
+      });
       return;
     }
 
@@ -13636,6 +14419,168 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   // ---------------------------------------------------------------------------
   // DOWNLOAD / EXPORT ENGINE (Flattens raster base + image layers + text & shapes)
   // ---------------------------------------------------------------------------
+  const renderDocumentCompositeCanvas = async (targetLayers = null, opaqueBgColor = null) => {
+    const activeLayersList = targetLayers || layersRef.current || layers;
+    const exportCanvas = document.createElement('canvas');
+    exportCanvas.width = currentWidth;
+    exportCanvas.height = currentHeight;
+    const ctx = exportCanvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    if (opaqueBgColor) {
+      ctx.save();
+      ctx.fillStyle = opaqueBgColor;
+      ctx.fillRect(0, 0, currentWidth, currentHeight);
+      ctx.restore();
+    }
+
+    // Pre-load all Google Fonts & image layers & layer masks
+    await loadAllProjectFonts(activeLayersList);
+    const loadedImageElements = await Promise.all(
+      activeLayersList.map((layer) => {
+        const dataUrl = layer.dataUrl || (layer.id === 'background' ? currentDataUrl : null);
+        if (dataUrl && (layer.type === 'image' || layer.type === 'blank')) {
+          return new Promise((resolve) => {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => resolve({ id: layer.id, img });
+            img.onerror = () => resolve({ id: layer.id, img: null });
+            img.src = dataUrl;
+          });
+        }
+        return Promise.resolve(null);
+      })
+    );
+
+    const loadedMaskElements = await Promise.all(
+      activeLayersList.map((layer) => {
+        if (layer.mask?.enabled && layer.mask.dataUrl) {
+          return new Promise((resolve) => {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => resolve({ id: `mask_${layer.id}`, img });
+            img.onerror = () => resolve({ id: `mask_${layer.id}`, img: null });
+            img.src = layer.mask.dataUrl;
+          });
+        }
+        return Promise.resolve(null);
+      })
+    );
+
+    const imgMap = {};
+    loadedImageElements.forEach((item) => {
+      if (item && item.img) imgMap[item.id] = item.img;
+    });
+    loadedMaskElements.forEach((item) => {
+      if (item && item.img) imgMap[item.id] = item.img;
+    });
+
+    const renderLayerItem = (targetCtx, layer) => {
+      if (layer.hidden || isHiddenByAncestor(layer, activeLayersList) || layer.type === 'group' || layer.isGroup) return;
+      const lW = Math.max(1, layer.width || currentWidth || 50);
+      const lH = Math.max(1, layer.height || currentHeight || 20);
+      const pad =
+        layer.type === 'shape' || layer.type === 'text'
+          ? Math.max(12, Math.ceil((Number(layer.strokeWidth) || 0) * 2 + 12))
+          : 0;
+
+      const layerBuffer = document.createElement('canvas');
+      layerBuffer.width = lW + pad * 2;
+      layerBuffer.height = lH + pad * 2;
+      const bCtx = layerBuffer.getContext('2d');
+      if (!bCtx) return;
+
+      if (layer.type === 'shape') {
+        drawShapeOnCanvas(bCtx, layer, pad, pad, lW, lH);
+      } else if (layer.type === 'text') {
+        drawTextOnCanvas(bCtx, layer, pad, pad, lW, lH);
+      } else if ((layer.type === 'image' || layer.type === 'blank') && imgMap[layer.id]) {
+        if (layer.mask?.enabled && imgMap[`mask_${layer.id}`]) {
+          bCtx.drawImage(imgMap[layer.id], pad, pad, lW, lH);
+          bCtx.globalCompositeOperation = 'destination-in';
+          bCtx.drawImage(imgMap[`mask_${layer.id}`], pad, pad, lW, lH);
+        } else {
+          bCtx.drawImage(imgMap[layer.id], pad, pad, lW, lH);
+        }
+      }
+
+      const effLayer = {
+        ...layer,
+        opacity: Math.round(((layer.opacity ?? 100) * getAncestorOpacity(layer, activeLayersList))),
+      };
+      applyLayerEffectsToCanvas(
+        targetCtx,
+        effLayer,
+        layerBuffer,
+        (layer.x || 0) - pad,
+        (layer.y || 0) - pad,
+        lW + pad * 2,
+        lH + pad * 2
+      );
+    };
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, currentWidth, currentHeight);
+    ctx.clip();
+
+    let i = 0;
+    while (i < activeLayersList.length) {
+      const baseLayer = activeLayersList[i];
+      if (isLayerEffectivelyHidden(baseLayer, activeLayersList)) {
+        i++;
+        continue;
+      }
+
+      const clippedChain = [];
+      let j = i + 1;
+      while (j < activeLayersList.length && activeLayersList[j].clippingMask) {
+        if (!isLayerEffectivelyHidden(activeLayersList[j], activeLayersList)) clippedChain.push(activeLayersList[j]);
+        j++;
+      }
+
+      if (clippedChain.length === 0) {
+        renderLayerItem(ctx, baseLayer);
+      } else {
+        const groupCanvas = document.createElement('canvas');
+        groupCanvas.width = currentWidth;
+        groupCanvas.height = currentHeight;
+        const gCtx = groupCanvas.getContext('2d');
+        gCtx.imageSmoothingEnabled = true;
+        gCtx.imageSmoothingQuality = 'high';
+
+        const isInvisibleClipPath =
+          baseLayer.type === 'shape' &&
+          (!baseLayer.fillColor || baseLayer.fillColor === 'transparent') &&
+          (!baseLayer.strokeColor || baseLayer.strokeColor === 'transparent');
+
+        renderLayerItem(
+          gCtx,
+          isInvisibleClipPath ? { ...baseLayer, fillColor: '#000000', opacity: 100 } : baseLayer
+        );
+
+        gCtx.save();
+        gCtx.globalCompositeOperation = isInvisibleClipPath ? 'source-in' : 'source-atop';
+        clippedChain.forEach((cl) => {
+          renderLayerItem(gCtx, cl);
+        });
+        gCtx.restore();
+
+        ctx.save();
+        if (baseLayer.blendMode && baseLayer.blendMode !== 'normal') {
+          ctx.globalCompositeOperation = baseLayer.blendMode;
+        }
+        ctx.drawImage(groupCanvas, 0, 0);
+        ctx.restore();
+      }
+
+      i = j;
+    }
+    ctx.restore();
+    return exportCanvas;
+  };
+
   const handleDownload = async (optionsOrFormat = null) => {
     if (!activeCanvas) return;
 
@@ -13662,164 +14607,19 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     }
 
     const originalType = originalFile?.type || 'image/png';
+    const supportedRasterTypes = ['image/png', 'image/jpeg', 'image/webp'];
     const isTransparent = canvasBgOption === 'transparent';
     let exportType = targetFormat;
     if (!exportType) {
       exportType =
-        isTransparent || originalType === 'image/svg+xml' ? 'image/png' : originalType;
+        isTransparent || !supportedRasterTypes.includes(originalType) ? 'image/png' : originalType;
     }
 
-    const exportCanvas = document.createElement('canvas');
-    exportCanvas.width = currentWidth;
-    exportCanvas.height = currentHeight;
-    const ctx = exportCanvas.getContext('2d');
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-
-    // 1. Draw Document Background if not transparent (or flatten against white for JPEG)
-    if (canvasBgOption !== 'transparent') {
-      ctx.save();
-      ctx.fillStyle =
-        canvasBgOption === 'custom' || canvasBgOption === 'color'
-          ? canvasCustomColor
-          : canvasBgOption === 'white'
-            ? '#ffffff'
-            : canvasBgOption;
-      ctx.fillRect(0, 0, currentWidth, currentHeight);
-      ctx.restore();
-    } else if (exportType === 'image/jpeg') {
-      // JPEG does not support transparency; flatten against white background
-      ctx.save();
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, currentWidth, currentHeight);
-      ctx.restore();
-    }
-
-    // 2. Pre-load all Google Fonts & image layers & layer masks
-    await loadAllProjectFonts(layersRef.current || layers);
-    const loadedImageElements = await Promise.all(
-      layers.map((layer) => {
-        const dataUrl = layer.dataUrl || (layer.id === 'background' ? currentDataUrl : null);
-        if (dataUrl && (layer.type === 'image' || layer.type === 'blank')) {
-          return new Promise((resolve) => {
-            const img = new Image();
-            img.crossOrigin = 'anonymous';
-            img.onload = () => resolve({ id: layer.id, img });
-            img.onerror = () => resolve({ id: layer.id, img: null });
-            img.src = dataUrl;
-          });
-        }
-        return Promise.resolve(null);
-      })
-    );
-
-    const loadedMaskElements = await Promise.all(
-      layers.map((layer) => {
-        if (layer.mask?.enabled && layer.mask.dataUrl) {
-          return new Promise((resolve) => {
-            const img = new Image();
-            img.crossOrigin = 'anonymous';
-            img.onload = () => resolve({ id: `mask_${layer.id}`, img });
-            img.onerror = () => resolve({ id: `mask_${layer.id}`, img: null });
-            img.src = layer.mask.dataUrl;
-          });
-        }
-        return Promise.resolve(null);
-      })
-    );
-
-    const imgMap = {};
-    loadedImageElements.forEach((item) => {
-      if (item && item.img) imgMap[item.id] = item.img;
-    });
-    loadedMaskElements.forEach((item) => {
-      if (item && item.img) imgMap[item.id] = item.img;
-    });
-
-    const renderLayerItem = (targetCtx, layer) => {
-      if (layer.hidden || isHiddenByAncestor(layer, layers) || layer.type === 'group' || layer.isGroup) return;
-      const lW = Math.max(1, layer.width || currentWidth || 50);
-      const lH = Math.max(1, layer.height || currentHeight || 20);
-
-      // Create an offscreen buffer for the layer content so styles can be applied accurately
-      const layerBuffer = document.createElement('canvas');
-      layerBuffer.width = lW;
-      layerBuffer.height = lH;
-      const bCtx = layerBuffer.getContext('2d');
-      if (!bCtx) return;
-
-      if (layer.type === 'shape') {
-        drawShapeOnCanvas(bCtx, layer, 0, 0, lW, lH);
-      } else if (layer.type === 'text') {
-        drawTextOnCanvas(bCtx, layer, 0, 0, lW, lH);
-      } else if ((layer.type === 'image' || layer.type === 'blank') && imgMap[layer.id]) {
-        if (layer.mask?.enabled && imgMap[`mask_${layer.id}`]) {
-          bCtx.drawImage(imgMap[layer.id], 0, 0, lW, lH);
-          bCtx.globalCompositeOperation = 'destination-in';
-          bCtx.drawImage(imgMap[`mask_${layer.id}`], 0, 0, lW, lH);
-        } else {
-          bCtx.drawImage(imgMap[layer.id], 0, 0, lW, lH);
-        }
-      }
-
-      const effLayer = {
-        ...layer,
-        opacity: Math.round(((layer.opacity ?? 100) * getAncestorOpacity(layer, layers))),
-      };
-      applyLayerEffectsToCanvas(targetCtx, effLayer, layerBuffer, layer.x || 0, layer.y || 0, lW, lH);
-    };
-
-    // 3. Draw Layers with Clipping Mask and Layer Style Composite pipeline (Strict Document Bounds Clipping)
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, currentWidth, currentHeight);
-    ctx.clip();
-
-    let i = 0;
-    while (i < layers.length) {
-      const baseLayer = layers[i];
-      if (isLayerEffectivelyHidden(baseLayer, layers)) {
-        i++;
-        continue;
-      }
-
-      const clippedChain = [];
-      let j = i + 1;
-      while (j < layers.length && layers[j].clippingMask) {
-        if (!isLayerEffectivelyHidden(layers[j], layers)) clippedChain.push(layers[j]);
-        j++;
-      }
-
-      if (clippedChain.length === 0) {
-        renderLayerItem(ctx, baseLayer);
-      } else {
-        const groupCanvas = document.createElement('canvas');
-        groupCanvas.width = currentWidth;
-        groupCanvas.height = currentHeight;
-        const gCtx = groupCanvas.getContext('2d');
-        gCtx.imageSmoothingEnabled = true;
-        gCtx.imageSmoothingQuality = 'high';
-
-        renderLayerItem(gCtx, baseLayer);
-
-        gCtx.save();
-        gCtx.globalCompositeOperation = 'source-atop';
-        clippedChain.forEach((cl) => {
-          renderLayerItem(gCtx, cl);
-        });
-        gCtx.restore();
-
-        ctx.save();
-        if (baseLayer.blendMode && baseLayer.blendMode !== 'normal') {
-          ctx.globalCompositeOperation = baseLayer.blendMode;
-        }
-        ctx.drawImage(groupCanvas, 0, 0);
-        ctx.restore();
-      }
-
-      i = j;
-    }
-    ctx.restore();
+    const opaqueBg =
+      exportType === 'image/jpeg'
+        ? (typeof optionsOrFormat === 'object' && optionsOrFormat?.backgroundColor) || '#ffffff'
+        : null;
+    const exportCanvas = await renderDocumentCompositeCanvas(layers, opaqueBg);
 
     exportCanvas.toBlob(
       (blob) => {
@@ -13897,63 +14697,194 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   // SAVE AS LAYERED PHOTOSHOP PSD
   // ---------------------------------------------------------------------------
   const executeSavePsd = useCallback(
-    async (chosenFileName) => {
-      if (!activeDocumentId) return;
+    async (chosenNameOrPayload, { saveAs = false } = {}) => {
+      if (!activeDocumentId || isSavingPsdRef.current) return;
+      const targetDocId = activeDocumentId;
       const currentDoc =
-        documentStoreRef.current.get(activeDocumentId) ||
-        documents.find((d) => d.id === activeDocumentId);
+        documentStoreRef.current.get(targetDocId) ||
+        documents.find((d) => d.id === targetDocId);
       if (!currentDoc) return;
 
+      const payload =
+        typeof chosenNameOrPayload === 'object' && chosenNameOrPayload !== null
+          ? chosenNameOrPayload
+          : { fileName: chosenNameOrPayload };
+      const chosenFileName = payload.fileName || currentDoc.name || 'Untitled-1.psd';
+      const targetFormat = (payload.format || currentDoc.fileFormat || 'psd').toLowerCase();
+      const prePickedHandle = payload.fileHandle || null;
+
+      isSavingPsdRef.current = true;
       setIsSavingPsd(true);
       setPsdSaveError(null);
 
       try {
         const activeLayers = layersRef.current || [];
-        await loadAllProjectFonts(activeLayers);
-        const result = await exportDocumentAsPsd(
-          {
-            ...currentDoc,
-            width: currentWidth,
-            height: currentHeight,
-            canvas: activeCanvas,
-            canvasBgOption,
-            canvasCustomColor,
-          },
-          activeLayers,
-          { filename: chosenFileName }
-        );
+        let outputBlob;
+        let outputFilename = chosenFileName;
+        let mimeType = 'image/vnd.adobe.photoshop';
+        let ext = '.psd';
 
-        // Trigger browser download
-        triggerFileDownload(result.blob, result.filename);
+        if (targetFormat === 'psd') {
+          const compositeCanvas = await renderDocumentCompositeCanvas(activeLayers, null);
+          const result = await exportDocumentAsPsd(
+            {
+              ...currentDoc,
+              width: currentWidth,
+              height: currentHeight,
+              canvas: activeCanvas,
+              canvasBgOption,
+              canvasCustomColor,
+            },
+            activeLayers,
+            { filename: chosenFileName, compositeCanvas }
+          );
+          outputBlob = result.blob;
+          outputFilename = result.filename;
+        } else {
+          mimeType =
+            targetFormat === 'jpg'
+              ? 'image/jpeg'
+              : targetFormat === 'webp'
+                ? 'image/webp'
+                : 'image/png';
+          ext = targetFormat === 'jpg' ? '.jpg' : targetFormat === 'webp' ? '.webp' : '.png';
+          const base = chosenFileName.replace(/\.[^/.]+$/, '') || 'Untitled-1';
+          outputFilename = `${base}${ext}`;
+          const compositeCanvas = await renderDocumentCompositeCanvas(
+            activeLayers,
+            targetFormat === 'jpg' ? '#ffffff' : null
+          );
+          outputBlob = await new Promise((resolve, reject) => {
+            compositeCanvas.toBlob(
+              (b) => (b ? resolve(b) : reject(new Error('Failed to encode image.'))),
+              mimeType,
+              0.95
+            );
+          });
+        }
 
-        // Update document name and clear dirty flag
-        const updatedDocName = result.filename;
-        currentDoc.name = updatedDocName;
-        currentDoc.isDirty = false;
-        documentStoreRef.current.set(activeDocumentId, { ...currentDoc });
+        let nextHandle = prePickedHandle || (!saveAs ? currentDoc.fileHandle || null : null);
+        let savedName = outputFilename;
+        let saveStatus = 'downloaded';
+
+        if (prePickedHandle && typeof prePickedHandle.createWritable === 'function') {
+          const writable = await prePickedHandle.createWritable();
+          await writable.write(outputBlob);
+          await writable.close();
+          savedName = prePickedHandle.name || outputFilename;
+          saveStatus = 'saved';
+        } else if (!saveAs && nextHandle && typeof nextHandle.createWritable === 'function') {
+          const writable = await nextHandle.createWritable();
+          await writable.write(outputBlob);
+          await writable.close();
+          savedName = nextHandle.name || outputFilename;
+          saveStatus = 'saved';
+        } else if (
+          typeof window !== 'undefined' &&
+          typeof window.showSaveFilePicker === 'function'
+        ) {
+          try {
+            const pickedHandle = await window.showSaveFilePicker({
+              suggestedName: outputFilename,
+              types: [
+                {
+                  description:
+                    targetFormat === 'psd'
+                      ? 'Adobe Photoshop Document'
+                      : `${targetFormat.toUpperCase()} Image`,
+                  accept: { [mimeType]: [ext] },
+                },
+              ],
+            });
+            const writable = await pickedHandle.createWritable();
+            await writable.write(outputBlob);
+            await writable.close();
+            nextHandle = pickedHandle;
+            savedName = pickedHandle.name || outputFilename;
+            saveStatus = 'saved';
+          } catch (pickerErr) {
+            if (pickerErr?.name === 'AbortError') {
+              return;
+            }
+            triggerFileDownload(outputBlob, outputFilename);
+            nextHandle = null;
+            saveStatus = 'downloaded';
+          }
+        } else {
+          triggerFileDownload(outputBlob, outputFilename);
+          nextHandle = null;
+          saveStatus = 'downloaded';
+        }
+
+        const savedAt = Date.now();
+        const savedSignature = computeDocumentContentSignature({
+          layers: activeLayers,
+          width: currentWidth,
+          height: currentHeight,
+          canvasBgOption,
+          canvasCustomColor,
+          resolution: documentResolution,
+          canvas: activeCanvas,
+        });
+        const latestDoc = documentStoreRef.current.get(targetDocId) || currentDoc;
+        const updatedDocRecord = {
+          ...latestDoc,
+          name: savedName,
+          fileHandle: nextHandle,
+          fileFormat: targetFormat,
+          hasBeenSaved: true,
+          lastSavedAt: savedAt,
+          saveStatus,
+          isDirty: false,
+          savedContentSignature: savedSignature,
+        };
+        documentStoreRef.current.set(targetDocId, updatedDocRecord);
 
         setDocuments((prevDocs) =>
           prevDocs.map((d) =>
-            d.id === activeDocumentId ? { ...d, name: updatedDocName, isDirty: false } : d
+            d.id === targetDocId
+              ? {
+                  ...d,
+                  name: savedName,
+                  isDirty: false,
+                  saveStatus,
+                  lastSavedAt: savedAt,
+                }
+              : d
           )
         );
 
         setIsSaveProjectModalOpen(false);
-        setIsSavingPsd(false);
+        showSaveToast(
+          saveStatus === 'saved'
+            ? `Saved • ${savedName}`
+            : `Downloaded copy • ${savedName}`,
+          saveStatus
+        );
 
         trackImageDownload({
           tool: 'edit_image',
-          outputFormat: 'image/vnd.adobe.photoshop',
+          outputFormat: mimeType,
           isBatch: false,
         });
       } catch (err) {
         console.error('[Save PSD Error]:', err);
-        setPsdSaveError(`Failed to save PSD project: ${err.message || 'Unknown error'}`);
+        setPsdSaveError(`Failed to save document: ${err.message || 'Unknown error'}`);
+      } finally {
+        isSavingPsdRef.current = false;
         setIsSavingPsd(false);
-        // DO NOT mark document as saved if export fails!
       }
     },
-    [activeDocumentId, documents, currentWidth, currentHeight, activeCanvas, canvasBgOption, canvasCustomColor]
+    [
+      activeDocumentId,
+      documents,
+      currentWidth,
+      currentHeight,
+      activeCanvas,
+      canvasBgOption,
+      canvasCustomColor,
+      showSaveToast,
+    ]
   );
 
   const handleSaveProjectAs = useCallback(() => {
@@ -13967,18 +14898,21 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   }, [activeDocumentId, documents]);
 
   const handleSaveProject = useCallback(() => {
-    if (!activeDocumentId) return;
+    if (!activeDocumentId || isSavingPsdRef.current) return;
     const currentDoc =
       documentStoreRef.current.get(activeDocumentId) ||
       documents.find((d) => d.id === activeDocumentId);
     if (!currentDoc) return;
 
     const docName = (currentDoc.name || '').trim();
-    // If the document is untitled or doesn't have a .psd extension, prompt with Save As modal
-    if (!docName || docName.startsWith('Untitled') || !docName.toLowerCase().endsWith('.psd')) {
+    const hasDestination = Boolean(currentDoc.fileHandle || currentDoc.hasBeenSaved);
+    if (!hasDestination || !docName) {
       handleSaveProjectAs();
     } else {
-      executeSavePsd(docName);
+      executeSavePsd(
+        { fileName: docName, format: currentDoc.fileFormat || 'psd' },
+        { saveAs: false }
+      );
     }
   }, [activeDocumentId, documents, handleSaveProjectAs, executeSavePsd]);
 
@@ -13999,23 +14933,104 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         return;
       }
       try {
-        const layersToSave = docId === activeDocumentId ? layersRef.current : doc.layers || [];
+        const isTargetActive = docId === activeDocumentId;
+        const layersToSave = isTargetActive ? layersRef.current : doc.layers || [];
+        const docWidth = isTargetActive ? currentWidth : doc.width;
+        const docHeight = isTargetActive ? currentHeight : doc.height;
+        const docCanvas = isTargetActive ? activeCanvas : doc.canvas;
+        const docBgOption = isTargetActive ? canvasBgOption : doc.canvasBgOption;
+        const docCustomColor = isTargetActive ? canvasCustomColor : doc.canvasCustomColor;
+        const docResolution = isTargetActive ? documentResolution : (doc.resolution || 72);
+
         await loadAllProjectFonts(layersToSave);
+        const compositeCanvas = isTargetActive
+          ? await renderDocumentCompositeCanvas(layersToSave, null)
+          : undefined;
         const result = await exportDocumentAsPsd(
           {
             ...doc,
-            canvas: docId === activeDocumentId ? activeCanvas : doc.canvas,
-            canvasBgOption: docId === activeDocumentId ? canvasBgOption : doc.canvasBgOption,
-            canvasCustomColor: docId === activeDocumentId ? canvasCustomColor : doc.canvasCustomColor,
+            width: docWidth,
+            height: docHeight,
+            canvas: docCanvas,
+            canvasBgOption: docBgOption,
+            canvasCustomColor: docCustomColor,
           },
           layersToSave,
-          { filename: doc.name || 'Untitled-1.psd' }
+          { filename: doc.name || 'Untitled-1.psd', compositeCanvas }
         );
-        triggerFileDownload(result.blob, result.filename);
-        doc.isDirty = false;
-        documentStoreRef.current.set(docId, { ...doc });
+
+        let nextHandle = doc.fileHandle || null;
+        let savedName = result.filename;
+        let saveStatus = 'downloaded';
+
+        if (nextHandle && typeof nextHandle.createWritable === 'function') {
+          const writable = await nextHandle.createWritable();
+          await writable.write(result.blob);
+          await writable.close();
+          savedName = nextHandle.name || result.filename;
+          saveStatus = 'saved';
+        } else if (
+          typeof window !== 'undefined' &&
+          typeof window.showSaveFilePicker === 'function'
+        ) {
+          try {
+            const pickedHandle = await window.showSaveFilePicker({
+              suggestedName: result.filename,
+              types: [
+                {
+                  description: 'Adobe Photoshop Document',
+                  accept: { 'image/vnd.adobe.photoshop': ['.psd'] },
+                },
+              ],
+            });
+            const writable = await pickedHandle.createWritable();
+            await writable.write(result.blob);
+            await writable.close();
+            nextHandle = pickedHandle;
+            savedName = pickedHandle.name || result.filename;
+            saveStatus = 'saved';
+          } catch (pickerErr) {
+            if (pickerErr?.name === 'AbortError') {
+              return;
+            }
+            triggerFileDownload(result.blob, result.filename);
+            nextHandle = null;
+            saveStatus = 'downloaded';
+          }
+        } else {
+          triggerFileDownload(result.blob, result.filename);
+          nextHandle = null;
+          saveStatus = 'downloaded';
+        }
+
+        const savedAt = Date.now();
+        const savedSignature = computeDocumentContentSignature({
+          layers: layersToSave,
+          width: docWidth,
+          height: docHeight,
+          canvasBgOption: docBgOption,
+          canvasCustomColor: docCustomColor,
+          resolution: docResolution,
+          canvas: docCanvas,
+        });
+
+        const updatedDoc = {
+          ...doc,
+          name: savedName,
+          fileHandle: nextHandle,
+          hasBeenSaved: true,
+          lastSavedAt: savedAt,
+          saveStatus,
+          isDirty: false,
+          savedContentSignature: savedSignature,
+        };
+        documentStoreRef.current.set(docId, updatedDoc);
         setDocuments((prev) =>
-          prev.map((d) => (d.id === docId ? { ...d, isDirty: false } : d))
+          prev.map((d) =>
+            d.id === docId
+              ? { ...d, name: savedName, isDirty: false, saveStatus, lastSavedAt: savedAt }
+              : d
+          )
         );
         executeCloseDocument(docId);
       } catch (err) {
@@ -14023,7 +15038,17 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         setError(`Failed to save project before closing: ${err.message}`);
       }
     },
-    [activeDocumentId, documents, activeCanvas, canvasBgOption, canvasCustomColor, executeCloseDocument]
+    [
+      activeDocumentId,
+      documents,
+      currentWidth,
+      currentHeight,
+      activeCanvas,
+      canvasBgOption,
+      canvasCustomColor,
+      documentResolution,
+      executeCloseDocument,
+    ]
   );
 
   // ---------------------------------------------------------------------------
@@ -14106,6 +15131,17 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       if (e.target === viewportRef.current || e.target === stageRef.current) {
         setEditingTextLayerId(null);
         setSelectedGuideId(null);
+        if (
+          !isPenTool &&
+          !isSelectionTool &&
+          !isShapeDrawingTool &&
+          activeTool !== 'brush' &&
+          !PENCIL_FAMILY_TOOLS.includes(activeTool) &&
+          activeTool !== 'eyedropper'
+        ) {
+          setEditingShapePathLayerId(null);
+          handleSelectLayer(null);
+        }
       }
     }
   };
@@ -14677,6 +15713,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             onToggleTheme={() => setEditorTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
             onSelectSidePanelTab={setSidePanelTab}
             onToggleAssets={() => setIsAssetsOpen((p) => !p)}
+            isAssetsOpen={isAssetsOpen}
+            onOpenTemplates={() => setIsTemplatesModalOpen((p) => !p)}
+            isTemplatesOpen={isTemplatesModalOpen}
             onToolSelect={handleToolSelect}
             onAddBlankLayer={handleAddBlankLayer}
             onAddTextLayer={handleAddTextLayer}
@@ -14752,7 +15791,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               selectedLayerId={selectedLayerId}
               onUpdateLayer={handleUpdateLayer}
               onOpenWarpText={handleOpenWarpModal}
-              onOpenWarpText={handleOpenWarpModal}
+              onOpenTextStyles={handleOpenWarpModal}
+              onOpenFontSettings={() => setShowFontSettingsModal((p) => !p)}
+              isFontSettingsOpen={showFontSettingsModal}
+              textSelection={textSelection}
+              onUpdateTextFormatting={handleUpdateTextFormatting}
               currentWidth={currentWidth}
               currentHeight={currentHeight}
               zoom={zoom}
@@ -15182,12 +16225,54 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                 />
               )}
 
+              {/* Floating Shape Draw / Resize Dimension Label (Viewport-clamped, unscaled, unclipped) */}
+              {(drawingShapePreview?.active || resizeDimensionHud?.active) && (() => {
+                const activeHud = drawingShapePreview?.active ? drawingShapePreview : resizeDimensionHud;
+                const vpEl = viewportRef.current;
+                const vpRect = vpEl ? vpEl.getBoundingClientRect() : null;
+                const badgeW = 128;
+                const badgeH = 28;
+                const margin = 8;
+                let leftPos = 16;
+                let topPos = 16;
+                if (vpRect && activeHud.clientX !== undefined && activeHud.clientY !== undefined) {
+                  const relX = activeHud.clientX - vpRect.left;
+                  const relY = activeHud.clientY - vpRect.top;
+                  leftPos = relX + 16;
+                  topPos = relY + 20;
+                  if (leftPos + badgeW > vpRect.width - margin) {
+                    leftPos = relX - badgeW - 14;
+                  }
+                  if (topPos + badgeH > vpRect.height - margin) {
+                    topPos = relY - badgeH - 14;
+                  }
+                  leftPos = Math.max(margin, Math.min(leftPos, Math.max(margin, vpRect.width - badgeW - margin)));
+                  topPos = Math.max(margin, Math.min(topPos, Math.max(margin, vpRect.height - badgeH - margin)));
+                }
+                return (
+                  <div
+                    className={styles.shapeDimensionBadge}
+                    data-shape-dimension-badge="true"
+                    style={{ left: leftPos, top: topPos }}
+                  >
+                    {Math.round(activeHud.width)} × {Math.round(activeHud.height)} px
+                    {activeHud.shiftKey
+                      ? activeHud.shapeType === 'line' || activeHud.shapeType === 'arrow'
+                        ? ' (45°)'
+                        : ' (1:1)'
+                      : ''}
+                    {activeHud.altKey ? ' (Center)' : ''}
+                  </div>
+                );
+              })()}
+
               {!hasImage ? (
                 /* Empty Initial Start Screen: Create Blank Canvas or Open Image */
                 <EditorStartScreen
                   onOpenFile={handleTriggerUpload}
                   onOpenImage={handleTriggerUpload}
                   onCreateBlankCanvas={handleCreateBlankCanvas}
+                  onOpenTemplate={handleOpenEditableTemplate}
                   onLoadFiles={handleLoadFiles}
                   onImportPsdResult={handleImportPsdResult}
                   isDragOver={isDragOver}
@@ -15268,16 +16353,23 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                       width: '100%',
                       height: '100%',
                       overflow: 'hidden',
-                      backgroundColor:
-                        canvasBgOption === 'white'
+                      backgroundColor: (() => {
+                        const bgObj = layers.find((l) => l && (l.id === 'background' || l.isBackground));
+                        const hasVisibleBgLayer = Boolean(bgObj && !bgObj.hidden && bgObj.visible !== false);
+                        if (!hasVisibleBgLayer || canvasBgOption === 'transparent') return undefined;
+                        return canvasBgOption === 'white'
                           ? '#ffffff'
                           : canvasBgOption === 'black'
                             ? '#000000'
                             : canvasBgOption === 'custom' || canvasBgOption === 'color'
                               ? canvasCustomColor
-                              : undefined,
-                      backgroundImage:
-                        canvasBgOption !== 'transparent' ? 'none' : undefined,
+                              : undefined;
+                      })(),
+                      backgroundImage: (() => {
+                        const bgObj = layers.find((l) => l && (l.id === 'background' || l.isBackground));
+                        const hasVisibleBgLayer = Boolean(bgObj && !bgObj.hidden && bgObj.visible !== false);
+                        return hasVisibleBgLayer && canvasBgOption !== 'transparent' ? 'none' : undefined;
+                      })(),
                       boxShadow: '0 8px 32px rgba(0, 0, 0, 0.08)',
                       pointerEvents: 'auto',
                     }}
@@ -15285,56 +16377,101 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                     {/* SVG ClipPaths and Style Gradients */}
                     <svg style={{ position: 'absolute', width: 0, height: 0, pointerEvents: 'none' }} aria-hidden="true">
                       <defs>
-                        {layers.map((l) => (
+                        {layers.map((l, idx) => {
+                          const baseShape =
+                            l.clippingMask && idx > 0
+                              ? layers.slice(0, idx).reverse().find((x) => !x.clippingMask)
+                              : null;
+                          const clipShape = l.clippingMask ? baseShape : l;
+                          const clipTx = l.clippingMask && baseShape ? (baseShape.x || 0) - (l.x || 0) : (l.x || 0);
+                          const clipTy = l.clippingMask && baseShape ? (baseShape.y || 0) - (l.y || 0) : (l.y || 0);
+                          const clipScaleSuffix =
+                            clipShape?.shapeType === 'custom-path' && clipShape.pathWidth > 0 && clipShape.pathHeight > 0
+                              ? ` scale(${(clipShape.width || clipShape.pathWidth) / clipShape.pathWidth}, ${(clipShape.height || clipShape.pathHeight) / clipShape.pathHeight})`
+                              : '';
+                          return (
                           <g key={`styles-defs-${l.id}`}>
-                            {l.type === 'shape' && (
+                            {clipShape && clipShape.type === 'shape' && (
                               <clipPath id={`clip-${l.id}`} clipPathUnits="userSpaceOnUse">
-                                {l.shapeType === 'rect' && <rect x={l.x || 0} y={l.y || 0} width={l.width || 100} height={l.height || 100} />}
-                                {l.shapeType === 'rounded-rect' && <rect x={l.x || 0} y={l.y || 0} width={l.width || 100} height={l.height || 100} rx={l.borderRadius || 16} />}
-                                {l.shapeType === 'circle' && <circle cx={(l.x || 0) + (l.width || 100) / 2} cy={(l.y || 0) + (l.height || 100) / 2} r={Math.min(l.width || 100, l.height || 100) / 2} />}
-                                {l.shapeType === 'ellipse' && <ellipse cx={(l.x || 0) + (l.width || 100) / 2} cy={(l.y || 0) + (l.height || 100) / 2} rx={(l.width || 100) / 2} ry={(l.height || 100) / 2} />}
-                                {l.shapeType === 'triangle' && <polygon points={`${(l.x || 0) + (l.width || 100) / 2},${l.y || 0} ${(l.x || 0) + (l.width || 100)},${(l.y || 0) + (l.height || 100)} ${l.x || 0},${(l.y || 0) + (l.height || 100)}`} />}
-                                {l.shapeType === 'polygon' && (
+                                {clipShape.shapeType === 'rect' && (
+                                  <rect x={clipTx} y={clipTy} width={clipShape.width || 100} height={clipShape.height || 100} />
+                                )}
+                                {clipShape.shapeType === 'rounded-rect' && (
+                                  <rect
+                                    x={clipTx}
+                                    y={clipTy}
+                                    width={clipShape.width || 100}
+                                    height={clipShape.height || 100}
+                                    rx={clipShape.borderRadius || 16}
+                                  />
+                                )}
+                                {clipShape.shapeType === 'circle' && (
+                                  <circle
+                                    cx={clipTx + (clipShape.width || 100) / 2}
+                                    cy={clipTy + (clipShape.height || 100) / 2}
+                                    r={Math.min(clipShape.width || 100, clipShape.height || 100) / 2}
+                                  />
+                                )}
+                                {clipShape.shapeType === 'ellipse' && (
+                                  <ellipse
+                                    cx={clipTx + (clipShape.width || 100) / 2}
+                                    cy={clipTy + (clipShape.height || 100) / 2}
+                                    rx={(clipShape.width || 100) / 2}
+                                    ry={(clipShape.height || 100) / 2}
+                                  />
+                                )}
+                                {clipShape.shapeType === 'triangle' && (
+                                  <polygon
+                                    points={`${clipTx + (clipShape.width || 100) / 2},${clipTy} ${clipTx + (clipShape.width || 100)},${clipTy + (clipShape.height || 100)} ${clipTx},${clipTy + (clipShape.height || 100)}`}
+                                  />
+                                )}
+                                {clipShape.shapeType === 'polygon' && (
                                   <path
                                     d={
                                       buildPolygonGeometry(
-                                        l.width || 100,
-                                        l.height || 100,
-                                        l.sides ?? l.polygonSides ?? 6,
-                                        l.cornerRadius ?? 0,
-                                        l.x || 0,
-                                        l.y || 0
+                                        clipShape.width || 100,
+                                        clipShape.height || 100,
+                                        clipShape.sides ?? clipShape.polygonSides ?? 6,
+                                        clipShape.cornerRadius ?? 0,
+                                        clipTx,
+                                        clipTy
                                       ).pathData
                                     }
                                   />
                                 )}
-                                {l.shapeType === 'star' && (
+                                {clipShape.shapeType === 'star' && (
                                   <polygon
                                     points={
                                       buildStarGeometry(
-                                        l.width || 100,
-                                        l.height || 100,
-                                        l.starPoints ?? 5,
-                                        l.innerRadius ?? 45,
-                                        l.outerRadius ?? 100,
-                                        l.x || 0,
-                                        l.y || 0
+                                        clipShape.width || 100,
+                                        clipShape.height || 100,
+                                        clipShape.starPoints ?? 5,
+                                        clipShape.innerRadius ?? 45,
+                                        clipShape.outerRadius ?? 100,
+                                        clipTx,
+                                        clipTy
                                       ).pointsAttr
                                     }
                                   />
                                 )}
-                                {l.shapeType === 'custom-shape' && (
+                                {clipShape.shapeType === 'custom-shape' && (
                                   <path
                                     d={scaleNormalizedSvgPath(
-                                      l.customPathTemplate || getCustomShapePreset(l.customShapeId).pathTemplate,
-                                      l.width || 100,
-                                      l.height || 100,
-                                      l.x || 0,
-                                      l.y || 0
+                                      clipShape.customPathTemplate || getCustomShapePreset(clipShape.customShapeId).pathTemplate,
+                                      clipShape.width || 100,
+                                      clipShape.height || 100,
+                                      clipTx,
+                                      clipTy
                                     )}
                                   />
                                 )}
-                                {l.shapeType === 'custom-path' && l.pathData && <path d={l.pathData} transform={`translate(${l.x || 0}, ${l.y || 0})`} />}
+                                {clipShape.shapeType === 'custom-path' &&
+                                  (clipShape.pathData || (Array.isArray(clipShape.points) && clipShape.points.length >= 2)) && (
+                                    <path
+                                      d={clipShape.pathData || generateSvgPath(clipShape.points, clipShape.closed !== false)}
+                                      transform={`translate(${clipTx}, ${clipTy})${clipScaleSuffix}`}
+                                    />
+                                  )}
                               </clipPath>
                             )}
                             {l.styles?.gradientOverlay?.enabled && (
@@ -15347,7 +16484,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               </linearGradient>
                             )}
                           </g>
-                        ))}
+                          );
+                        })}
                       </defs>
                     </svg>
                     <LayerStyleSvgDefs layers={layers} />
@@ -15392,8 +16530,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                             WebkitMaskImage: layer.mask?.enabled && layer.mask.dataUrl ? `url(${layer.mask.dataUrl})` : undefined,
                             maskSize: '100% 100%',
                             WebkitMaskSize: '100% 100%',
-                            clipPath: layer.clippingMask && baseClipLayer ? `url(#clip-${baseClipLayer.id})` : undefined,
-                            WebkitClipPath: layer.clippingMask && baseClipLayer ? `url(#clip-${baseClipLayer.id})` : undefined,
+                            clipPath: layer.clippingMask && baseClipLayer ? `url(#clip-${layer.id})` : undefined,
+                            WebkitClipPath: layer.clippingMask && baseClipLayer ? `url(#clip-${layer.id})` : undefined,
                             cursor: (activeTab === 'erase' || activeTool === 'eraser' || activeTool === 'background-eraser')
                               ? 'none'
                               : (activeTool === 'magic-eraser' || activeTool === 'fill' || activeTool === 'gradient')
@@ -15588,7 +16726,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                 layer.strikethrough ||
                                 (layer.horizontalScale && layer.horizontalScale !== 100) ||
                                 (layer.verticalScale && layer.verticalScale !== 100) ||
-                                (layer.baselineShift && layer.baselineShift !== 0)
+                                (layer.baselineShift && layer.baselineShift !== 0) ||
+                                Boolean(layer.extrusion3D?.enabled)
                               );
                               if (tMode === 'vertical' || tMode === 'path' || tMode === 'shape' || hasWarp || hasAdv) {
                                 return (
@@ -15612,6 +16751,34 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   />
                                 );
                               }
+                              if (hasRichTextFormatting(layer)) {
+                                return editingTextLayerId === layer.id ? (
+                                  <RichTextEditable
+                                    layer={layer}
+                                    selectionRef={textSelectionRef}
+                                    onSelectionChange={setTextSelection}
+                                    onChangeText={(val) =>
+                                      handleUpdateLayer(layer.id, {
+                                        text: val,
+                                        name: val.trim() ? val.slice(0, 30) : 'Text Layer',
+                                      })
+                                    }
+                                    onFinishEdit={() => finishEditingText(layer.id)}
+                                    onCancelEdit={() => cancelEditingText(layer.id)}
+                                    editorRef={textEditorRef}
+                                    className={styles.inlineEditTextarea}
+                                  />
+                                ) : (
+                                  <RichTextDisplay
+                                    layer={layer}
+                                    className={styles.stageTextContent}
+                                    onDoubleClick={(e) => {
+                                      e.stopPropagation();
+                                      startEditingText(layer.id, e);
+                                    }}
+                                  />
+                                );
+                              }
                               return editingTextLayerId === layer.id ? (
                                 <textarea
                                   ref={(el) => {
@@ -15626,11 +16793,29 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   onChange={inlineTranslit.handleChangeWithTransliteration}
                                   onCompositionStart={inlineTranslit.handleCompositionStart}
                                   onCompositionEnd={inlineTranslit.handleCompositionEnd}
-                                  onSelect={inlineTranslit.handleSelectOrClickCaret}
+                                  onSelect={(e) => {
+                                    const sel = { start: e.target.selectionStart ?? 0, end: e.target.selectionEnd ?? 0 };
+                                    textSelectionRef.current = sel;
+                                    setTextSelection(sel);
+                                    inlineTranslit.handleSelectOrClickCaret(e);
+                                  }}
+                                  onKeyUp={(e) => {
+                                    const sel = { start: e.target.selectionStart ?? 0, end: e.target.selectionEnd ?? 0 };
+                                    textSelectionRef.current = sel;
+                                    setTextSelection(sel);
+                                  }}
+                                  onMouseUp={(e) => {
+                                    const sel = { start: e.target.selectionStart ?? 0, end: e.target.selectionEnd ?? 0 };
+                                    textSelectionRef.current = sel;
+                                    setTextSelection(sel);
+                                  }}
                                   onMouseDown={(e) => e.stopPropagation()}
                                   onPointerDown={(e) => e.stopPropagation()}
                                   onClick={(e) => {
                                     e.stopPropagation();
+                                    const sel = { start: e.target.selectionStart ?? 0, end: e.target.selectionEnd ?? 0 };
+                                    textSelectionRef.current = sel;
+                                    setTextSelection(sel);
                                     inlineTranslit.handleSelectOrClickCaret(e);
                                   }}
                                   onBlur={(e) => {
@@ -15643,6 +16828,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                       rel &&
                                       (rel.closest('[data-testid="contextual-toolbar"]') ||
                                         rel.closest('[data-testid="properties-panel"]') ||
+                                        rel.closest('[data-testid="font-settings-modal"]') ||
+                                        rel.closest('[data-testid="text-styles-modal"]') ||
                                         rel.closest('[data-testid="transliteration-popup"]') ||
                                         rel.closest('[class*="contextualToolbar"]') ||
                                         rel.closest('[class*="propertiesPanel"]'))
@@ -15700,10 +16887,10 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                     overflow: 'hidden',
                                     boxSizing: 'border-box',
                                     outline: 'none',
-                                    border: '1px dashed rgba(59, 130, 246, 0.85)',
+                                    border: 'none',
                                     boxShadow: 'none',
                                     borderRadius: 0,
-                                    padding: '4px',
+                                    padding: '2px',
                                     margin: 0,
                                     caretColor: layer.styles?.colorOverlay?.enabled ? layer.styles.colorOverlay.color : (layer.color || '#000000'),
                                   }}
@@ -15769,7 +16956,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                           left: activeTextDraft.x ?? 0,
                           top: activeTextDraft.y ?? 0,
                           width: activeTextDraft.width ?? 200,
-                          minHeight: activeTextDraft.height ?? 40,
+                          height: activeTextDraft.height ?? 40,
                           border: 'none',
                           borderRadius: 0,
                           boxShadow: 'none',
@@ -15828,6 +17015,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               rel &&
                               (rel.closest('[data-testid="contextual-toolbar"]') ||
                                 rel.closest('[data-testid="properties-panel"]') ||
+                                rel.closest('[data-testid="font-settings-modal"]') ||
+                                rel.closest('[data-testid="text-styles-modal"]') ||
                                 rel.closest('[data-testid="transliteration-popup"]') ||
                                 rel.closest('[class*="contextualToolbar"]') ||
                                 rel.closest('[class*="propertiesPanel"]'))
@@ -15893,7 +17082,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                             borderRadius: 0,
                             resize: 'none',
                             margin: 0,
-                            padding: '4px',
+                            padding: '2px',
                             caretColor: activeTextDraft.color || '#000000',
                           }}
                         />
@@ -15974,17 +17163,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
                         {/* Bounding Guide Box */}
                         <div className={styles.shapePreviewBoundingBox} />
-
-                        {/* Live Dimensions Tooltip */}
-                        <div className={styles.shapeDimensionBadge} data-shape-dimension-badge="true">
-                          {Math.round(drawingShapePreview.width)} × {Math.round(drawingShapePreview.height)} px
-                          {drawingShapePreview.shiftKey
-                            ? drawingShapePreview.shapeType === 'line' || drawingShapePreview.shapeType === 'arrow'
-                              ? ' (45°)'
-                              : ' (1:1)'
-                            : ''}
-                          {drawingShapePreview.altKey ? ' (Center)' : ''}
-                        </div>
                       </div>
                     )}
                   </div>
@@ -16112,6 +17290,15 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                         )
                         .map((layer) => {
                           const isEditingThisText = editingTextLayerId === layer.id;
+                          const tightBox =
+                            layer.id === 'background'
+                              ? {
+                                  left: layer.x ?? 0,
+                                  top: layer.y ?? 0,
+                                  width: layer.width ?? displayWidth,
+                                  height: layer.height ?? displayHeight,
+                                }
+                              : getLayerTightDisplayBox(layer, layerAlphaCache);
                           return (
                             <div
                               key={`transform-${layer.id}`}
@@ -16120,10 +17307,10 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               className={styles.stageTransformBox}
                               style={{
                                 position: 'absolute',
-                                left: layer.x ?? 0,
-                                top: layer.y ?? 0,
-                                width: layer.width ?? displayWidth,
-                                height: layer.height ?? displayHeight,
+                                left: tightBox.left,
+                                top: tightBox.top,
+                                width: tightBox.width,
+                                height: tightBox.height,
                                 transform:
                                   activeTab === 'rotate' && layer.id === 'background'
                                     ? `rotate(${rotateAngle}deg) scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1})`
@@ -16183,6 +17370,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-nw');
                                 }}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onTouchStart={(e) => e.stopPropagation()}
                                 title="Resize Top-Left"
                               />
                               <div
@@ -16193,6 +17382,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-n');
                                 }}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onTouchStart={(e) => e.stopPropagation()}
                                 title="Resize Top"
                               />
                               <div
@@ -16203,6 +17394,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-ne');
                                 }}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onTouchStart={(e) => e.stopPropagation()}
                                 title="Resize Top-Right"
                               />
                               <div
@@ -16213,6 +17406,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-e');
                                 }}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onTouchStart={(e) => e.stopPropagation()}
                                 title="Adjust Box Width (Right)"
                               />
                               <div
@@ -16223,6 +17418,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-se');
                                 }}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onTouchStart={(e) => e.stopPropagation()}
                                 title="Resize Bottom-Right"
                               />
                               <div
@@ -16233,6 +17430,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-s');
                                 }}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onTouchStart={(e) => e.stopPropagation()}
                                 title="Resize Bottom"
                               />
                               <div
@@ -16243,6 +17442,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-sw');
                                 }}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onTouchStart={(e) => e.stopPropagation()}
                                 title="Resize Bottom-Left"
                               />
                               <div
@@ -16253,6 +17454,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   e.stopPropagation();
                                   handleLayerPointerDown(e, layer.id, 'resize-w');
                                 }}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onTouchStart={(e) => e.stopPropagation()}
                                 title="Adjust Box Width (Left)"
                               />
 
@@ -16270,9 +17473,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   data-testid={`layer-rotate-zone-${rz.id}`}
                                   style={{ touchAction: 'none' }}
                                   onPointerDown={(e) => {
-                                    e.stopPropagation();
-                                    handleLayerPointerDown(e, layer.id, 'rotate');
-                                  }}
+                                  e.stopPropagation();
+                                  handleLayerPointerDown(e, layer.id, 'rotate');
+                                }}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onTouchStart={(e) => e.stopPropagation()}
                                   title="Drag near corner to rotate (Hold Shift for 15° steps)"
                                 />
                               ))}
@@ -16286,13 +17491,12 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                         })}
 
                     {/* 2. TEXT TOOL: Dedicated Text Frame & Width Handles (Text Tool Only, for Selected Text Layer) */}
-                    {isTextTool &&
+                    {(isTextTool || editingTextLayerId) &&
                       layers
                         .filter(
                           (l) =>
                             l.type === 'text' &&
-                            (selectedLayerIds.includes(l.id) || l.id === selectedLayerId) &&
-                            editingTextLayerId !== l.id &&
+                            (selectedLayerIds.includes(l.id) || l.id === selectedLayerId || editingTextLayerId === l.id) &&
                             !l.locked &&
                             !l.hidden
                         )
@@ -16310,7 +17514,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               height: layer.height ?? displayHeight,
                               transform: layer.rotation ? `rotate(${layer.rotation}deg)` : 'none',
                               transformOrigin: 'center center',
-                              pointerEvents: activeTool === 'text-mask-h' ? 'none' : 'auto',
+                              pointerEvents: (activeTool === 'text-mask-h' || editingTextLayerId === layer.id) ? 'none' : 'auto',
                               cursor: activeTool === 'text-mask-h' ? 'crosshair' : 'text',
                             }}
                             onMouseDown={(e) => {
@@ -17151,30 +18355,83 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         />
       )}
 
-      {/* Text Warp Floating Dialog Modal */}
+      {/* Text Styles & Warp Floating Gallery Modal */}
       {warpModalLayerId && (
-        <WarpTextModal
+        <TextStylesModal
           isOpen={Boolean(warpModalLayerId)}
-          initialWarp={
-            warpPreviewBackupRef.current ||
-            layers.find((l) => l.id === warpModalLayerId)?.warp
-          }
-          onPreviewWarp={handlePreviewWarp}
-          onApplyWarp={handleApplyWarp}
+          layer={layers.find((l) => l.id === warpModalLayerId)}
+          shapeLayers={layers.filter((l) => l.type === 'shape')}
+          onPreviewStyle={handlePreviewWarp}
+          onApplyStyle={handleApplyWarp}
+          onSelectPathType={handleSelectPathTypeForText}
+          onApplyGroupPreset={handleApplyGroupPreset}
+          onStartCustomPath={handleStartCustomPathForText}
           onCancel={handleCancelWarp}
         />
       )}
 
+      {/* Font Settings Floating Window (Character, Paragraph & Effects) */}
+      {showFontSettingsModal && (activeTextDraft || selectedLayer?.type === 'text') && (() => {
+        const fsTarget = activeTextDraft ? { ...activeTextDraft, id: 'draft', type: 'text' } : selectedLayer;
+        return (
+          <FontSettingsModal
+            isOpen={showFontSettingsModal}
+            layer={fsTarget}
+            textSelection={editingTextLayerId === fsTarget.id ? textSelection : null}
+            onUpdateCharacter={(changes) =>
+              fsTarget.id === 'draft'
+                ? handleUpdateLayer('draft', changes, false)
+                : handleUpdateTextFormatting(changes, false)
+            }
+            onUpdateParagraph={(changes) =>
+              fsTarget.id === 'draft'
+                ? handleUpdateLayer('draft', changes, false)
+                : handleUpdateTextFormatting(changes, true)
+            }
+            onUpdateLayerRaw={(changes, commit = true) => handleUpdateLayer(fsTarget.id, changes, commit)}
+            onClose={() => setShowFontSettingsModal(false)}
+          />
+        );
+      })()}
+
       {/* Save Project As (Photoshop PSD) Dialog Modal */}
+      {saveToast && (
+        <div
+          data-testid="save-status-toast"
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            bottom: 34,
+            right: 20,
+            zIndex: 1200,
+            padding: '7px 14px',
+            borderRadius: 8,
+            background: 'rgba(20, 22, 42, 0.94)',
+            border: '1px solid rgba(168, 85, 247, 0.55)',
+            color: '#f3e8ff',
+            fontSize: '0.78rem',
+            fontWeight: 600,
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+            pointerEvents: 'none',
+          }}
+        >
+          {saveToast.text}
+        </div>
+      )}
+
       <SaveProjectModal
         isOpen={isSaveProjectModalOpen}
         onClose={() => {
           setIsSaveProjectModalOpen(false);
           setPsdSaveError(null);
         }}
-        onSave={executeSavePsd}
+        onSave={(payload) => executeSavePsd(payload, { saveAs: true })}
         defaultFileName={
           documents.find((d) => d.id === activeDocumentId)?.name || 'Untitled-1.psd'
+        }
+        defaultFormat={
+          documentStoreRef.current.get(activeDocumentId)?.fileFormat || 'psd'
         }
         documentStats={{
           width: currentWidth,
@@ -17339,6 +18596,20 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         onClose={() => setIsAssetsOpen(false)}
         onInsertAsset={handleInsertAsset}
         selectedShapeCount={selectedShapeLayers.length}
+      />
+      {/* All Editable Templates Browser Modal (from Top Toolbar) */}
+      <TemplatesModal
+        isOpen={isTemplatesModalOpen}
+        initialMode="templates"
+        onClose={() => setIsTemplatesModalOpen(false)}
+        onOpenEditableTemplate={(tpl) => {
+          handleOpenEditableTemplate(tpl);
+          setIsTemplatesModalOpen(false);
+        }}
+        onSelectTemplate={(config) => {
+          handleCreateBlankCanvas(config);
+          setIsTemplatesModalOpen(false);
+        }}
       />
       {/* Duplicate Layer Into Another Document Modal */}
       <DuplicateIntoModal

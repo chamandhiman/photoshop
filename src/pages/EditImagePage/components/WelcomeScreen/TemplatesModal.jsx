@@ -1,6 +1,7 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import {
   LayoutGrid,
+  Search,
   Camera,
   Video,
   Share2,
@@ -9,8 +10,11 @@ import {
   Smartphone,
   FileImage,
   Sparkles,
+  Crown,
 } from 'lucide-react';
 import { modalStyles, ModalHeader, ModalFooter, useModalBehavior } from '../ModalSystem';
+import { TemplatePreviewThumb, getTemplateThumbBackgroundStyle } from './TemplatePreviewThumb';
+import { EDITABLE_TEMPLATES, TEMPLATE_CATEGORIES } from '../../utils/editableTemplates';
 import styles from './TemplatesModal.module.css';
 
 const TEMPLATES = [
@@ -30,9 +34,25 @@ const TEMPLATES = [
 
 const CATEGORIES = ['All', 'Social Media', 'Web', 'Print', 'Photo'];
 
-export function TemplatesModal({ isOpen, onClose, onSelectTemplate }) {
+export function TemplatesModal({
+  isOpen,
+  initialMode = 'templates',
+  onClose,
+  onSelectTemplate,
+  onOpenEditableTemplate,
+}) {
   const dialogRef = useRef(null);
+  const [mode, setMode] = useState(initialMode);
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setMode(initialMode);
+      setSelectedCategory('All');
+      setSearchQuery('');
+    }
+  }, [isOpen, initialMode]);
 
   useModalBehavior({
     isOpen,
@@ -41,12 +61,37 @@ export function TemplatesModal({ isOpen, onClose, onSelectTemplate }) {
     preventEscapeClose: true,
   });
 
+  const extraSubCategories = useMemo(
+    () => ['Business Card', 'Invitation', 'Certificate', 'YouTube Thumbnail', 'Restaurant Menu', 'Advertisement', 'Event Graphics'],
+    []
+  );
+
+  const filteredSizes = useMemo(() => {
+    if (selectedCategory === 'All') return TEMPLATES;
+    return TEMPLATES.filter((t) => t.category === selectedCategory);
+  }, [selectedCategory]);
+
+  const filteredEditableTemplates = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return EDITABLE_TEMPLATES.filter((t) => {
+      const catMatch =
+        selectedCategory === 'All' ||
+        t.category === selectedCategory ||
+        t.subCategory === selectedCategory;
+      if (!catMatch) return false;
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.category.toLowerCase().includes(q) ||
+        (t.subCategory && t.subCategory.toLowerCase().includes(q)) ||
+        (t.description && t.description.toLowerCase().includes(q))
+      );
+    });
+  }, [selectedCategory, searchQuery]);
+
   if (!isOpen) return null;
 
-  const filtered =
-    selectedCategory === 'All'
-      ? TEMPLATES
-      : TEMPLATES.filter((t) => t.category === selectedCategory);
+  const isTemplateMode = mode === 'templates';
 
   const handleChoose = (tpl) => {
     onSelectTemplate?.({
@@ -75,62 +120,178 @@ export function TemplatesModal({ isOpen, onClose, onSelectTemplate }) {
       >
         <ModalHeader
           icon={LayoutGrid}
-          title="All Canvas Sizes & Templates"
-          subtitle="Select a dimension preset to open a new canvas immediately"
+          title={isTemplateMode ? 'Editable Design Templates' : 'All Canvas Sizes & Presets'}
+          subtitle={
+            isTemplateMode
+              ? 'Multi-layer Photoshop Studio templates — every text, shape & image remains editable'
+              : 'Select a dimension preset to open a new canvas immediately'
+          }
           titleId="templates-modal-title"
           onClose={onClose}
           closeTestId="templates-close-btn"
         />
 
-        <div className={styles.categoryTabs} role="tablist" aria-label="Template Categories">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              role="tab"
-              aria-selected={selectedCategory === cat}
-              className={`${styles.catTabBtn} ${selectedCategory === cat ? styles.catTabBtnActive : ''}`}
-              onClick={() => setSelectedCategory(cat)}
-              data-testid={`templates-cat-${cat.toLowerCase().replace(/\s+/g, '-')}`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-
-        <div className={styles.templatesGridWrap}>
-          <div className={styles.templatesGrid}>
-            {filtered.map((tpl) => {
-              const Icon = tpl.icon;
+        <div className={styles.modalSplitBody}>
+          {/* Left Sidebar: Categories */}
+          <aside className={styles.leftCategorySidebar} aria-label="Template Categories">
+            <div className={styles.sidebarSectionLabel}>Categories</div>
+            {(isTemplateMode ? TEMPLATE_CATEGORIES : CATEGORIES).map((cat) => {
+              const label = cat === 'All' && isTemplateMode ? 'All Templates' : cat;
+              const count = isTemplateMode
+                ? cat === 'All'
+                  ? EDITABLE_TEMPLATES.length
+                  : EDITABLE_TEMPLATES.filter((t) => t.category === cat).length
+                : cat === 'All'
+                  ? TEMPLATES.length
+                  : TEMPLATES.filter((t) => t.category === cat).length;
               return (
                 <button
-                  key={tpl.id}
+                  key={cat}
                   type="button"
-                  className={styles.templateCard}
-                  onClick={() => handleChoose(tpl)}
-                  data-testid={`template-item-${tpl.id}`}
+                  className={`${styles.sidebarCatBtn} ${selectedCategory === cat ? styles.sidebarCatBtnActive : ''}`}
+                  onClick={() => setSelectedCategory(cat)}
+                  data-testid={`templates-cat-${cat.toLowerCase().replace(/\s+/g, '-')}`}
                 >
-                  <div className={styles.tplCardTop}>
-                    <div
-                      className={styles.tplIconCircle}
-                      style={{ color: tpl.color, borderColor: `${tpl.color}33`, background: `${tpl.color}18` }}
-                    >
-                      <Icon size={17} />
-                    </div>
-                    <span className={styles.tplAspect}>{tpl.aspect}</span>
-                  </div>
-                  <div className={styles.tplName}>{tpl.name}</div>
-                  <div className={styles.tplDims}>
-                    {tpl.w} × {tpl.h} px • {tpl.dpi} DPI
-                  </div>
-                  <div className={styles.tplDesc}>{tpl.desc}</div>
+                  <span>{label}</span>
+                  <span className={styles.sidebarCatCount}>{count}</span>
                 </button>
               );
             })}
+
+            {isTemplateMode && (
+              <>
+                <div className={styles.sidebarSectionLabel} style={{ marginTop: 10 }}>Specialty</div>
+                {extraSubCategories.map((sub) => {
+                  const count = EDITABLE_TEMPLATES.filter((t) => t.subCategory === sub).length;
+                  return (
+                    <button
+                      key={sub}
+                      type="button"
+                      className={`${styles.sidebarCatBtn} ${selectedCategory === sub ? styles.sidebarCatBtnActive : ''}`}
+                      onClick={() => setSelectedCategory(sub)}
+                      data-testid={`templates-cat-${sub.toLowerCase().replace(/\s+/g, '-')}`}
+                    >
+                      <span>{sub}</span>
+                      <span className={styles.sidebarCatCount}>{count}</span>
+                    </button>
+                  );
+                })}
+              </>
+            )}
+
+            <div className={styles.sidebarModeSwitch}>
+              <button
+                type="button"
+                className={`${styles.sidebarCatBtn} ${!isTemplateMode ? styles.sidebarCatBtnActive : ''}`}
+                onClick={() => {
+                  setMode(isTemplateMode ? 'sizes' : 'templates');
+                  setSelectedCategory('All');
+                }}
+                data-testid={isTemplateMode ? 'templates-mode-sizes' : 'templates-mode-editable'}
+              >
+                <span>{isTemplateMode ? 'Blank Canvas Sizes' : 'Editable Templates'}</span>
+              </button>
+            </div>
+          </aside>
+
+          {/* Right Pane: Search + Scrollable Grid */}
+          <div className={styles.rightGalleryPane}>
+            {isTemplateMode && (
+              <div className={styles.searchBarRow}>
+                <Search size={15} className={styles.searchIcon} aria-hidden="true" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search templates by name, category or keyword..."
+                  className={styles.searchInput}
+                  data-testid="templates-search-input"
+                />
+              </div>
+            )}
+
+            <div className={styles.templatesGridWrap}>
+              {isTemplateMode ? (
+                filteredEditableTemplates.length === 0 ? (
+                  <div className={styles.emptySearchState}>
+                    No templates matched “{searchQuery}”. Try clearing your search or choosing All Templates.
+                  </div>
+                ) : (
+                  <div className={styles.templatesGrid}>
+                    {filteredEditableTemplates.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        className={styles.templateCard}
+                        onClick={() => onOpenEditableTemplate?.(tpl)}
+                        data-testid={`editable-template-item-${tpl.id}`}
+                      >
+                        <div className={styles.tplThumbPreview} style={getTemplateThumbBackgroundStyle(tpl)}>
+                          <TemplatePreviewThumb template={tpl} className={styles.tplThumbSvg} />
+                          {tpl.isPremium && (
+                            <span
+                              className={styles.tplPremiumCrown}
+                              title="Premium Template (Free during launch)"
+                              data-testid={`modal-template-premium-badge-${tpl.id}`}
+                            >
+                              <Crown size={11} strokeWidth={2.2} aria-hidden="true" />
+                            </span>
+                          )}
+                          <span className={styles.tplAspectBadge}>{tpl.layers.length + 1} layers</span>
+                        </div>
+                        <div className={styles.tplName}>{tpl.name}</div>
+                        <div className={styles.tplDims}>
+                          {tpl.subCategory || tpl.category} • {tpl.width} × {tpl.height} px
+                        </div>
+                        <div className={styles.tplDesc}>{tpl.description}</div>
+                      </button>
+                    ))}
+                  </div>
+                )
+              ) : (
+                <div className={styles.templatesGrid}>
+                  {filteredSizes.map((tpl) => {
+                    const Icon = tpl.icon;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        className={styles.templateCard}
+                        onClick={() => handleChoose(tpl)}
+                        data-testid={`template-item-${tpl.id}`}
+                      >
+                        <div className={styles.tplCardTop}>
+                          <div
+                            className={styles.tplIconCircle}
+                            style={{ color: tpl.color, borderColor: `${tpl.color}33`, background: `${tpl.color}18` }}
+                          >
+                            <Icon size={17} />
+                          </div>
+                          <span className={styles.tplAspect}>{tpl.aspect}</span>
+                        </div>
+                        <div className={styles.tplName}>{tpl.name}</div>
+                        <div className={styles.tplDims}>
+                          {tpl.w} × {tpl.h} px • {tpl.dpi} DPI
+                        </div>
+                        <div className={styles.tplDesc}>{tpl.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        <ModalFooter leftContent={<span>{filtered.length} presets available</span>}>
+        <ModalFooter
+          leftContent={
+            <span>
+              {isTemplateMode
+                ? `${filteredEditableTemplates.length} editable templates available`
+                : `${filteredSizes.length} presets available`}
+            </span>
+          }
+        >
           <button
             type="button"
             className={modalStyles.btnSecondary}

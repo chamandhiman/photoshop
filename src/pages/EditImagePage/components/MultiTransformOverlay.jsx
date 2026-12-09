@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Layers } from 'lucide-react';
+import { getCombinedLayersWorldBounds } from '../utils/layerBounds';
 import styles from './MultiTransformOverlay.module.css';
 
 export function MultiTransformOverlay({
@@ -18,11 +19,12 @@ export function MultiTransformOverlay({
 
   const effZoom = zoom || 1;
 
-  // Compute combined bounding box from all active layers
-  const minX = Math.min(...layers.map((l) => l.x ?? 0));
-  const minY = Math.min(...layers.map((l) => l.y ?? 0));
-  const maxX = Math.max(...layers.map((l) => (l.x ?? 0) + (l.width ?? 100)));
-  const maxY = Math.max(...layers.map((l) => (l.y ?? 0) + (l.height ?? 100)));
+  // Compute tight combined bounding box from all active visible layers
+  const combined = getCombinedLayersWorldBounds(layers);
+  const minX = combined ? combined.minX : Math.min(...layers.map((l) => l.x ?? 0));
+  const minY = combined ? combined.minY : Math.min(...layers.map((l) => l.y ?? 0));
+  const maxX = combined ? combined.maxX : Math.max(...layers.map((l) => (l.x ?? 0) + (l.width ?? 100)));
+  const maxY = combined ? combined.maxY : Math.max(...layers.map((l) => (l.y ?? 0) + (l.height ?? 100)));
   const boxW = Math.max(10, maxX - minX);
   const boxH = Math.max(10, maxY - minY);
 

@@ -121,6 +121,9 @@ export function ApplicationMenuBar({
   onToggleGuides,
   onSelectSidePanelTab,
   onToggleAssets,
+  isAssetsOpen = false,
+  onOpenTemplates,
+  isTemplatesOpen = false,
   // Rotation / Transform callbacks
   onFreeTransform,
   onRotate90CW,
@@ -1318,105 +1321,8 @@ export function ApplicationMenuBar({
                   </div>
                   <span className={styles.shortcutBadge}>Ctrl+;</span>
                 </button>
-              </div>
-            )}
-          </div>
-
-          {/* WINDOW MENU */}
-          <div className={styles.menuItemContainer}>
-            <button
-              type="button"
-              className={`${styles.menuButton} ${activeMenu === 'window' ? styles.menuButtonActive : ''}`}
-              onClick={() => handleToggleMenu('window')}
-              data-testid="menu-btn-window"
-              aria-expanded={activeMenu === 'window'}
-            >
-              <span>Window</span>
-              <ChevronDown size={11} className={styles.menuChevron} />
-            </button>
-
-            {activeMenu === 'window' && (
-              <div className={styles.dropdownPopover} role="menu" data-testid="dropdown-menu-window">
-                <button
-                  type="button"
-                  className={styles.dropdownItem}
-                  onClick={() => handleItemClick(() => onSelectSidePanelTab?.('properties'))}
-                  data-testid="menu-window-properties"
-                >
-                  <span>Properties</span>
-                </button>
-                <button
-                  type="button"
-                  className={styles.dropdownItem}
-                  onClick={() => handleItemClick(() => onSelectSidePanelTab?.('layers'))}
-                  data-testid="menu-window-layers"
-                >
-                  <span>Layers</span>
-                </button>
-                <button
-                  type="button"
-                  className={styles.dropdownItem}
-                  onClick={() => handleItemClick(() => onSelectSidePanelTab?.('history'))}
-                  data-testid="menu-window-history"
-                >
-                  <span>History</span>
-                </button>
-                <button
-                  type="button"
-                  className={styles.dropdownItem}
-                  onClick={() => handleItemClick(() => onToggleAssets?.())}
-                  data-testid="menu-window-assets"
-                >
-                  <span>Assets Library</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* MORE MENU (Type & Help) */}
-          <div className={styles.menuItemContainer}>
-            <button
-              type="button"
-              className={`${styles.menuButton} ${activeMenu === 'more' ? styles.menuButtonActive : ''}`}
-              onClick={() => handleToggleMenu('more')}
-              data-testid="menu-btn-more"
-              aria-expanded={activeMenu === 'more'}
-            >
-              <span>More</span>
-              <ChevronDown size={11} className={styles.menuChevron} />
-            </button>
-
-            {activeMenu === 'more' && (
-              <div className={styles.dropdownPopover} role="menu" data-testid="dropdown-menu-more">
-                <div className={styles.subCategoryHeader} data-category-header="true">Type</div>
-                <button
-                  type="button"
-                  className={styles.dropdownItem}
-                  disabled={!hasImage}
-                  onClick={() => handleItemClick(() => onToolSelect?.('text'))}
-                  data-testid="menu-type-tool"
-                >
-                  <div className={styles.itemLabelGroup}>
-                    <Type size={13} className={styles.itemIcon} />
-                    <span>Horizontal Type Tool</span>
-                  </div>
-                  <span className={styles.shortcutBadge}>T</span>
-                </button>
-                <button
-                  type="button"
-                  className={styles.dropdownItem}
-                  disabled={!hasImage}
-                  onClick={() => handleItemClick(onAddTextLayer)}
-                  data-testid="menu-type-add-text"
-                >
-                  <div className={styles.itemLabelGroup}>
-                    <Type size={13} className={styles.itemIcon} />
-                    <span>Add Text Layer</span>
-                  </div>
-                </button>
 
                 <div className={styles.dropdownDivider} />
-                <div className={styles.subCategoryHeader} data-category-header="true">Help</div>
                 <button
                   type="button"
                   className={styles.dropdownItem}
@@ -1431,6 +1337,38 @@ export function ApplicationMenuBar({
                 </button>
               </div>
             )}
+          </div>
+
+          {/* TEMPLATES MENU */}
+          <div className={styles.menuItemContainer}>
+            <button
+              type="button"
+              className={`${styles.menuButton} ${isTemplatesOpen ? styles.menuButtonActive : ''}`}
+              onClick={() => {
+                setActiveMenu(null);
+                onOpenTemplates?.();
+              }}
+              data-testid="menu-btn-templates"
+              aria-expanded={isTemplatesOpen}
+            >
+              <span>Templates</span>
+            </button>
+          </div>
+
+          {/* ASSETS MENU */}
+          <div className={styles.menuItemContainer}>
+            <button
+              type="button"
+              className={`${styles.menuButton} ${isAssetsOpen ? styles.menuButtonActive : ''}`}
+              onClick={() => {
+                setActiveMenu(null);
+                onToggleAssets?.();
+              }}
+              data-testid="menu-btn-assets"
+              aria-expanded={isAssetsOpen}
+            >
+              <span>Assets</span>
+            </button>
           </div>
         </nav>
       </div>
