@@ -7,6 +7,15 @@
 
 export const ROUTES = {
   home: '/',
+  dashboard: '/dashboard',
+  login: '/login',
+  register: '/register',
+  forgotPassword: '/forgot-password',
+  admin: '/admin',
+  adminTemplates: '/admin/templates',
+  adminTemplatesNew: '/admin/templates/new',
+  adminCategories: '/admin/categories',
+  adminAnalytics: '/admin/analytics',
   notFound: '*',
 };
 

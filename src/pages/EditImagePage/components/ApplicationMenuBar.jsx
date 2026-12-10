@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Menu,
   ChevronDown,
@@ -46,7 +46,14 @@ import {
   ChevronRight,
   MoreVertical,
   Plus,
+  User,
+  LogOut,
+  ShieldCheck,
+  LayoutDashboard,
+  Cloud,
 } from 'lucide-react';
+import { useAuth } from '@/auth/AuthContext';
+import { ROUTES } from '@/routes/paths';
 import { FILTER_ITEMS } from './EditorTopBar';
 import { MobileHamburgerMenu, MobileWorkspaceMenu } from './MobileEditorMenus';
 import styles from './ApplicationMenuBar.module.css';
@@ -58,6 +65,9 @@ export function ApplicationMenuBar({
   onOpenFile,
   onSaveProject,
   onSaveProjectAs,
+  onSaveCloudProject,
+  hasCloudProject = false,
+  isSavingCloud = false,
   onExportPsd,
   onExportSvg,
   onOpenExportAs,
@@ -153,8 +163,36 @@ export function ApplicationMenuBar({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileWorkspaceOpen, setMobileWorkspaceOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
   const menuBarRef = useRef(null);
+  const navigate = useNavigate();
+  const { user, profile, role, isAuthenticated, isAdmin, logout } = useAuth();
   const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+  const displayName = (profile?.displayName || user?.displayName || '').trim();
+  const displayEmail = (profile?.email || user?.email || '').trim();
+  const photoURL = profile?.photoURL || user?.photoURL || '';
+  const roleLabel =
+    role === 'admin' ? 'Admin' : role === 'premium' ? 'Premium' : 'User';
+  const avatarInitials = (displayName || displayEmail || 'U')
+    .slice(0, 1)
+    .toUpperCase();
+
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+    setLogoutError('');
+    setIsLoggingOut(true);
+    try {
+      await logout();
+      setActiveMenu(null);
+      navigate(ROUTES.login, { replace: true });
+    } catch (err) {
+      setLogoutError(err?.message || 'Failed to log out. Please try again.');
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
 
   // Close menus on outside click or Escape
   useEffect(() => {
@@ -346,6 +384,41 @@ export function ApplicationMenuBar({
                   </div>
                   <span className={styles.shortcutBadge}>{isMac ? '⇧⌘S' : 'Ctrl+Shift+S'}</span>
                 </button>
+
+                <button
+                  type="button"
+                  className={styles.dropdownItem}
+                  disabled={!hasImage || !isAuthenticated || isSavingCloud}
+                  onClick={() => handleItemClick(() => onSaveCloudProject?.(false))}
+                  title={!isAuthenticated ? 'Sign in to save projects to the cloud' : 'Save project to your cloud workspace'}
+                  data-testid="menu-file-save-cloud"
+                >
+                  <div className={styles.itemLabelGroup}>
+                    <Cloud size={13} className={styles.itemIcon} />
+                    <span>
+                      {isSavingCloud
+                        ? 'Saving to Cloud...'
+                        : hasCloudProject
+                          ? 'Update Cloud Project'
+                          : 'Save to Cloud'}
+                    </span>
+                  </div>
+                </button>
+
+                {isAuthenticated && hasCloudProject && (
+                  <button
+                    type="button"
+                    className={styles.dropdownItem}
+                    disabled={!hasImage || isSavingCloud}
+                    onClick={() => handleItemClick(() => onSaveCloudProject?.(true))}
+                    data-testid="menu-file-save-cloud-new"
+                  >
+                    <div className={styles.itemLabelGroup}>
+                      <Cloud size={13} className={styles.itemIcon} />
+                      <span>Save Cloud Project As New...</span>
+                    </div>
+                  </button>
+                )}
 
                 <div className={styles.dropdownDivider} />
 
@@ -1514,6 +1587,105 @@ export function ApplicationMenuBar({
           <Download size={15} />
           <span>Download</span>
         </button>
+
+        {/* Authenticated User Account Menu */}
+        {isAuthenticated && (
+          <div className={styles.accountMenuContainer}>
+            <button
+              type="button"
+              className={styles.accountAvatarBtn}
+              onClick={() => {
+                setLogoutError('');
+                handleToggleMenu('account');
+              }}
+              title={displayName ? `${displayName} (${displayEmail})` : displayEmail || 'Account'}
+              aria-label="Account menu"
+              aria-expanded={activeMenu === 'account'}
+              data-testid="account-menu-btn"
+            >
+              {photoURL ? (
+                <img src={photoURL} alt={displayName || 'User'} className={styles.accountAvatarImg} />
+              ) : avatarInitials ? (
+                <span>{avatarInitials}</span>
+              ) : (
+                <User size={14} />
+              )}
+            </button>
+
+            {activeMenu === 'account' && (
+              <div
+                className={styles.accountDropdown}
+                role="menu"
+                data-testid="account-menu-dropdown"
+              >
+                <div className={styles.accountHeader}>
+                  {displayName && (
+                    <span className={styles.accountName} data-testid="account-menu-name">
+                      {displayName}
+                    </span>
+                  )}
+                  {displayEmail && (
+                    <span className={styles.accountEmail} data-testid="account-menu-email">
+                      {displayEmail}
+                    </span>
+                  )}
+                  <div className={styles.accountRoleRow}>
+                    <span className={styles.accountRoleBadge} data-testid="account-menu-role">
+                      {roleLabel}
+                    </span>
+                  </div>
+                </div>
+
+                {logoutError && (
+                  <div className={styles.accountError} role="alert" data-testid="account-logout-error">
+                    {logoutError}
+                  </div>
+                )}
+
+                <div className={styles.dropdownDivider} />
+
+                <button
+                  type="button"
+                  className={styles.dropdownItem}
+                  onClick={() => handleItemClick(() => navigate(ROUTES.dashboard))}
+                  data-testid="account-menu-dashboard"
+                >
+                  <div className={styles.itemLabelGroup}>
+                    <LayoutDashboard size={13} className={styles.itemIcon} />
+                    <span>My Dashboard</span>
+                  </div>
+                </button>
+
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className={styles.dropdownItem}
+                    onClick={() => handleItemClick(() => navigate(ROUTES.admin))}
+                    data-testid="account-menu-admin"
+                  >
+                    <div className={styles.itemLabelGroup}>
+                      <ShieldCheck size={13} className={styles.itemIcon} />
+                      <span>Admin Access</span>
+                    </div>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className={styles.dropdownItem}
+                  disabled={isLoggingOut}
+                  onClick={handleLogout}
+                  data-testid="account-menu-logout"
+                >
+                  <div className={styles.itemLabelGroup}>
+                    <LogOut size={13} className={styles.itemIcon} />
+                    <span>{isLoggingOut ? 'Logging out...' : 'Logout'}</span>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* MOBILE-ONLY RIGHT CONTROLS: Dedicated New Document (+) & Three-Dot (⋮) Workspace Menu */}

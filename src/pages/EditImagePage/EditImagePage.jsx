@@ -1,7 +1,9 @@
 import { useState, useRef, useEffect, useCallback, useMemo, Fragment } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, RotateCw } from 'lucide-react';
+import { useAuth } from '@/auth/AuthContext';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { loadCloudProject, saveCloudProject } from '@/services/dashboardService';
 import ToolPageLayout from '@/components/layout/ToolPageLayout';
 import {
   downloadBlob,
@@ -12,6 +14,7 @@ import {
 } from '@/utils/imageProcessor';
 import { consumePendingToolInput } from '@/utils/toolStateBridge';
 import { trackImageUpload, trackImageConvert, trackImageDownload } from '@/utils/analytics';
+import { trackActivityEvent } from '@/utils/firstPartyAnalytics';
 import { isExternalFileDrag, extractFilesFromEvent } from '@/utils/dragDropHelpers';
 import { ApplicationMenuBar } from './components/ApplicationMenuBar';
 import { LeftToolPanel } from './components/LeftToolPanel';
@@ -1212,6 +1215,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   useDocumentTitle('Photoshop Studio — Online Photo & Image Editor', { withSuffix: false });
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user, isAuthenticated } = useAuth();
+  const isSavingCloudRef = useRef(false);
+  const [isSavingCloud, setIsSavingCloud] = useState(false);
   const validTabs = ['resize', 'crop', 'rotate', 'canvas', 'text', 'erase', 'shapes'];
   const initialTab = searchParams.get('tab');
   const [activeTab, setActiveTab] = useState(
@@ -6236,6 +6244,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       setIsBlankModalOpen(false);
 
       trackImageUpload({ tool: 'edit_image', format: 'canvas/blank' });
+      trackActivityEvent({
+        eventType: 'project_created',
+        label: `Blank ${w}x${h}`,
+        path: window.location.pathname,
+      });
     },
     [calculateFitZoom, saveActiveDocumentToStore, loadDocumentFromStore]
   );
@@ -6374,11 +6387,72 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       setActiveDocumentId(docId);
       loadDocumentFromStore(docId);
       loadAllProjectFonts(docLayers);
+      trackActivityEvent({
+        eventType: 'template_opened',
+        label: template.name || template.id || 'Template',
+        path: window.location.pathname,
+      });
       setError('');
       setIsBlankModalOpen(false);
     },
     [calculateFitZoom, saveActiveDocumentToStore, loadDocumentFromStore]
   );
+
+  const handleOpenCloudProject = useCallback(
+    async (cloudProjectId) => {
+      if (!cloudProjectId || !user?.uid) return;
+      try {
+        showSaveToast('Loading cloud project...', 'saving');
+        const docModel = await loadCloudProject(cloudProjectId, user.uid, ({ stage }) => {
+          showSaveToast(`Cloud: ${stage}...`, 'saving');
+        });
+        saveActiveDocumentToStore();
+        documentStoreRef.current.set(docModel.id, docModel);
+        setDocuments((prev) => [
+          ...prev,
+          {
+            id: docModel.id,
+            name: docModel.name,
+            isDirty: false,
+            width: docModel.width,
+            height: docModel.height,
+            layersCount: (docModel.layers || []).length,
+            cloudProjectId: docModel.cloudProjectId,
+          },
+        ]);
+        setActiveDocumentId(docModel.id);
+        loadDocumentFromStore(docModel.id);
+        loadAllProjectFonts(docModel.layers || []);
+        trackActivityEvent({
+          eventType: 'project_opened',
+          label: docModel.name || cloudProjectId,
+          path: window.location.pathname,
+        });
+        setError('');
+        showSaveToast(`Opened • ${docModel.name}`, 'saved');
+      } catch (err) {
+        console.error('[Cloud Open Error]:', err);
+        setError(`Failed to open cloud project: ${err?.message || 'Unknown error'}`);
+      }
+    },
+    [user?.uid, saveActiveDocumentToStore, loadDocumentFromStore, showSaveToast]
+  );
+
+  // Handle template, cloud-project, or new-design launches from /dashboard
+  useEffect(() => {
+    const state = location.state;
+    if (!state) return;
+    if (state.openCloudProjectId) {
+      handleOpenCloudProject(state.openCloudProjectId);
+      navigate(location.pathname, { replace: true, state: null });
+    } else if (state.openTemplate) {
+      handleOpenEditableTemplate(state.openTemplate);
+      navigate(location.pathname, { replace: true, state: null });
+    } else if (state.createNewDesign) {
+      setIsBlankModalOpen(true);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location.state, location.pathname, handleOpenCloudProject, handleOpenEditableTemplate, navigate]);
 
   // Trigger layer image picker
   const handleTriggerAddImageLayer = useCallback(() => {

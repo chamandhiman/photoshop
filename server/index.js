@@ -6,6 +6,21 @@ import FormData from 'form-data';
 import { config } from 'dotenv';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { FieldValue } from 'firebase-admin/firestore';
+
+import {
+  requireAdmin,
+  requireAuth,
+  sanitizeCustomClaims,
+  VALID_ROLES,
+  VALID_SUBSCRIPTION_STATUSES,
+} from './authMiddleware.js';
+import { getAdminAuth, getAdminDb, isAdminSdkConfigured } from './firebaseAdmin.js';
+import { isR2Configured } from './r2Client.js';
+import { createStorageRouter } from './routes/storageRoutes.js';
+import { createAnalyticsRouter } from './routes/analyticsRoutes.js';
+import { createAdminRouter } from './routes/adminRoutes.js';
+import { bootstrapAdminFromEnv } from './adminBootstrap.js';
 
 const app = express();
 const PORT = process.env.AI_API_PORT || 3001;
@@ -40,7 +55,225 @@ app.get('/api/health', (req, res) => {
     status: hasKey ? 'ready' : 'missing-key',
     hasKey,
     keyLength: process.env.AI_IMAGE_API_KEY ? process.env.AI_IMAGE_API_KEY.length : 0,
+    firebaseAdminConfigured: isAdminSdkConfigured(),
+    r2Configured: isR2Configured(),
   });
+});
+
+app.use('/api/storage', createStorageRouter());
+const analyticsRouter = createAnalyticsRouter();
+app.use('/api/analytics', analyticsRouter);
+app.use('/api/admin/analytics', (req, res, next) => {
+  req.url = `/admin${req.url}`;
+  return analyticsRouter(req, res, next);
+});
+app.use('/api/admin', createAdminRouter());
+
+// =============================================================================
+// AUTHENTICATION & SERVER-SIDE ROLE MANAGEMENT ROUTES (PHASE 1)
+// =============================================================================
+
+/**
+ * Ensures the authenticated user has a Firestore profile with server-controlled
+ * role and subscriptionStatus. Never trusts role/subscription fields from req.body.
+ */
+app.post('/api/auth/sync-profile', requireAuth, async (req, res) => {
+  try {
+    const db = getAdminDb();
+    const adminAuth = getAdminAuth();
+    const { uid, email, claims } = req.user;
+
+    const incomingDisplayName =
+      typeof req.body?.displayName === 'string' ? req.body.displayName.trim().slice(0, 120) : '';
+    const incomingPhotoURL =
+      typeof req.body?.photoURL === 'string' ? req.body.photoURL.trim().slice(0, 500) : '';
+
+    if (!db) {
+      return res.json({
+        profile: {
+          uid,
+          email,
+          displayName: incomingDisplayName || req.user.displayName || '',
+          photoURL: incomingPhotoURL || req.user.photoURL || '',
+          role: req.user.role,
+          subscriptionStatus: req.user.subscriptionStatus,
+          createdAt: null,
+          updatedAt: null,
+        },
+      });
+    }
+
+    const userRef = db.collection('users').doc(uid);
+    const snap = await userRef.get();
+
+    if (!snap.exists) {
+      const assignedRole = VALID_ROLES.includes(claims?.role) ? claims.role : 'user';
+      const assignedSubscription = VALID_SUBSCRIPTION_STATUSES.includes(claims?.subscriptionStatus)
+        ? claims.subscriptionStatus
+        : 'free';
+
+      const newProfile = {
+        uid,
+        displayName: incomingDisplayName || req.user.displayName || '',
+        email: email || '',
+        photoURL: incomingPhotoURL || req.user.photoURL || '',
+        role: assignedRole,
+        subscriptionStatus: assignedSubscription,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      await userRef.set(newProfile);
+
+      if (adminAuth && !claims?.role) {
+        const userRecord = await adminAuth.getUser(uid);
+        await adminAuth.setCustomUserClaims(
+          uid,
+          sanitizeCustomClaims(userRecord.customClaims, {
+            role: assignedRole,
+            subscriptionStatus: assignedSubscription,
+          })
+        );
+      }
+
+      const freshSnap = await userRef.get();
+      return res.json({ profile: freshSnap.data() });
+    }
+
+    const existing = snap.data();
+    const authoritativeRole = VALID_ROLES.includes(claims?.role)
+      ? claims.role
+      : VALID_ROLES.includes(existing?.role)
+        ? existing.role
+        : 'user';
+    const authoritativeSubscription = VALID_SUBSCRIPTION_STATUSES.includes(claims?.subscriptionStatus)
+      ? claims.subscriptionStatus
+      : existing?.subscriptionStatus || 'free';
+
+    const updates = {
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    if (incomingDisplayName && incomingDisplayName !== existing?.displayName) {
+      updates.displayName = incomingDisplayName;
+    }
+    if (email && email !== existing?.email) {
+      updates.email = email;
+    }
+    if (incomingPhotoURL && incomingPhotoURL !== existing?.photoURL) {
+      updates.photoURL = incomingPhotoURL;
+    }
+
+    await userRef.update(updates);
+
+    if (adminAuth && claims?.role !== authoritativeRole) {
+      const userRecord = await adminAuth.getUser(uid);
+      await adminAuth.setCustomUserClaims(
+        uid,
+        sanitizeCustomClaims(userRecord.customClaims, {
+          role: authoritativeRole,
+          subscriptionStatus: authoritativeSubscription,
+        })
+      );
+    }
+
+    const updatedSnap = await userRef.get();
+    const updatedData = updatedSnap.data() || {};
+    return res.json({
+      profile: {
+        ...updatedData,
+        role: authoritativeRole,
+        subscriptionStatus: authoritativeSubscription,
+      },
+    });
+  } catch (err) {
+    console.error('[server] /api/auth/sync-profile error:', err?.code, err?.message);
+    if (err?.code === 5 || String(err?.message || '').includes('NOT_FOUND')) {
+      return res.status(503).json({
+        error:
+          'Cloud Firestore database is not created yet in Firebase Console. Create the (default) Firestore database to store user profiles.',
+        code: 'FIRESTORE_NOT_INITIALIZED',
+      });
+    }
+    return res.status(500).json({ error: err?.message || 'Failed to synchronize user profile.' });
+  }
+});
+
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  return res.json({
+    user: {
+      uid: req.user.uid,
+      email: req.user.email,
+      displayName: req.user.displayName,
+      photoURL: req.user.photoURL,
+      role: req.user.role,
+      subscriptionStatus: req.user.subscriptionStatus,
+    },
+  });
+});
+
+app.get('/api/admin/status', requireAuth, requireAdmin, (req, res) => {
+  return res.json({
+    ok: true,
+    uid: req.user.uid,
+    role: req.user.role,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.post('/api/admin/users/:uid/role', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const targetUid = String(req.params.uid || '').trim();
+    const nextRole = req.body?.role;
+    const nextSub = req.body?.subscriptionStatus;
+
+    if (!targetUid) {
+      return res.status(400).json({ error: 'Target user uid is required.' });
+    }
+    if (!VALID_ROLES.includes(nextRole)) {
+      return res.status(400).json({ error: `Invalid role. Must be one of: ${VALID_ROLES.join(', ')}` });
+    }
+    if (nextSub !== undefined && !VALID_SUBSCRIPTION_STATUSES.includes(nextSub)) {
+      return res.status(400).json({
+        error: `Invalid subscriptionStatus. Must be one of: ${VALID_SUBSCRIPTION_STATUSES.join(', ')}`,
+      });
+    }
+
+    const adminAuth = getAdminAuth();
+    const db = getAdminDb();
+    const userRecord = await adminAuth.getUser(targetUid);
+    const prevClaims = userRecord.customClaims || {};
+    const finalSub = nextSub ?? prevClaims.subscriptionStatus ?? 'free';
+
+    await adminAuth.setCustomUserClaims(
+      targetUid,
+      sanitizeCustomClaims(prevClaims, {
+        role: nextRole,
+        subscriptionStatus: finalSub,
+      })
+    );
+
+    if (db) {
+      await db.collection('users').doc(targetUid).set(
+        {
+          uid: targetUid,
+          email: userRecord.email || '',
+          role: nextRole,
+          subscriptionStatus: finalSub,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+
+    return res.json({
+      ok: true,
+      uid: targetUid,
+      role: nextRole,
+      subscriptionStatus: finalSub,
+    });
+  } catch (err) {
+    console.error('[server] /api/admin/users/:uid/role error:', err);
+    return res.status(500).json({ error: err?.message || 'Failed to update user role.' });
+  }
 });
 
 app.post('/api/generative-fill', upload.fields([
@@ -256,4 +489,13 @@ app.post('/api/unsplash/download', async (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`[server] Image Convert API listening on http://localhost:${PORT}`);
+  bootstrapAdminFromEnv()
+    .then((res) => {
+      if (res?.status === 'updated') {
+        console.log(`[server] Admin bootstrap applied for uid=${res.uid}`);
+      }
+    })
+    .catch((err) => {
+      console.warn('[server] Admin bootstrap skipped/failed:', err?.message || err);
+    });
 });

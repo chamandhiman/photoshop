@@ -215,6 +215,8 @@ export function createDocumentModel({
   hasBeenSaved = false,
   lastSavedAt = null,
   saveStatus = 'unsaved',
+  cloudProjectId = null,
+  cloudStoragePath = null,
 }) {
   const docId = id || generateDocId();
   const width =
@@ -329,6 +331,8 @@ export function createDocumentModel({
     hasBeenSaved,
     lastSavedAt,
     saveStatus,
+    cloudProjectId,
+    cloudStoragePath,
     createdAt: Date.now(),
   };
 }

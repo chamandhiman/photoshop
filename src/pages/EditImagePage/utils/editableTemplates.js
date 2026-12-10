@@ -67,6 +67,18 @@ const vecPath = (id, name, x, y, width, height, points, fillColor, strokeColor =
   ...extra,
 });
 
+// Exact 4-point cubic Bezier circle helper for custom-path clipping frames
+const circlePathPoints = (diameter) => {
+  const r = diameter / 2;
+  const k = Math.round(r * 0.5522847498 * 10) / 10;
+  return [
+    { x: r, y: 0, cp1: { x: r - k, y: 0 }, cp2: { x: r + k, y: 0 } },
+    { x: diameter, y: r, cp1: { x: diameter, y: r - k }, cp2: { x: diameter, y: r + k } },
+    { x: r, y: diameter, cp1: { x: r + k, y: diameter }, cp2: { x: r - k, y: diameter } },
+    { x: 0, y: r, cp1: { x: 0, y: r + k }, cp2: { x: 0, y: r - k } },
+  ];
+};
+
 export const EDITABLE_TEMPLATES = [
   ...PREMIUM_LOGO_TEMPLATES,
 
@@ -297,8 +309,149 @@ export const EDITABLE_TEMPLATES = [
   },
 
   // =========================================================================
-  // 3. FLYER TEMPLATES (6 Distinct Print/Promo Flyers)
+  // 3. FLYER TEMPLATES
   // =========================================================================
+  {
+    id: 'premium-travel-escape-flyer',
+    name: 'Premium Travel Escape',
+    category: 'Flyer',
+    width: 1000,
+    height: 1414,
+    dpi: 300,
+    aspect: '1000:1414',
+    description: 'A4 travel agency promotional flyer with curved navy-orange ribbons, clipped circular destination frames & 50% OFF badge',
+    background: { type: 'solid', color: '#f8fafc' },
+    primaryTextLayerId: 'pte-main-heading',
+    layers: [
+      { id: 'pte-background', name: 'Background', type: 'shape', shapeType: 'rect', x: 0, y: 0, width: 1000, height: 1414, fillColor: '#f8fafc', strokeColor: 'transparent', strokeWidth: 0 },
+      { id: 'pte-main-photo', name: 'Main Destination Photo', type: 'image', dataUrl: travelTropicalResort, x: 0, y: 0, width: 1000, height: 675, opacity: 100 },
+      // Top-left deep navy curved panel
+      vecPath('pte-top-navy-panel', 'Top Left Navy Panel', 0, 0, 530, 265, [
+        { x: 0, y: 0 },
+        { x: 530, y: 0, cp2: { x: 468, y: 142 } },
+        { x: 0, y: 265, cp1: { x: 345, y: 232 }, cp2: { x: 145, y: 262 } },
+      ], '#08254f'),
+      // Brand Logo Icon (paper plane) + Brand Name
+      vecPath('pte-brand-logo-icon', 'Brand Logo Icon', 46, 52, 92, 74, [
+        { x: 0, y: 28 },
+        { x: 92, y: 0 },
+        { x: 52, y: 74 },
+        { x: 38, y: 42 },
+      ], '#f97316'),
+      vecPath('pte-brand-logo-fold', 'Brand Logo Fold', 84, 52, 54, 74, [
+        { x: 54, y: 0 },
+        { x: 14, y: 74 },
+        { x: 0, y: 42 },
+      ], '#ea580c'),
+      { id: 'pte-brand-name', name: 'Brand Name', type: 'text', text: 'TravelEdge', fontFamily: 'Montserrat', fontSize: 40, fontWeight: '800', color: '#ffffff', align: 'left', letterSpacing: -0.5, lineHeight: 1.1, x: 152, y: 50, width: 320, height: 48 },
+      { id: 'pte-brand-tagline', name: 'Brand Tagline', type: 'text', text: 'TRAVEL AGENCY', fontFamily: 'Inter', fontSize: 15, fontWeight: '600', color: '#cbd5e1', align: 'left', letterSpacing: 4.5, lineHeight: 1.2, x: 154, y: 98, width: 300, height: 24 },
+      // Orange Curved Ribbon sweeping along right edge to left
+      vecPath('pte-orange-ribbon', 'Orange Curved Ribbon', 0, 0, 1000, 665, [
+        { x: 974, y: 0, cp2: { x: 942, y: 185 } },
+        { x: 635, y: 438, cp1: { x: 825, y: 335 }, cp2: { x: 745, y: 382 } },
+        { x: 0, y: 612, cp1: { x: 405, y: 558 }, cp2: { x: 155, y: 635 } },
+        { x: 0, y: 655 },
+        { x: 695, y: 472, cp1: { x: 195, y: 678 }, cp2: { x: 465, y: 595 } },
+        { x: 1000, y: 192, cp1: { x: 882, y: 368 }, cp2: { x: 982, y: 258 } },
+        { x: 1000, y: 0 },
+      ], '#f97316'),
+      // Navy Curved Ribbon parallel below the orange ribbon
+      vecPath('pte-navy-ribbon', 'Navy Curved Ribbon', 0, 192, 1000, 505, [
+        { x: 1000, y: 0, cp2: { x: 948, y: 104 } },
+        { x: 672, y: 292, cp1: { x: 832, y: 202 }, cp2: { x: 755, y: 246 } },
+        { x: 0, y: 462, cp1: { x: 452, y: 416 }, cp2: { x: 192, y: 482 } },
+        { x: 0, y: 505 },
+        { x: 1000, y: 505 },
+        { x: 1000, y: 122 },
+      ], '#08254f'),
+      // Main White Curve separating upper photo/ribbons from lower content
+      vecPath('pte-main-white-curve', 'Main White Curve', 0, 315, 1000, 1099, [
+        { x: 0, y: 300, cp2: { x: 112, y: 356 } },
+        { x: 382, y: 356, cp1: { x: 222, y: 376 }, cp2: { x: 295, y: 368 } },
+        { x: 1000, y: 0, cp1: { x: 615, y: 325 }, cp2: { x: 872, y: 205 } },
+        { x: 1000, y: 1099 },
+        { x: 0, y: 1099 },
+      ], '#ffffff'),
+      // Circular Photo Frame 1 + Clipped Photo 1 (left, smaller)
+      vecPath('pte-photo-frame-1', 'Circular Photo Frame 1', 218, 392, 286, 286, circlePathPoints(286), '#ffffff', '#ffffff', 18, true, {
+        styles: { dropShadow: { enabled: true, color: '#0f172a', opacity: 0.24, blur: 20, offsetX: 0, offsetY: 8 } },
+      }),
+      { id: 'pte-photo-1', name: 'Circular Photo 1', type: 'image', dataUrl: travelTropicalPalms, x: 218, y: 392, width: 286, height: 286, opacity: 100, clippingMask: true },
+      // Circular Photo Frame 2 + Clipped Photo 2 (right, larger)
+      vecPath('pte-photo-frame-2', 'Circular Photo Frame 2', 514, 290, 380, 380, circlePathPoints(380), '#ffffff', '#ffffff', 20, true, {
+        styles: { dropShadow: { enabled: true, color: '#0f172a', opacity: 0.28, blur: 24, offsetX: 0, offsetY: 10 } },
+      }),
+      { id: 'pte-photo-2', name: 'Circular Photo 2', type: 'image', dataUrl: travelSandyShore, x: 514, y: 290, width: 380, height: 380, opacity: 100, clippingMask: true },
+      // Main Headline ("TRAVEL" with orange-to-navy treatment) + Secondary Heading + Description
+      {
+        id: 'pte-main-heading',
+        name: 'Main Heading',
+        type: 'text',
+        text: 'TRAVEL',
+        fontFamily: 'Montserrat',
+        fontSize: 132,
+        fontWeight: '900',
+        color: '#f97316',
+        align: 'left',
+        letterSpacing: -2,
+        lineHeight: 0.95,
+        x: 52,
+        y: 746,
+        width: 600,
+        height: 132,
+        styles: {
+          gradientOverlay: { enabled: true, angle: 180, color1: '#ff7a00', color2: '#08254f', opacity: 100 },
+        },
+      },
+      { id: 'pte-secondary-heading', name: 'Secondary Heading', type: 'text', text: 'EXPLORE THE WORLD', fontFamily: 'Montserrat', fontSize: 44, fontWeight: '900', color: '#08254f', align: 'left', letterSpacing: 0.5, lineHeight: 1.15, x: 52, y: 892, width: 610, height: 56 },
+      { id: 'pte-description', name: 'Description', type: 'text', text: 'Discover amazing destinations, incredible cultures and unforgettable experiences with our exclusive travel packages.', fontFamily: 'Inter', fontSize: 22, fontWeight: '500', color: '#334155', align: 'left', lineHeight: 1.45, x: 52, y: 970, width: 565, height: 115 },
+      // Offer Badge ("UP TO 50% OFF")
+      {
+        id: 'pte-offer-badge',
+        name: 'Offer Badge',
+        type: 'shape',
+        shapeType: 'circle',
+        x: 668,
+        y: 786,
+        width: 292,
+        height: 292,
+        fillColor: '#08254f',
+        strokeColor: '#ffffff',
+        strokeWidth: 8,
+        styles: { dropShadow: { enabled: true, color: '#0f172a', opacity: 0.22, blur: 18, offsetX: 0, offsetY: 6 } },
+      },
+      { id: 'pte-offer-badge-ring', name: 'Offer Badge Inner Ring', type: 'shape', shapeType: 'circle', x: 684, y: 802, width: 260, height: 260, fillColor: 'transparent', strokeColor: '#64748b', strokeWidth: 2 },
+      { id: 'pte-offer-pill', name: 'Offer Badge Pill', type: 'shape', shapeType: 'rounded-rect', x: 746, y: 836, width: 136, height: 38, borderRadius: 19, fillColor: '#f97316', strokeColor: 'transparent', strokeWidth: 0 },
+      { id: 'pte-offer-upto', name: 'Offer Badge Up To', type: 'text', text: 'UP TO', fontFamily: 'Montserrat', fontSize: 21, fontWeight: '800', color: '#ffffff', align: 'center', letterSpacing: 1.5, x: 746, y: 842, width: 136, height: 28 },
+      { id: 'pte-offer-pct', name: 'Offer Badge Percentage', type: 'text', text: '50%', fontFamily: 'Montserrat', fontSize: 84, fontWeight: '900', color: '#ffffff', align: 'center', letterSpacing: -2, lineHeight: 1, x: 684, y: 882, width: 260, height: 90 },
+      { id: 'pte-offer-off', name: 'Offer Badge Off', type: 'text', text: 'OFF', fontFamily: 'Montserrat', fontSize: 42, fontWeight: '900', color: '#f97316', align: 'center', letterSpacing: 1, lineHeight: 1, x: 714, y: 974, width: 200, height: 48 },
+      // Footer Curved Orange Accent + Dark Navy Footer Shape
+      vecPath('pte-footer-orange', 'Footer Orange Accent', 0, 1172, 706, 242, [
+        { x: 0, y: 24, cp2: { x: 250, y: -10 } },
+        { x: 560, y: 65, cp1: { x: 430, y: 2 }, cp2: { x: 515, y: 32 } },
+        { x: 706, y: 242, cp1: { x: 645, y: 122 }, cp2: { x: 688, y: 186 } },
+        { x: 0, y: 242 },
+      ], '#f97316'),
+      vecPath('pte-footer-shape', 'Footer Shape', 0, 1188, 634, 226, [
+        { x: 0, y: 20, cp2: { x: 225, y: -12 } },
+        { x: 505, y: 62, cp1: { x: 390, y: 2 }, cp2: { x: 465, y: 28 } },
+        { x: 634, y: 226, cp1: { x: 582, y: 118 }, cp2: { x: 622, y: 178 } },
+        { x: 0, y: 226 },
+      ], '#08254f'),
+      // Footer Contact Details
+      { id: 'pte-contact-badge', name: 'Contact Icon Badge', type: 'shape', shapeType: 'circle', x: 56, y: 1230, width: 46, height: 46, fillColor: '#f97316', strokeColor: 'transparent', strokeWidth: 0 },
+      { id: 'pte-contact-heading', name: 'Contact Heading', type: 'text', text: 'CONTACT US', fontFamily: 'Montserrat', fontSize: 30, fontWeight: '800', color: '#ffffff', align: 'left', letterSpacing: 1, lineHeight: 1.15, x: 116, y: 1236, width: 340, height: 38 },
+      { id: 'pte-contact-divider', name: 'Contact Divider', type: 'shape', shapeType: 'rect', x: 56, y: 1288, width: 385, height: 2, fillColor: '#334155', strokeColor: 'transparent', strokeWidth: 0 },
+      { id: 'pte-email', name: 'Email', type: 'text', text: 'yourmail@mail.com', fontFamily: 'Inter', fontSize: 22, fontWeight: '500', color: '#f1f5f9', align: 'left', lineHeight: 1.25, x: 116, y: 1304, width: 380, height: 32 },
+      { id: 'pte-phone', name: 'Phone', type: 'text', text: '+12 356 6789', fontFamily: 'Inter', fontSize: 22, fontWeight: '600', color: '#f1f5f9', align: 'left', lineHeight: 1.25, x: 116, y: 1348, width: 380, height: 32 },
+      // Social Icons Section (bottom right)
+      { id: 'pte-social-divider', name: 'Social Divider', type: 'shape', shapeType: 'rect', x: 722, y: 1236, width: 4, height: 112, fillColor: '#f97316', strokeColor: 'transparent', strokeWidth: 0 },
+      { id: 'pte-social-label', name: 'Follow Us Label', type: 'text', text: 'Follow Us', fontFamily: 'Montserrat', fontSize: 24, fontWeight: '800', color: '#08254f', align: 'left', lineHeight: 1.2, x: 744, y: 1236, width: 200, height: 32 },
+      { id: 'pte-social-icons', name: 'Social Icons', type: 'shape', shapeType: 'circle', x: 744, y: 1286, width: 46, height: 46, fillColor: '#08254f', strokeColor: 'transparent', strokeWidth: 0 },
+      { id: 'pte-social-icon-ig', name: 'Social Icon Instagram', type: 'shape', shapeType: 'rounded-rect', x: 808, y: 1286, width: 46, height: 46, borderRadius: 12, fillColor: 'transparent', strokeColor: '#08254f', strokeWidth: 4 },
+      { id: 'pte-social-icon-fb', name: 'Social Icon Facebook', type: 'shape', shapeType: 'circle', x: 872, y: 1286, width: 46, height: 46, fillColor: '#08254f', strokeColor: 'transparent', strokeWidth: 0 },
+    ],
+  },
   {
     id: 'gourmet-cafe-flyer',
     name: 'Delicious Cafe & Bakery',

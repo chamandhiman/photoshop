@@ -36,6 +36,19 @@ export const env = {
    * Specific URL for LaMa inpainting ONNX model (198.4 MB).
    */
   lamaModelUrl: raw.VITE_LAMA_MODEL_URL ? stripTrailingSlash(raw.VITE_LAMA_MODEL_URL) : '',
+
+  /**
+   * Firebase Web SDK configuration (public client keys only; never put secrets here).
+   */
+  firebase: {
+    apiKey: raw.VITE_FIREBASE_API_KEY ?? '',
+    authDomain: raw.VITE_FIREBASE_AUTH_DOMAIN ?? '',
+    projectId: raw.VITE_FIREBASE_PROJECT_ID ?? '',
+    storageBucket: raw.VITE_FIREBASE_STORAGE_BUCKET ?? '',
+    messagingSenderId: raw.VITE_FIREBASE_MESSAGING_SENDER_ID ?? '',
+    appId: raw.VITE_FIREBASE_APP_ID ?? '',
+    measurementId: raw.VITE_FIREBASE_MEASUREMENT_ID ?? '',
+  },
 };
 
 export default env;
