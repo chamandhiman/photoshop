@@ -192,6 +192,12 @@ export function extractProjectAssets(documentModel) {
         dataUrl: registerDataUrl(copy.mask.dataUrl, `${layerTag}_mask`),
       };
     }
+    if (isPlainObject(copy.imageFill) && typeof copy.imageFill.dataUrl === 'string' && copy.imageFill.dataUrl.startsWith('data:')) {
+      copy.imageFill = {
+        ...copy.imageFill,
+        dataUrl: registerDataUrl(copy.imageFill.dataUrl, `${layerTag}_image_fill`),
+      };
+    }
     return copy;
   });
 
@@ -240,6 +246,12 @@ export function rehydrateProjectAssets(projectData, assetReferences = {}) {
       copy.mask = {
         ...copy.mask,
         dataUrl: resolveRef(copy.mask.dataUrl),
+      };
+    }
+    if (isPlainObject(copy.imageFill) && typeof copy.imageFill.dataUrl === 'string') {
+      copy.imageFill = {
+        ...copy.imageFill,
+        dataUrl: resolveRef(copy.imageFill.dataUrl),
       };
     }
     return copy;

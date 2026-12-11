@@ -126,12 +126,39 @@ export async function resolveProjectThumbnailUrl(project) {
  * versioned project JSON/thumbnail keys so the last committed state is never
  * overwritten before Firestore commits.
  */
+export async function reconcileCloudSave(uid, clientSaveId) {
+  if (!db || !uid || !clientSaveId) return null;
+  try {
+    const q = query(
+      collection(db, 'projects'),
+      where('ownerUid', '==', uid),
+      where('clientSaveId', '==', String(clientSaveId))
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    const d = snap.docs[0];
+    const data = d.data() || {};
+    return {
+      projectId: d.id,
+      name: data.name || 'Untitled Project',
+      storagePath: data.storagePath || '',
+      thumbnailPath: data.thumbnailPath || '',
+      storageProvider: data.storageProvider || DEFAULT_STORAGE_PROVIDER,
+      assetPaths: Array.isArray(data.assetPaths) ? data.assetPaths : [],
+      reconciled: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function saveCloudProject({
   uid,
   documentModel,
   projectName,
   thumbnailBlob = null,
   existingProjectId = null,
+  clientSaveId = null,
   onProgress = null,
 }) {
   if (!db || !uid) {
@@ -148,9 +175,17 @@ export async function saveCloudProject({
     throw new Error('Project name cannot be empty.');
   }
 
-  const isUpdate = Boolean(existingProjectId);
+  let effectiveExistingId = existingProjectId;
+  if (!effectiveExistingId && clientSaveId) {
+    const existingByClientId = await reconcileCloudSave(uid, clientSaveId);
+    if (existingByClientId?.projectId) {
+      effectiveExistingId = existingByClientId.projectId;
+    }
+  }
+
+  const isUpdate = Boolean(effectiveExistingId);
   const projectRef = isUpdate
-    ? doc(db, 'projects', existingProjectId)
+    ? doc(db, 'projects', effectiveExistingId)
     : doc(collection(db, 'projects'));
   const projectId = projectRef.id;
 
@@ -240,6 +275,7 @@ export async function saveCloudProject({
       storagePath: paths.projectJsonPath,
       storageProvider: DEFAULT_STORAGE_PROVIDER,
       assetPaths,
+      ...(clientSaveId ? { clientSaveId: String(clientSaveId) } : {}),
       width: projectData.width,
       height: projectData.height,
       resolution: projectData.resolution,

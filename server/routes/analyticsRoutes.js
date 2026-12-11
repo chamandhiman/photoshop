@@ -159,7 +159,16 @@ export function classifyTrafficSource({ referrer = '', utmSource = '', utmMedium
   return 'Referral';
 }
 
-function extractTrustedLocation(req) {
+function safeDecodeHeader(val) {
+  if (typeof val !== 'string') return '';
+  try {
+    return decodeURIComponent(val.trim());
+  } catch {
+    return val.trim();
+  }
+}
+
+export function extractTrustedLocation(req) {
   const trustVercel = process.env.TRUST_VERCEL_GEO === '1';
   const rawCountry =
     req.headers['cf-ipcountry'] ||
@@ -170,16 +179,39 @@ function extractTrustedLocation(req) {
     (trustVercel ? req.headers['x-vercel-ip-city'] : '') ||
     '';
 
+  const countryTrimmed = typeof rawCountry === 'string' ? rawCountry.trim() : '';
   const country =
-    typeof rawCountry === 'string' && rawCountry.trim() && rawCountry.trim().toUpperCase() !== 'XX'
-      ? rawCountry.trim().slice(0, 64)
+    countryTrimmed && !['XX', 'T1', 'UNKNOWN'].includes(countryTrimmed.toUpperCase())
+      ? countryTrimmed.slice(0, 64)
       : 'Unknown';
+  const cityDecoded = safeDecodeHeader(rawCity);
   const city =
-    typeof rawCity === 'string' && rawCity.trim()
-      ? decodeURIComponent(rawCity.trim()).slice(0, 80)
+    cityDecoded && cityDecoded.toUpperCase() !== 'UNKNOWN'
+      ? cityDecoded.slice(0, 80)
       : 'Unknown';
 
   return { country, city };
+}
+
+const MAX_HEARTBEAT_GAP_MS = 5 * 60 * 1000; // 5 min max active credit per heartbeat
+const MAX_SESSION_DURATION_MS = 2 * 60 * 60 * 1000; // 2h cap per session
+
+export function computeSessionDurationIncrement({
+  prevDurationMs = 0,
+  prevLastActivityAt = 0,
+  now = Date.now(),
+} = {}) {
+  const safePrev = Number.isFinite(Number(prevDurationMs)) && Number(prevDurationMs) > 0
+    ? Math.min(MAX_SESSION_DURATION_MS, Number(prevDurationMs))
+    : 0;
+  const safeLast = Number.isFinite(Number(prevLastActivityAt)) && Number(prevLastActivityAt) > 0
+    ? Number(prevLastActivityAt)
+    : now;
+  const rawGap = Math.max(0, now - safeLast);
+  const activeIncrement = Math.min(rawGap, MAX_HEARTBEAT_GAP_MS);
+  const nextDurationMs = Math.min(MAX_SESSION_DURATION_MS, safePrev + activeIncrement);
+  const deltaDurationMs = Math.max(0, nextDurationMs - safePrev);
+  return { nextDurationMs, deltaDurationMs };
 }
 
 function toDateKey(ts = Date.now()) {
@@ -339,10 +371,16 @@ export function createAnalyticsRouter() {
       const isReturning = !isNewVisitorOverall && Boolean(prevVisitor?.firstVisitAt);
       const isNewSession = !sessionSnap.exists;
 
-      const prevDuration = sessionSnap.exists ? Number(sessionSnap.data()?.durationMs || 0) : 0;
-      const startedAt = sessionSnap.exists ? Number(sessionSnap.data()?.startedAt || now) : now;
-      const nextDuration = Math.max(0, Math.min(4 * 3600_000, now - startedAt));
-      const deltaDuration = Math.max(0, nextDuration - prevDuration);
+      const prevData = sessionSnap.exists ? sessionSnap.data() || {} : {};
+      const prevDuration = Number(prevData.durationMs || 0);
+      const prevLastActivityAt = Number(prevData.lastActivityAt || now);
+      const startedAt = sessionSnap.exists ? Number(prevData.startedAt || now) : now;
+      const { nextDurationMs: nextDuration, deltaDurationMs: deltaDuration } =
+        computeSessionDurationIncrement({
+          prevDurationMs: prevDuration,
+          prevLastActivityAt,
+          now,
+        });
 
       const visitorUpdate = {
         visitorId,
@@ -397,13 +435,18 @@ export function createAnalyticsRouter() {
       };
       if (isNewSession) {
         dailyUpdates.totalSessions = FieldValue.increment(1);
+        dailyUpdates.durationSamples = FieldValue.increment(1);
         dailyUpdates[authedUser ? 'loggedInSessions' : 'guestSessions'] = FieldValue.increment(1);
-        dailyUpdates[`sources.${source}`] = FieldValue.increment(1);
-        dailyUpdates[`devices.${device}`] = FieldValue.increment(1);
-        dailyUpdates[`browsers.${browser}`] = FieldValue.increment(1);
-        dailyUpdates[`os.${os}`] = FieldValue.increment(1);
-        if (country) dailyUpdates[`countries.${country.replace(/[.$/[\]#]/g, '_')}`] = FieldValue.increment(1);
-        if (city) dailyUpdates[`cities.${city.replace(/[.$/[\]#]/g, '_')}`] = FieldValue.increment(1);
+        dailyUpdates.sources = { [source]: FieldValue.increment(1) };
+        dailyUpdates.devices = { [device]: FieldValue.increment(1) };
+        dailyUpdates.browsers = { [browser]: FieldValue.increment(1) };
+        dailyUpdates.os = { [os]: FieldValue.increment(1) };
+        if (country) {
+          dailyUpdates.countries = { [country.replace(/[.$/[\]#]/g, '_')]: FieldValue.increment(1) };
+        }
+        if (city) {
+          dailyUpdates.cities = { [city.replace(/[.$/[\]#]/g, '_')]: FieldValue.increment(1) };
+        }
       }
       if (isNewVisitorToday) {
         dailyUpdates.uniqueVisitors = FieldValue.increment(1);
@@ -415,9 +458,6 @@ export function createAnalyticsRouter() {
       }
       if (deltaDuration > 0) {
         dailyUpdates.totalDurationMs = FieldValue.increment(deltaDuration);
-        if (isNewSession || prevDuration === 0) {
-          dailyUpdates.durationSamples = FieldValue.increment(1);
-        }
       }
       await dailyRef.set(dailyUpdates, { merge: true });
 
@@ -611,6 +651,12 @@ export function createAnalyticsRouter() {
       const totalVisitors = cur.uniqueVisitors + cur.returningVisitors;
       const prevTotalVisitors = prev.uniqueVisitors + prev.returningVisitors;
 
+      const liveUniqueVisitors = new Set();
+      liveSnap.forEach((d) => {
+        const s = d.data() || {};
+        liveUniqueVisitors.add(s.visitorId || d.id);
+      });
+
       return res.json({
         range: { startDate: rangeInfo.startDate, endDate: rangeInfo.endDate },
         kpis: {
@@ -623,7 +669,7 @@ export function createAnalyticsRouter() {
           avgSessionDurationSec: { value: avgDurationSec, changePct: pctChange(avgDurationSec, prevAvgDurationSec) },
           returningVisitors: { value: cur.returningVisitors, changePct: pctChange(cur.returningVisitors, prev.returningVisitors) },
         },
-        liveActiveCount: liveSnap.size,
+        liveActiveCount: liveUniqueVisitors.size,
       });
     } catch (err) {
       console.error('[admin/analytics/overview] error:', err?.message);
@@ -698,10 +744,13 @@ export function createAnalyticsRouter() {
         .where('lastActivityAt', '>=', cutoff)
         .get();
 
-      const activeVisitors = snap.docs
-        .map((d) => {
-          const s = d.data() || {};
-          return {
+      const byVisitor = new Map();
+      snap.docs.forEach((d) => {
+        const s = d.data() || {};
+        const vKey = s.visitorId || d.id;
+        const prev = byVisitor.get(vKey);
+        if (!prev || Number(s.lastActivityAt || 0) > Number(prev.lastActivityAt || 0)) {
+          byVisitor.set(vKey, {
             sessionId: s.sessionId,
             visitorId: s.visitorId,
             visitorType: s.visitorType || 'guest',
@@ -713,9 +762,13 @@ export function createAnalyticsRouter() {
             browser: s.browser || 'Other',
             country: s.country || 'Unknown',
             city: s.city || 'Unknown',
-          };
-        })
-        .sort((a, b) => (b.lastActivityAt || 0) - (a.lastActivityAt || 0));
+          });
+        }
+      });
+
+      const activeVisitors = Array.from(byVisitor.values()).sort(
+        (a, b) => (b.lastActivityAt || 0) - (a.lastActivityAt || 0)
+      );
 
       const loggedInCount = activeVisitors.filter((v) => v.visitorType === 'registered').length;
       const guestCount = activeVisitors.length - loggedInCount;
@@ -723,6 +776,7 @@ export function createAnalyticsRouter() {
       return res.json({
         inactivityThresholdSec: ACTIVE_WINDOW_MS / 1000,
         isEstimate: true,
+        updatedAt: Date.now(),
         activeCount: activeVisitors.length,
         loggedInCount,
         guestCount,
@@ -940,16 +994,25 @@ export function createAnalyticsRouter() {
         .where('date', '<=', rangeInfo.endDate)
         .get();
 
+      const mergeDim = (target, docData, prefix) => {
+        for (const [k, v] of Object.entries(docData[prefix] || {})) {
+          target[k] = (target[k] || 0) + Number(v || 0);
+        }
+        const dotPrefix = `${prefix}.`;
+        for (const [k, v] of Object.entries(docData)) {
+          if (k.startsWith(dotPrefix)) {
+            const subKey = k.slice(dotPrefix.length);
+            target[subKey] = (target[subKey] || 0) + Number(v || 0);
+          }
+        }
+      };
+
       const countries = {};
       const cities = {};
       snap.forEach((doc) => {
         const d = doc.data() || {};
-        for (const [k, v] of Object.entries(d.countries || {})) {
-          countries[k] = (countries[k] || 0) + Number(v || 0);
-        }
-        for (const [k, v] of Object.entries(d.cities || {})) {
-          cities[k] = (cities[k] || 0) + Number(v || 0);
-        }
+        mergeDim(countries, d, 'countries');
+        mergeDim(cities, d, 'cities');
       });
 
       const toSorted = (mapObj) =>
@@ -984,20 +1047,25 @@ export function createAnalyticsRouter() {
       const os = {};
       const sources = {};
 
+      const mergeDim = (target, docData, prefix) => {
+        for (const [k, v] of Object.entries(docData[prefix] || {})) {
+          target[k] = (target[k] || 0) + Number(v || 0);
+        }
+        const dotPrefix = `${prefix}.`;
+        for (const [k, v] of Object.entries(docData)) {
+          if (k.startsWith(dotPrefix)) {
+            const subKey = k.slice(dotPrefix.length);
+            target[subKey] = (target[subKey] || 0) + Number(v || 0);
+          }
+        }
+      };
+
       snap.forEach((doc) => {
         const d = doc.data() || {};
-        for (const [k, v] of Object.entries(d.devices || {})) {
-          devices[k] = (devices[k] || 0) + Number(v || 0);
-        }
-        for (const [k, v] of Object.entries(d.browsers || {})) {
-          browsers[k] = (browsers[k] || 0) + Number(v || 0);
-        }
-        for (const [k, v] of Object.entries(d.os || {})) {
-          os[k] = (os[k] || 0) + Number(v || 0);
-        }
-        for (const [k, v] of Object.entries(d.sources || {})) {
-          sources[k] = (sources[k] || 0) + Number(v || 0);
-        }
+        mergeDim(devices, d, 'devices');
+        mergeDim(browsers, d, 'browsers');
+        mergeDim(os, d, 'os');
+        mergeDim(sources, d, 'sources');
       });
 
       const toSorted = (mapObj) =>

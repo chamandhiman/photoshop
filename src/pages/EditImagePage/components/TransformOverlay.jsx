@@ -627,11 +627,22 @@ export function TransformOverlay({
       )}
 
       {/* 8. Live HUD Tooltip during interaction */}
-      {hudInfo && (
-        <div className={styles.hudTooltip} data-testid="transform-hud-tooltip">
-          {hudInfo}
-        </div>
-      )}
+      {hudInfo && (() => {
+        const invZoom = 1 / Math.max(0.1, effZoom);
+        return (
+          <div
+            className={styles.hudTooltip}
+            data-testid="transform-hud-tooltip"
+            style={{
+              bottom: `${-(14 * invZoom)}px`,
+              transform: `translateX(-50%) scale(${invZoom})`,
+              transformOrigin: 'top center',
+            }}
+          >
+            {hudInfo}
+          </div>
+        );
+      })()}
     </div>
   );
 }

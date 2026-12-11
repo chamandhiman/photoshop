@@ -14,6 +14,8 @@ export const site = {
   description:
     'Professional browser-based Photoshop Studio. Edit photos, work with layers, masks, typography, vector paths, shapes, filters, and PSD files — fast, private, and 100% free.',
   url: env.siteUrl || 'https://photoshop.webtoolocean.com',
+  supportEmail: env.supportEmail || '',
+  legalJurisdiction: env.legalJurisdiction || '',
   locale: 'en',
   themeColor: '#7C3AED',
 };

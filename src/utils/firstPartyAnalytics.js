@@ -50,7 +50,26 @@ export function setAnalyticsConsent(decision) {
 
 export function subscribeAnalyticsConsent(listener) {
   consentListeners.add(listener);
-  return () => consentListeners.delete(listener);
+
+  let handleStorage = null;
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    handleStorage = (event) => {
+      if (event?.key && event.key !== CONSENT_STORAGE_KEY) return;
+      try {
+        listener(getAnalyticsConsent());
+      } catch {
+        // Ignore listener errors
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+  }
+
+  return () => {
+    consentListeners.delete(listener);
+    if (handleStorage && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('storage', handleStorage);
+    }
+  };
 }
 
 export function getOrCreateVisitorId() {

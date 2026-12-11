@@ -16,6 +16,7 @@ import {
 
 import { useAuth } from '@/auth/AuthContext';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { apiRequest } from '@/services/apiClient';
 import TemplatePreviewThumb from '@/pages/EditImagePage/components/WelcomeScreen/TemplatePreviewThumb';
 import {
   EDITABLE_TEMPLATES,
@@ -63,7 +64,7 @@ export function AdminTemplatesPage() {
     async (url, opts = {}) => {
       const token = await getIdToken();
       if (!token) throw new Error('Authentication required.');
-      const res = await fetch(url, {
+      return apiRequest(url, {
         ...opts,
         headers: {
           'Content-Type': 'application/json',
@@ -71,9 +72,6 @@ export function AdminTemplatesPage() {
           ...(opts.headers || {}),
         },
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || `Request failed (${res.status})`);
-      return json;
     },
     [getIdToken]
   );

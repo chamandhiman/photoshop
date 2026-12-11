@@ -13,6 +13,7 @@ import {
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 
 import { auth, db, googleProvider, isFirebaseConfigured } from '@/config/firebase';
+import { apiRequest } from '@/services/apiClient';
 import { trackActivityEvent } from '@/utils/firstPartyAnalytics';
 
 import {
@@ -95,12 +96,9 @@ async function resolveUserProfileFromServerOrStore(
   const claimRole = tokenResult?.claims?.role;
   const claimSubscription = tokenResult?.claims?.subscriptionStatus;
 
-  // 1. Prefer authoritative server sync endpoint
-  let serverReachable = false;
+  // 1. Prefer authoritative server sync endpoint (never auto-retry POST; preserve Firebase session if backend sleeps)
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
-    const res = await fetch('/api/auth/sync-profile', {
+    const data = await apiRequest('/api/auth/sync-profile', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -110,36 +108,21 @@ async function resolveUserProfileFromServerOrStore(
         displayName: displayNameOverride || firebaseUser.displayName || '',
         photoURL: firebaseUser.photoURL || '',
       }),
-      signal: controller.signal,
+      timeoutMs: 8000,
+      retryOnUnavailable: false,
     });
-    clearTimeout(timer);
-
-    // 502/504 from Vite proxy means backend server is not running
-    if (res.status !== 502 && res.status !== 504) {
-      serverReachable = true;
-    }
-
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.profile) {
-        return {
-          ...data.profile,
-          role: normalizeRole(data.profile.role || claimRole || ROLES.USER),
-        };
-      }
-    } else if (serverReachable) {
-      const errBody = await res.json().catch(() => ({}));
-      if (strict) {
-        throw new Error(
-          errBody?.error || `Server profile sync failed (HTTP ${res.status}).`
-        );
-      }
+    if (data?.profile) {
+      return {
+        ...data.profile,
+        role: normalizeRole(data.profile.role || claimRole || ROLES.USER),
+      };
     }
   } catch (err) {
-    if (strict && serverReachable) {
+    const isTransientBackend = Boolean(err?.isBackendUnavailable || err?.isConfigError);
+    if (strict && !isTransientBackend) {
       throw err;
     }
-    // Fall back to Firestore read/write when API server is not running
+    // Fall back to Firestore read/write when backend is sleeping or unavailable
   }
 
   // 2. Fallback: Firestore users/{uid} (protected by Firestore Security Rules)

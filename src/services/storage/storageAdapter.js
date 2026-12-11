@@ -9,6 +9,7 @@ import {
 } from 'firebase/storage';
 
 import { auth, storage as firebaseStorage } from '@/config/firebase';
+import { apiRequest } from '@/services/apiClient';
 
 async function getBearerToken() {
   const currentUser = auth?.currentUser;
@@ -18,21 +19,18 @@ async function getBearerToken() {
   return currentUser.getIdToken();
 }
 
-async function authedJsonFetch(url, payload) {
+async function authedJsonFetch(url, payload, { retryOnUnavailable = false } = {}) {
   const token = await getBearerToken();
-  const res = await fetch(url, {
+  return apiRequest(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(payload),
+    timeoutMs: 30_000,
+    retryOnUnavailable,
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data?.error || `Storage API error (${res.status})`);
-  }
-  return data;
 }
 
 /**
@@ -85,15 +83,13 @@ export const r2BackendAdapter = {
     formData.append('contentType', effectiveType);
     formData.append('file', blob, key.split('/').pop() || 'upload.bin');
 
-    const uploadRes = await fetch('/api/storage/upload', {
+    const uploadData = await apiRequest('/api/storage/upload', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       body: formData,
+      timeoutMs: 60_000,
+      retryOnUnavailable: false,
     });
-    const uploadData = await uploadRes.json().catch(() => ({}));
-    if (!uploadRes.ok) {
-      throw new Error(uploadData?.error || `Upload failed (${uploadRes.status})`);
-    }
     return uploadData;
   },
 
@@ -111,15 +107,15 @@ export const r2BackendAdapter = {
       }
     }
 
-    // 2. Fallback to authenticated proxy download
+    // 2. Fallback to authenticated proxy download (safe GET with backoff retry)
     const token = await getBearerToken();
-    const res = await fetch(`/api/storage/download?key=${encodeURIComponent(key)}`, {
+    const res = await apiRequest(`/api/storage/download?key=${encodeURIComponent(key)}`, {
+      method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
+      timeoutMs: 45_000,
+      retryOnUnavailable: true,
+      parseJson: false,
     });
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}));
-      throw new Error(errBody?.error || `Failed to download "${key}" (${res.status})`);
-    }
     return new Uint8Array(await res.arrayBuffer());
   },
 

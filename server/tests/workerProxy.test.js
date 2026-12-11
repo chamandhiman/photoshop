@@ -39,23 +39,17 @@ test('Worker returns 503 JSON (not 405) when API_ORIGIN is not configured and de
 });
 
 test('Worker forwards POST/GET /api/* with Authorization headers and bodies to Express API_ORIGIN', async () => {
-  let apiOrigin = 'http://127.0.0.1:3001';
-  let childProc = null;
-
-  const existingHealth = await fetch(`${apiOrigin}/api/health`).catch(() => null);
-  if (!existingHealth || !existingHealth.ok) {
-    const testPort = '3099';
-    apiOrigin = `http://127.0.0.1:${testPort}`;
-    childProc = spawn(process.execPath, ['server/index.js'], {
-      cwd: new URL('../../', import.meta.url),
-      env: { ...process.env, AI_API_PORT: testPort },
-      stdio: 'ignore',
-    });
-    for (let i = 0; i < 30; i++) {
-      const h = await fetch(`${apiOrigin}/api/health`).catch(() => null);
-      if (h && h.ok) break;
-      await new Promise((r) => setTimeout(r, 200));
-    }
+  const testPort = '3099';
+  const apiOrigin = `http://127.0.0.1:${testPort}`;
+  const childProc = spawn(process.execPath, ['server/index.js'], {
+    cwd: new URL('../../', import.meta.url),
+    env: { ...process.env, AI_API_PORT: testPort },
+    stdio: 'ignore',
+  });
+  for (let i = 0; i < 40; i++) {
+    const h = await fetch(`${apiOrigin}/api/health`).catch(() => null);
+    if (h && h.ok) break;
+    await new Promise((r) => setTimeout(r, 250));
   }
 
   try {

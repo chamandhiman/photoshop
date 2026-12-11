@@ -67,6 +67,7 @@ import {
 
 import { ALL_FONT_NAMES, loadGoogleFont } from '../utils/googleFonts';
 import { useTransliterationInput } from '../hooks/useTransliterationInput';
+import { DEFAULT_IMAGE_FILL, normalizeImageFill } from '../utils/shapeImageFill';
 import { TransliterationPopup } from './TransliterationPopup';
 import { InputLanguageSelect } from './InputLanguageSelect';
 import { isRtlLanguage } from '../utils/transliterationEngine';
@@ -371,6 +372,8 @@ export function PropertiesPanel({
   selectedLayer,
   selectedLayerId,
   onUpdateLayer,
+  adjustingShapeImageId = null,
+  onToggleAdjustShapeImage,
   onOpenWarpText,
   onDeleteLayer,
   onDuplicateLayer,
@@ -496,6 +499,7 @@ export function PropertiesPanel({
   const textBgColorInputRef = useRef(null);
   const textStrokeColorInputRef = useRef(null);
   const shapeFillInputRef = useRef(null);
+  const shapeImageInputRef = useRef(null);
   const shapeStrokeInputRef = useRef(null);
   const propTextAreaRef = useRef(null);
   const propTranslit = useTransliterationInput({
@@ -2950,39 +2954,375 @@ export function PropertiesPanel({
         </div>
       </div>
 
-      {/* Fill Color (for area shapes) */}
-      {selectedLayer.shapeType !== 'line' && selectedLayer.shapeType !== 'arrow' && (
-        <div className={styles.propertyRow}>
-          <label className={styles.fieldLabel}>Fill Color</label>
-          <div
-            className={styles.colorPickerTrigger}
-            onClick={() => shapeFillInputRef.current?.click()}
-          >
-            <div
-              className={`${styles.colorSwatchPreview} ${selectedLayer.fillColor === 'transparent' ? styles.checkerPattern : ''
-                }`}
-              style={{
-                backgroundColor:
-                  selectedLayer.fillColor !== 'transparent' ? selectedLayer.fillColor : 'transparent',
-              }}
-            />
-            <span className={styles.colorHexCode}>
-              {selectedLayer.fillColor ? selectedLayer.fillColor.toUpperCase() : '#ffffff'}
-            </span>
-            <input
-              ref={shapeFillInputRef}
-              type="color"
-              value={
-                selectedLayer.fillColor && selectedLayer.fillColor !== 'transparent'
-                  ? selectedLayer.fillColor
-                  : '#ffffff'
-              }
-              onChange={(e) => onUpdateLayer(selectedLayer.id, { fillColor: e.target.value }, true)}
-              className={styles.hiddenColorPicker}
-            />
+      {/* Fill (Solid Color, Gradient, Image) for area shapes */}
+      {selectedLayer.shapeType !== 'line' && selectedLayer.shapeType !== 'arrow' && (() => {
+        const activeFillMode =
+          selectedLayer.fillType === 'image'
+            ? 'image'
+            : selectedLayer.fillType === 'gradient' || selectedLayer.styles?.gradientOverlay?.enabled
+              ? 'gradient'
+              : 'solid';
+        const imgFill = normalizeImageFill(selectedLayer.imageFill);
+        const isAdjustingThis = adjustingShapeImageId === selectedLayer.id;
+        const canvasImageLayers = (layers || []).filter(
+          (l) => l && l.id !== selectedLayer.id && (l.type === 'image' || l.type === 'blank') && l.dataUrl
+        );
+
+        const handlePickShapeImageFile = (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+            if (!dataUrl) return;
+            const probe = new Image();
+            probe.onload = () => {
+              onUpdateLayer(
+                selectedLayer.id,
+                {
+                  fillType: 'image',
+                  styles: {
+                    ...(selectedLayer.styles || {}),
+                    gradientOverlay: {
+                      ...(selectedLayer.styles?.gradientOverlay || {}),
+                      enabled: false,
+                    },
+                  },
+                  imageFill: {
+                    ...DEFAULT_IMAGE_FILL,
+                    ...imgFill,
+                    dataUrl,
+                    naturalWidth: probe.naturalWidth || 0,
+                    naturalHeight: probe.naturalHeight || 0,
+                  },
+                },
+                true
+              );
+            };
+            probe.onerror = () => {
+              onUpdateLayer(
+                selectedLayer.id,
+                {
+                  fillType: 'image',
+                  imageFill: { ...DEFAULT_IMAGE_FILL, ...imgFill, dataUrl },
+                },
+                true
+              );
+            };
+            probe.src = dataUrl;
+          };
+          reader.readAsDataURL(file);
+        };
+
+        const setFillMode = (mode) => {
+          if (mode === 'solid') {
+            if (isAdjustingThis) onToggleAdjustShapeImage?.(null);
+            onUpdateLayer(
+              selectedLayer.id,
+              {
+                fillType: 'solid',
+                styles: {
+                  ...(selectedLayer.styles || {}),
+                  gradientOverlay: {
+                    ...(selectedLayer.styles?.gradientOverlay || {}),
+                    enabled: false,
+                  },
+                },
+              },
+              true
+            );
+          } else if (mode === 'gradient') {
+            if (isAdjustingThis) onToggleAdjustShapeImage?.(null);
+            onUpdateLayer(
+              selectedLayer.id,
+              {
+                fillType: 'gradient',
+                styles: {
+                  ...(selectedLayer.styles || {}),
+                  gradientOverlay: {
+                    color1: '#8b5cf6',
+                    color2: '#ec4899',
+                    angle: 90,
+                    opacity: 100,
+                    ...(selectedLayer.styles?.gradientOverlay || {}),
+                    enabled: true,
+                  },
+                },
+              },
+              true
+            );
+          } else if (mode === 'image') {
+            onUpdateLayer(
+              selectedLayer.id,
+              {
+                fillType: 'image',
+                styles: {
+                  ...(selectedLayer.styles || {}),
+                  gradientOverlay: {
+                    ...(selectedLayer.styles?.gradientOverlay || {}),
+                    enabled: false,
+                  },
+                },
+                imageFill: imgFill,
+              },
+              true
+            );
+          }
+        };
+
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className={styles.propertyRow}>
+              <label className={styles.fieldLabel}>Fill</label>
+              <div className={styles.segmentedControl} data-testid="prop-shape-fill-mode">
+                {[
+                  { id: 'solid', label: 'Solid Color' },
+                  { id: 'gradient', label: 'Gradient' },
+                  { id: 'image', label: 'Image' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`${styles.segmentBtn} ${activeFillMode === opt.id ? styles.segmentBtnActive : ''}`}
+                    onClick={() => setFillMode(opt.id)}
+                    data-testid={`prop-shape-fill-mode-${opt.id}`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {activeFillMode === 'solid' && (
+              <div className={styles.propertyRow}>
+                <label className={styles.fieldLabel}>Fill Color</label>
+                <div
+                  className={styles.colorPickerTrigger}
+                  onClick={() => shapeFillInputRef.current?.click()}
+                >
+                  <div
+                    className={`${styles.colorSwatchPreview} ${selectedLayer.fillColor === 'transparent' ? styles.checkerPattern : ''}`}
+                    style={{
+                      backgroundColor:
+                        selectedLayer.fillColor !== 'transparent' ? selectedLayer.fillColor : 'transparent',
+                    }}
+                  />
+                  <span className={styles.colorHexCode}>
+                    {selectedLayer.fillColor ? selectedLayer.fillColor.toUpperCase() : '#ffffff'}
+                  </span>
+                  <input
+                    ref={shapeFillInputRef}
+                    type="color"
+                    value={
+                      selectedLayer.fillColor && selectedLayer.fillColor !== 'transparent'
+                        ? selectedLayer.fillColor
+                        : '#ffffff'
+                    }
+                    onChange={(e) => onUpdateLayer(selectedLayer.id, { fillColor: e.target.value, fillType: 'solid' }, true)}
+                    className={styles.hiddenColorPicker}
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeFillMode === 'gradient' && (() => {
+              const g = selectedLayer.styles?.gradientOverlay || {};
+              const updateGrad = (patch) =>
+                onUpdateLayer(
+                  selectedLayer.id,
+                  {
+                    fillType: 'gradient',
+                    styles: {
+                      ...(selectedLayer.styles || {}),
+                      gradientOverlay: {
+                        color1: '#8b5cf6',
+                        color2: '#ec4899',
+                        angle: 90,
+                        opacity: 100,
+                        ...g,
+                        enabled: true,
+                        ...patch,
+                      },
+                    },
+                  },
+                  true
+                );
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="prop-shape-fill-gradient">
+                  <div className={styles.propertyRow}>
+                    <label className={styles.fieldLabel}>Colors</label>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <input
+                        type="color"
+                        value={g.color1 || '#8b5cf6'}
+                        onChange={(e) => updateGrad({ color1: e.target.value })}
+                        title="Gradient Start"
+                      />
+                      <input
+                        type="color"
+                        value={g.color2 || '#ec4899'}
+                        onChange={(e) => updateGrad({ color2: e.target.value })}
+                        title="Gradient End"
+                      />
+                    </div>
+                  </div>
+                  <div className={styles.sliderFieldGroup}>
+                    <div className={styles.sliderHeader}>
+                      <span className={styles.fieldLabel}>Angle</span>
+                      <span className={styles.sliderValBadge}>{Math.round(g.angle ?? 90)}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="360"
+                      value={g.angle ?? 90}
+                      onChange={(e) => updateGrad({ angle: Number(e.target.value) })}
+                      className={styles.rangeSlider}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+
+            {activeFillMode === 'image' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }} data-testid="prop-shape-fill-image-controls">
+                <input
+                  ref={shapeImageInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePickShapeImageFile}
+                  style={{ display: 'none' }}
+                  data-testid="prop-shape-image-file-input"
+                />
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={styles.secondaryActionBtn || styles.segmentBtn}
+                    onClick={() => shapeImageInputRef.current?.click()}
+                    data-testid="prop-shape-image-replace-btn"
+                  >
+                    {imgFill.dataUrl ? 'Replace Image' : 'Choose Image'}
+                  </button>
+                  {!imgFill.dataUrl && canvasImageLayers.length > 0 && (
+                    <button
+                      type="button"
+                      className={styles.segmentBtn}
+                      onClick={() => {
+                        const srcLayer = canvasImageLayers[canvasImageLayers.length - 1];
+                        onUpdateLayer(
+                          selectedLayer.id,
+                          {
+                            fillType: 'image',
+                            imageFill: {
+                              ...DEFAULT_IMAGE_FILL,
+                              ...imgFill,
+                              dataUrl: srcLayer.dataUrl,
+                              naturalWidth: srcLayer.width || 0,
+                              naturalHeight: srcLayer.height || 0,
+                            },
+                          },
+                          true
+                        );
+                      }}
+                      data-testid="prop-shape-image-use-canvas-btn"
+                    >
+                      Use Canvas Image
+                    </button>
+                  )}
+                </div>
+
+                {imgFill.dataUrl && (
+                  <>
+                    <div className={styles.propertyRow}>
+                      <label className={styles.fieldLabel}>Mode</label>
+                      <div className={styles.segmentedControl}>
+                        <button
+                          type="button"
+                          className={`${styles.segmentBtn} ${imgFill.fitMode === 'fit' ? styles.segmentBtnActive : ''}`}
+                          onClick={() =>
+                            onUpdateLayer(
+                              selectedLayer.id,
+                              { imageFill: { ...imgFill, fitMode: 'fit' } },
+                              true
+                            )
+                          }
+                          data-testid="prop-shape-image-fit-btn"
+                        >
+                          Fit
+                        </button>
+                        <button
+                          type="button"
+                          className={`${styles.segmentBtn} ${imgFill.fitMode === 'fill' ? styles.segmentBtnActive : ''}`}
+                          onClick={() =>
+                            onUpdateLayer(
+                              selectedLayer.id,
+                              { imageFill: { ...imgFill, fitMode: 'fill' } },
+                              true
+                            )
+                          }
+                          data-testid="prop-shape-image-fill-btn"
+                        >
+                          Fill
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className={styles.sliderFieldGroup}>
+                      <div className={styles.sliderHeader}>
+                        <span className={styles.fieldLabel}>Image Scale</span>
+                        <span className={styles.sliderValBadge}>{Math.round(imgFill.scale * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="20"
+                        max="300"
+                        value={Math.round(imgFill.scale * 100)}
+                        onChange={(e) =>
+                          onUpdateLayer(
+                            selectedLayer.id,
+                            { imageFill: { ...imgFill, scale: Number(e.target.value) / 100 } },
+                            true
+                          )
+                        }
+                        className={styles.rangeSlider}
+                        data-testid="prop-shape-image-scale-slider"
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className={`${styles.segmentBtn} ${isAdjustingThis ? styles.segmentBtnActive : ''}`}
+                        onClick={() =>
+                          onToggleAdjustShapeImage?.(isAdjustingThis ? null : selectedLayer.id)
+                        }
+                        data-testid="prop-shape-image-adjust-btn"
+                      >
+                        {isAdjustingThis ? 'Done Adjusting' : 'Adjust Image'}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.segmentBtn}
+                        onClick={() =>
+                          onUpdateLayer(
+                            selectedLayer.id,
+                            { imageFill: { ...imgFill, offsetX: 0, offsetY: 0, scale: 1 } },
+                            true
+                          )
+                        }
+                        data-testid="prop-shape-image-reset-btn"
+                      >
+                        Reset Position
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Advanced Stroke System */}
       <div className={styles.propertyRow}>

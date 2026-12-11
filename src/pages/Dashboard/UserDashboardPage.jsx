@@ -19,12 +19,14 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '@/auth/AuthContext';
+import CloudStatusBadge from '@/components/common/CloudStatusBadge';
 import TemplatePreviewThumb from '@/pages/EditImagePage/components/WelcomeScreen/TemplatePreviewThumb';
 import {
   EDITABLE_TEMPLATES,
   TEMPLATE_CATEGORIES,
 } from '@/pages/EditImagePage/utils/editableTemplates';
 import { ROUTES } from '@/routes/paths';
+import { getCloudConnectionState, subscribeCloudConnection } from '@/services/apiClient';
 import {
   deleteUserProject,
   duplicateUserProject,
@@ -89,6 +91,7 @@ export function UserDashboardPage() {
   const [projects, setProjects] = useState([]);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState('');
+  const [cloudState, setCloudState] = useState(() => getCloudConnectionState());
   const [projectActionBusyId, setProjectActionBusyId] = useState(null);
   const [renameTarget, setRenameTarget] = useState(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -144,6 +147,10 @@ export function UserDashboardPage() {
   useEffect(() => {
     loadDashboardData();
   }, [loadDashboardData]);
+
+  useEffect(() => {
+    return subscribeCloudConnection(setCloudState);
+  }, []);
 
   const allTemplates = useMemo(() => {
     const firestoreIds = new Set(publishedTemplates.map((t) => t.id));
@@ -328,6 +335,7 @@ export function UserDashboardPage() {
           </div>
 
           <div className={styles.headerRight}>
+            <CloudStatusBadge />
             <button
               type="button"
               className={styles.primaryBtn}
@@ -410,7 +418,7 @@ export function UserDashboardPage() {
                 <div className={styles.statCard}>
                   <span className={styles.statLabel}>Total Projects</span>
                   <span className={styles.statValue}>
-                    {projectsLoading ? '—' : projects.length}
+                    {projectsLoading ? '—' : projectsError && projects.length === 0 ? '—' : projects.length}
                   </span>
                 </div>
                 <div className={styles.statCard}>
@@ -438,12 +446,23 @@ export function UserDashboardPage() {
                     View All
                   </button>
                 </div>
-                {projectsError && <div className={styles.errorBanner}>{projectsError}</div>}
-                {projectsLoading ? (
-                  <div className={styles.emptyState}>
-                    <p className={styles.emptyText}>Loading your projects...</p>
+                {projectsError && (
+                  <div className={styles.errorBanner} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+                    <span>{projectsError}</span>
+                    <button type="button" className={styles.secondaryBtn} onClick={loadDashboardData}>
+                      Retry
+                    </button>
                   </div>
-                ) : projects.length === 0 ? (
+                )}
+                {projectsLoading && projects.length === 0 ? (
+                  <div className={styles.emptyState}>
+                    <p className={styles.emptyText}>
+                      {cloudState.status === 'connecting'
+                        ? 'Connecting to cloud services. Your projects will appear shortly.'
+                        : 'Loading your projects...'}
+                    </p>
+                  </div>
+                ) : !projectsError && projects.length === 0 ? (
                   <div className={styles.emptyState}>
                     <FolderKanban size={28} color="#8b5cf6" />
                     <h4 className={styles.emptyTitle}>No saved cloud projects yet</h4>
@@ -497,16 +516,23 @@ export function UserDashboardPage() {
               </div>
 
               {projectsError && (
-                <div className={styles.errorBanner} style={{ marginBottom: '1rem' }}>
-                  {projectsError}
+                <div className={styles.errorBanner} style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+                  <span>{projectsError}</span>
+                  <button type="button" className={styles.secondaryBtn} onClick={loadDashboardData}>
+                    Retry
+                  </button>
                 </div>
               )}
 
-              {projectsLoading ? (
+              {projectsLoading && projects.length === 0 ? (
                 <div className={styles.emptyState}>
-                  <p className={styles.emptyText}>Loading your projects...</p>
+                  <p className={styles.emptyText}>
+                    {cloudState.status === 'connecting'
+                      ? 'Connecting to cloud services. Your projects will appear shortly.'
+                      : 'Loading your projects...'}
+                  </p>
                 </div>
-              ) : projects.length === 0 ? (
+              ) : !projectsError && projects.length === 0 ? (
                 <div className={styles.emptyState} data-testid="projects-empty-state">
                   <FolderKanban size={32} color="#8b5cf6" />
                   <h3 className={styles.emptyTitle}>No saved projects found</h3>

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { Fragment, useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Menu,
@@ -51,9 +51,14 @@ import {
   ShieldCheck,
   LayoutDashboard,
   Cloud,
+  Cookie,
+  AlertTriangle,
+  Mail,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
 import { ROUTES } from '@/routes/paths';
+import { InfoModal } from '@/components/info/InfoModal';
+import { INFO_MENU_ITEMS } from '@/components/info/infoPagesContent';
 import { FILTER_ITEMS } from './EditorTopBar';
 import { MobileHamburgerMenu, MobileWorkspaceMenu } from './MobileEditorMenus';
 import styles from './ApplicationMenuBar.module.css';
@@ -159,6 +164,7 @@ export function ApplicationMenuBar({
   onOpenShortcutsModal,
 }) {
   const [activeMenu, setActiveMenu] = useState(null);
+  const [activeInfoPage, setActiveInfoPage] = useState(null);
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -1443,6 +1449,56 @@ export function ApplicationMenuBar({
               <span>Assets</span>
             </button>
           </div>
+
+          {/* ABOUT US & LEGAL MENU */}
+          <div className={styles.menuItemContainer}>
+            <button
+              type="button"
+              className={`${styles.menuButton} ${activeMenu === 'about' ? styles.menuButtonActive : ''}`}
+              onClick={() => handleToggleMenu('about')}
+              data-testid="menu-btn-about"
+              aria-expanded={activeMenu === 'about'}
+            >
+              <span>About Us</span>
+            </button>
+
+            {activeMenu === 'about' && (
+              <div className={styles.dropdownPopover} role="menu" data-testid="dropdown-menu-about">
+                {INFO_MENU_ITEMS.map((item) => {
+                  const IconMap = {
+                    info: Info,
+                    shield: ShieldCheck,
+                    file: FileText,
+                    cookie: Cookie,
+                    alert: AlertTriangle,
+                    mail: Mail,
+                    sliders: SlidersHorizontal,
+                  };
+                  const ItemIcon = IconMap[item.icon] || Info;
+                  return (
+                    <Fragment key={item.id}>
+                      {item.dividerBefore && <div className={styles.dropdownDivider} />}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={styles.dropdownItem}
+                        onClick={() => {
+                          setActiveMenu(null);
+                          setActiveInfoPage(item.id);
+                        }}
+                        data-testid={`menu-about-${item.id}`}
+                      >
+                        <div className={styles.itemLabelGroup}>
+                          <ItemIcon size={13} className={styles.itemIcon} />
+                          <span>{item.label}</span>
+                        </div>
+                      </button>
+                    </Fragment>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </nav>
       </div>
 
@@ -1802,6 +1858,13 @@ export function ApplicationMenuBar({
         onToolSelect={onToolSelect}
         onOpenFilter={onOpenFilter}
         onOpenShortcutsModal={onOpenShortcutsModal}
+        onOpenInfoPage={(pageId) => setActiveInfoPage(pageId)}
+      />
+
+      <InfoModal
+        activePage={activeInfoPage}
+        onSelectPage={setActiveInfoPage}
+        onClose={() => setActiveInfoPage(null)}
       />
 
       <MobileWorkspaceMenu

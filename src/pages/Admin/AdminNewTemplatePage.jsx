@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, Eye, FileJson, ImagePlus, Save, X } from 'luci
 
 import { useAuth } from '@/auth/AuthContext';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { apiRequest } from '@/services/apiClient';
 import { TEMPLATE_CATEGORIES } from '@/pages/EditImagePage/utils/editableTemplates';
 import { ROUTES } from '@/routes/paths';
 
@@ -41,10 +42,12 @@ export function AdminNewTemplatePage() {
     getIdToken()
       .then((token) =>
         token
-          ? fetch('/api/admin/categories', { headers: { Authorization: `Bearer ${token}` } })
+          ? apiRequest('/api/admin/categories', {
+              method: 'GET',
+              headers: { Authorization: `Bearer ${token}` },
+            })
           : null
       )
-      .then((res) => (res && res.ok ? res.json() : null))
       .then((json) => {
         if (active && Array.isArray(json?.categories) && json.categories.length > 0) {
           const activeNames = json.categories.filter((c) => c.active !== false).map((c) => c.name);
@@ -150,7 +153,7 @@ export function AdminNewTemplatePage() {
         .map((t) => t.trim())
         .filter(Boolean);
 
-      const res = await fetch('/api/admin/templates', {
+      await apiRequest('/api/admin/templates', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -168,9 +171,9 @@ export function AdminNewTemplatePage() {
           thumbnailDataUrl,
           projectData,
         }),
+        timeoutMs: 30_000,
+        retryOnUnavailable: false,
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || `Failed (${res.status})`);
       navigate(ROUTES.adminTemplates);
     } catch (err) {
       setError(err?.message || 'Failed to save template.');

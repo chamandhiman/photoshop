@@ -14,6 +14,7 @@ import {
 
 import { useAuth } from '@/auth/AuthContext';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { apiRequest } from '@/services/apiClient';
 import { EDITABLE_TEMPLATES } from '@/pages/EditImagePage/utils/editableTemplates';
 import { ROUTES } from '@/routes/paths';
 
@@ -42,11 +43,10 @@ export function AdminOverviewPage() {
     try {
       const token = await getIdToken();
       if (!token) throw new Error('Authentication required.');
-      const res = await fetch('/api/admin/overview', {
+      const json = await apiRequest('/api/admin/overview', {
+        method: 'GET',
         headers: { Authorization: `Bearer ${token}` },
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || `Failed (${res.status})`);
       setData(json);
     } catch (err) {
       setError(err?.message || 'Failed to load admin overview.');

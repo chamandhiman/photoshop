@@ -23,6 +23,10 @@ export const env = {
   /** Base path the router mounts on. Matches `base` in vite.config.js. */
   basePath: raw.BASE_URL ?? '/',
 
+  /** Optional support email and legal jurisdiction for About/Legal modals. */
+  supportEmail: raw.VITE_SUPPORT_EMAIL ? String(raw.VITE_SUPPORT_EMAIL).trim() : '',
+  legalJurisdiction: raw.VITE_LEGAL_JURISDICTION ? String(raw.VITE_LEGAL_JURISDICTION).trim() : '',
+
   /** Optional analytics/telemetry ids — absent until wired up. */
   analyticsId: raw.VITE_ANALYTICS_ID ?? 'G-4C1PP726EZ',
 

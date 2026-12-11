@@ -26,6 +26,8 @@ export function RightWorkspace({
   onSelectLayers,
   onSelectLayer,
   onUpdateLayer,
+  adjustingShapeImageId = null,
+  onToggleAdjustShapeImage,
   onOpenWarpText,
   activeMaskLayerId = null,
   onSelectMaskTarget,
@@ -325,6 +327,8 @@ export function RightWorkspace({
                 selectedLayer={selectedLayer}
                 selectedLayerId={selectedLayerId}
                 onUpdateLayer={onUpdateLayer}
+                adjustingShapeImageId={adjustingShapeImageId}
+                onToggleAdjustShapeImage={onToggleAdjustShapeImage}
                 onOpenWarpText={onOpenWarpText}
                 onDeleteLayer={onDeleteLayer}
                 onDuplicateLayer={onDuplicateLayer}

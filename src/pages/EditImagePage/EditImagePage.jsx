@@ -4,6 +4,13 @@ import { AlertCircle, RotateCw } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { loadCloudProject, saveCloudProject } from '@/services/dashboardService';
+import CloudStatusBadge from '@/components/common/CloudStatusBadge';
+import { serializeProject, deserializeProject } from './utils/projectSerializer';
+import {
+  listRecoverableDocuments,
+  markLocalRecoverySynced,
+  saveLocalRecoveryRecord,
+} from '@/utils/localRecoveryStore';
 import ToolPageLayout from '@/components/layout/ToolPageLayout';
 import {
   downloadBlob,
@@ -72,6 +79,15 @@ import {
   PARAGRAPH_STYLE_KEYS,
 } from './utils/richTextUtils';
 import { LayerStyleSvgDefs, hasSvgLayerEffects } from './components/LayerStyleSvgDefs';
+import { TextClippedLayerCanvas } from './components/TextClippedLayerCanvas';
+import { ShapeImageFillCanvas } from './components/ShapeImageFillCanvas';
+import { hasShapeImageFill, renderShapeImageFillOnCanvas, normalizeImageFill } from './utils/shapeImageFill';
+import {
+  getTextClipTarget,
+  isTargetOfTextClip,
+  toggleTextClippingMaskOnLayers,
+  compositeTextClippedPairOnDocument,
+} from './utils/textClippingMask';
 import { floodFillImageData, renderGradientToCanvas } from './utils/paintAndGradient';
 import {
   parseHexColor,
@@ -983,11 +999,11 @@ function warmLayerAlphaCache(dataUrl) {
       const alphaBounds =
         maxPx >= minPx && maxPy >= minPy
           ? {
-              minU: minPx / w,
-              minV: minPy / h,
-              maxU: (maxPx + 1) / w,
-              maxV: (maxPy + 1) / h,
-            }
+            minU: minPx / w,
+            minV: minPy / h,
+            maxU: (maxPx + 1) / w,
+            maxV: (maxPy + 1) / h,
+          }
           : null;
       layerAlphaCache.set(dataUrl, { status: 'ready', width: w, height: h, data: d, alphaBounds });
     } catch {
@@ -1220,6 +1236,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const { user, isAuthenticated } = useAuth();
   const isSavingCloudRef = useRef(false);
   const [isSavingCloud, setIsSavingCloud] = useState(false);
+  const [pendingRecovery, setPendingRecovery] = useState(null);
+  const [cloudSyncBanner, setCloudSyncBanner] = useState(null);
   const validTabs = ['resize', 'crop', 'rotate', 'canvas', 'text', 'erase', 'shapes'];
   const initialTab = searchParams.get('tab');
   const [activeTab, setActiveTab] = useState(
@@ -1488,6 +1506,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   selectedLayerIdsRef.current = selectedLayerIds;
   const justDraggedLayerRef = useRef(false);
   const [activeMaskLayerId, setActiveMaskLayerId] = useState(null);
+  const [adjustingShapeImageId, setAdjustingShapeImageId] = useState(null);
 
   const applyLayerSelection = useCallback(
     (rawIds, preferredPrimaryId = null, validLayers = layersRef.current) => {
@@ -2033,14 +2052,14 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       existing.savedContentSignature === null
         ? true
         : computeDocumentContentSignature({
-            layers,
-            width: currentWidth,
-            height: currentHeight,
-            canvasBgOption,
-            canvasCustomColor,
-            resolution: documentResolution,
-            canvas: activeCanvas,
-          }) !== existing.savedContentSignature;
+          layers,
+          width: currentWidth,
+          height: currentHeight,
+          canvasBgOption,
+          canvasCustomColor,
+          resolution: documentResolution,
+          canvas: activeCanvas,
+        }) !== existing.savedContentSignature;
 
     if (Boolean(existing.isDirty) !== nextDirty) {
       existing.isDirty = nextDirty;
@@ -2151,14 +2170,14 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         existing.savedContentSignature === null
           ? true
           : computeDocumentContentSignature({
-              layers: snapshot.layers,
-              width: currentWidth,
-              height: currentHeight,
-              canvasBgOption,
-              canvasCustomColor,
-              resolution: documentResolution,
-              canvas: activeCanvas,
-            }) !== existing.savedContentSignature;
+            layers: snapshot.layers,
+            width: currentWidth,
+            height: currentHeight,
+            canvasBgOption,
+            canvasCustomColor,
+            resolution: documentResolution,
+            canvas: activeCanvas,
+          }) !== existing.savedContentSignature;
     }
     documentStoreRef.current.set(activeDocumentId, snapshot);
   }, [
@@ -3328,42 +3347,42 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     };
     const decorShapes = isBadge
       ? [
-          {
-            id: `shape-ring-outer-${Date.now()}`,
-            name: `${preset.label} Outer Ring`,
-            type: 'shape',
-            shapeType: 'circle',
-            parentId: groupId,
-            x: Math.round(cx - (r + 36)),
-            y: Math.round(cy - (r + 36)),
-            width: (r + 36) * 2,
-            height: (r + 36) * 2,
-            fillColor: preset.groupTemplate === 'vintage-stamp' ? 'transparent' : '#4c1d95',
-            strokeColor: preset.groupTemplate === 'vintage-stamp' ? '#dc2626' : '#fbbf24',
-            strokeWidth: 4,
-            opacity: 100,
-            rotation: 0,
-          },
-        ]
+        {
+          id: `shape-ring-outer-${Date.now()}`,
+          name: `${preset.label} Outer Ring`,
+          type: 'shape',
+          shapeType: 'circle',
+          parentId: groupId,
+          x: Math.round(cx - (r + 36)),
+          y: Math.round(cy - (r + 36)),
+          width: (r + 36) * 2,
+          height: (r + 36) * 2,
+          fillColor: preset.groupTemplate === 'vintage-stamp' ? 'transparent' : '#4c1d95',
+          strokeColor: preset.groupTemplate === 'vintage-stamp' ? '#dc2626' : '#fbbf24',
+          strokeWidth: 4,
+          opacity: 100,
+          rotation: 0,
+        },
+      ]
       : [
-          {
-            id: `shape-ribbon-${Date.now()}`,
-            name: `${preset.label} Banner`,
-            type: 'shape',
-            shapeType: 'rounded-rect',
-            parentId: groupId,
-            x: Math.round((targetText.x || 100) - 24),
-            y: Math.round((targetText.y || 100) - 14),
-            width: Math.max(180, (targetText.width || 200) + 48),
-            height: Math.max(54, (targetText.height || 44) + 28),
-            borderRadius: 12,
-            fillColor: '#6d28d9',
-            strokeColor: '#c084fc',
-            strokeWidth: 2,
-            opacity: 100,
-            rotation: 0,
-          },
-        ];
+        {
+          id: `shape-ribbon-${Date.now()}`,
+          name: `${preset.label} Banner`,
+          type: 'shape',
+          shapeType: 'rounded-rect',
+          parentId: groupId,
+          x: Math.round((targetText.x || 100) - 24),
+          y: Math.round((targetText.y || 100) - 14),
+          width: Math.max(180, (targetText.width || 200) + 48),
+          height: Math.max(54, (targetText.height || 44) + 28),
+          borderRadius: 12,
+          fillColor: '#6d28d9',
+          strokeColor: '#c084fc',
+          strokeWidth: 2,
+          opacity: 100,
+          rotation: 0,
+        },
+      ];
     const updatedText = { ...targetText, ...draftState, textStyleId: preset.id, parentId: groupId };
     const nextLayers = curLayers.filter((l) => l.id !== targetText.id);
     nextLayers.push(groupLayer, ...decorShapes, updatedText);
@@ -4336,6 +4355,17 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     if (!layerId) return;
     const idx = layersRef.current.findIndex((l) => l.id === layerId);
     if (idx <= 0) return;
+
+    const target = layersRef.current[idx];
+    if (target?.type === 'text') {
+      const result = toggleTextClippingMaskOnLayers(layersRef.current, layerId);
+      if (!result) return;
+      setLayers(result.nextLayers);
+      layersRef.current = result.nextLayers;
+      pushHistory(null, result.nextLayers, result.actionLabel);
+      return;
+    }
+
     const nextLayers = layersRef.current.map((l) =>
       l.id === layerId ? { ...l, clippingMask: !l.clippingMask } : l
     );
@@ -5656,10 +5686,10 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
       const layer = currentLayers[idx];
 
-      // 1. If layer is a CLIPPED layer:
-      if (layer.clippingMask) {
+      // 1. If layer is a CLIPPED layer (legacy shape-below-image clipping):
+      if (layer.clippingMask && !layer.textClipTargetId) {
         let baseIdx = idx - 1;
-        while (baseIdx >= 0 && currentLayers[baseIdx].clippingMask) {
+        while (baseIdx >= 0 && currentLayers[baseIdx].clippingMask && !currentLayers[baseIdx].textClipTargetId) {
           baseIdx--;
         }
 
@@ -6453,6 +6483,161 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       navigate(location.pathname, { replace: true, state: null });
     }
   }, [location.state, location.pathname, handleOpenCloudProject, handleOpenEditableTemplate, navigate]);
+
+  // Check IndexedDB for unsaved local work on mount (reload recovery)
+  useEffect(() => {
+    let active = true;
+    listRecoverableDocuments()
+      .then((records) => {
+        if (active && Array.isArray(records) && records.length > 0 && records[0]?.serializedProject) {
+          setPendingRecovery(records[0]);
+        }
+      })
+      .catch(() => { });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Debounced local autosave to IndexedDB when active document has unsaved edits
+  useEffect(() => {
+    const activeDocMeta = documents.find((d) => d.id === activeDocumentId);
+    if (!activeDocumentId || !activeDocMeta?.isDirty) return undefined;
+    const timer = setTimeout(() => {
+      try {
+        saveActiveDocumentToStore();
+        const docModel = documentStoreRef.current.get(activeDocumentId);
+        if (!docModel) return;
+        const serializedProject = serializeProject(docModel);
+        saveLocalRecoveryRecord({
+          docId: activeDocumentId,
+          cloudProjectId: activeDocMeta.cloudProjectId || docModel.cloudProjectId || null,
+          name: docModel.name || activeDocMeta.name || 'Untitled Project',
+          syncStatus: 'unsaved',
+          serializedProject,
+        });
+      } catch {
+        // Non-blocking local backup
+      }
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [documents, activeDocumentId, saveActiveDocumentToStore]);
+
+  const handleRestoreRecoveredWork = useCallback(() => {
+    if (!pendingRecovery?.serializedProject) {
+      setPendingRecovery(null);
+      return;
+    }
+    try {
+      const restored = deserializeProject(pendingRecovery.serializedProject);
+      const restoredId = restored.id || generateDocId();
+      restored.id = restoredId;
+      saveActiveDocumentToStore();
+      documentStoreRef.current.set(restoredId, restored);
+      setDocuments((prev) => {
+        const exists = prev.some((d) => d.id === restoredId);
+        if (exists) return prev;
+        return [
+          ...prev,
+          {
+            id: restoredId,
+            name: restored.name || pendingRecovery.name || 'Recovered Project',
+            isDirty: true,
+            width: restored.width,
+            height: restored.height,
+            layersCount: (restored.layers || []).length,
+            cloudProjectId: pendingRecovery.cloudProjectId || null,
+          },
+        ];
+      });
+      setActiveDocumentId(restoredId);
+      loadDocumentFromStore(restoredId);
+      setPendingRecovery(null);
+      showSaveToast(`Recovered • ${restored.name || 'Unsaved Project'}`, 'saved');
+    } catch {
+      setPendingRecovery(null);
+    }
+  }, [pendingRecovery, saveActiveDocumentToStore, loadDocumentFromStore, showSaveToast]);
+
+  const handleDiscardRecoveredWork = useCallback(() => {
+    if (pendingRecovery?.docId) {
+      markLocalRecoverySynced(pendingRecovery.docId).catch(() => { });
+    }
+    setPendingRecovery(null);
+  }, [pendingRecovery]);
+
+  const handleSaveToCloud = useCallback(
+    async ({ retryClientSaveId = null } = {}) => {
+      if (isSavingCloudRef.current || !isAuthenticated || !user?.uid || !activeDocumentId) return;
+      isSavingCloudRef.current = true;
+      setIsSavingCloud(true);
+      const clientSaveId =
+        retryClientSaveId || `cs_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
+      try {
+        saveActiveDocumentToStore();
+        const docModel = documentStoreRef.current.get(activeDocumentId);
+        if (!docModel) throw new Error('No active document to save.');
+        const activeMeta = documents.find((d) => d.id === activeDocumentId);
+        const existingProjectId = activeMeta?.cloudProjectId || docModel.cloudProjectId || null;
+        const serializedProject = serializeProject(docModel);
+
+        await saveLocalRecoveryRecord({
+          docId: activeDocumentId,
+          cloudProjectId: existingProjectId,
+          clientSaveId,
+          name: docModel.name || activeMeta?.name || 'Untitled Project',
+          syncStatus: 'unsaved',
+          serializedProject,
+        });
+
+        showSaveToast('Saving to cloud...', 'saving');
+        const saved = await saveCloudProject({
+          uid: user.uid,
+          documentModel: docModel,
+          projectName: docModel.name || activeMeta?.name || 'Untitled Project',
+          existingProjectId,
+          clientSaveId,
+          onProgress: ({ stage }) => showSaveToast(`Cloud: ${stage}...`, 'saving'),
+        });
+
+        docModel.cloudProjectId = saved.projectId;
+        setDocuments((prev) =>
+          prev.map((d) =>
+            d.id === activeDocumentId
+              ? { ...d, cloudProjectId: saved.projectId, isDirty: false }
+              : d
+          )
+        );
+        await markLocalRecoverySynced(activeDocumentId);
+        setCloudSyncBanner(null);
+        showSaveToast(`Saved to Cloud • ${saved.name}`, 'saved');
+      } catch (err) {
+        const docModel = documentStoreRef.current.get(activeDocumentId);
+        if (docModel) {
+          await saveLocalRecoveryRecord({
+            docId: activeDocumentId,
+            cloudProjectId: docModel.cloudProjectId || null,
+            clientSaveId,
+            name: docModel.name || 'Untitled Project',
+            syncStatus: 'not_synced',
+            lastError: err?.message || 'Cloud save failed',
+            serializedProject: serializeProject(docModel),
+          }).catch(() => { });
+        }
+        setCloudSyncBanner({
+          docId: activeDocumentId,
+          clientSaveId,
+          message: 'Changes not synced to cloud',
+        });
+        showSaveToast('Changes kept locally — not synced to cloud', 'saving');
+      } finally {
+        isSavingCloudRef.current = false;
+        setIsSavingCloud(false);
+      }
+    },
+    [isAuthenticated, user?.uid, activeDocumentId, documents, saveActiveDocumentToStore, showSaveToast]
+  );
 
   // Trigger layer image picker
   const handleTriggerAddImageLayer = useCallback(() => {
@@ -10781,9 +10966,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             setPenPath((prev) =>
               prev
                 ? {
-                    ...prev,
-                    points: samples.map((pt, i) => ({ id: `fh-${i}`, x: pt.x, y: pt.y, type: 'corner' })),
-                  }
+                  ...prev,
+                  points: samples.map((pt, i) => ({ id: `fh-${i}`, x: pt.x, y: pt.y, type: 'corner' })),
+                }
                 : prev
             );
           }
@@ -14527,6 +14712,21 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       })
     );
 
+    const loadedShapeFillElements = await Promise.all(
+      activeLayersList.map((layer) => {
+        if (hasShapeImageFill(layer)) {
+          return new Promise((resolve) => {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => resolve({ id: `imageFill_${layer.id}`, img });
+            img.onerror = () => resolve({ id: `imageFill_${layer.id}`, img: null });
+            img.src = layer.imageFill.dataUrl;
+          });
+        }
+        return Promise.resolve(null);
+      })
+    );
+
     const loadedMaskElements = await Promise.all(
       activeLayersList.map((layer) => {
         if (layer.mask?.enabled && layer.mask.dataUrl) {
@@ -14549,6 +14749,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     loadedMaskElements.forEach((item) => {
       if (item && item.img) imgMap[item.id] = item.img;
     });
+    loadedShapeFillElements.forEach((item) => {
+      if (item && item.img) imgMap[item.id] = item.img;
+    });
 
     const renderLayerItem = (targetCtx, layer) => {
       if (layer.hidden || isHiddenByAncestor(layer, activeLayersList) || layer.type === 'group' || layer.isGroup) return;
@@ -14566,7 +14769,23 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       if (!bCtx) return;
 
       if (layer.type === 'shape') {
-        drawShapeOnCanvas(bCtx, layer, pad, pad, lW, lH);
+        if (hasShapeImageFill(layer) && imgMap[`imageFill_${layer.id}`]) {
+          renderShapeImageFillOnCanvas({
+            ctx: bCtx,
+            shape: layer,
+            imageElement: imgMap[`imageFill_${layer.id}`],
+            drawShapeFn: drawShapeOnCanvas,
+            x: pad,
+            y: pad,
+            width: lW,
+            height: lH,
+          });
+          if ((Number(layer.strokeWidth) || 0) > 0 && layer.strokeColor !== 'transparent' && layer.strokeType !== 'none') {
+            drawShapeOnCanvas(bCtx, { ...layer, fillColor: 'transparent', styles: undefined }, pad, pad, lW, lH);
+          }
+        } else {
+          drawShapeOnCanvas(bCtx, layer, pad, pad, lW, lH);
+        }
       } else if (layer.type === 'text') {
         drawTextOnCanvas(bCtx, layer, pad, pad, lW, lH);
       } else if ((layer.type === 'image' || layer.type === 'blank') && imgMap[layer.id]) {
@@ -14607,9 +14826,32 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         continue;
       }
 
+      // Skip standalone rendering of image/shape layers consumed by an ID-linked Text Clipping Mask
+      if (isTargetOfTextClip(baseLayer, activeLayersList)) {
+        i++;
+        continue;
+      }
+
+      // Render ID-linked Text Clipping Mask (Text above Image) via alpha-channel compositing
+      const textClipTarget = getTextClipTarget(baseLayer, activeLayersList);
+      if (baseLayer.type === 'text' && textClipTarget) {
+        if (!isLayerEffectivelyHidden(textClipTarget, activeLayersList)) {
+          compositeTextClippedPairOnDocument({
+            ctx,
+            textLayer: baseLayer,
+            targetLayer: textClipTarget,
+            width: currentWidth,
+            height: currentHeight,
+            renderLayerFn: renderLayerItem,
+          });
+        }
+        i++;
+        continue;
+      }
+
       const clippedChain = [];
       let j = i + 1;
-      while (j < activeLayersList.length && activeLayersList[j].clippingMask) {
+      while (j < activeLayersList.length && activeLayersList[j].clippingMask && !activeLayersList[j].textClipTargetId) {
         if (!isLayerEffectivelyHidden(activeLayersList[j], activeLayersList)) clippedChain.push(activeLayersList[j]);
         j++;
       }
@@ -14918,12 +15160,12 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           prevDocs.map((d) =>
             d.id === targetDocId
               ? {
-                  ...d,
-                  name: savedName,
-                  isDirty: false,
-                  saveStatus,
-                  lastSavedAt: savedAt,
-                }
+                ...d,
+                name: savedName,
+                isDirty: false,
+                saveStatus,
+                lastSavedAt: savedAt,
+              }
               : d
           )
         );
@@ -16373,34 +16615,34 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                       ? penCursor
                       : PENCIL_FAMILY_TOOLS.includes(activeTool)
                         ? PENCIL_DRAW_CURSOR
-                      : ['brush', 'spot-healing', 'eraser', 'background-eraser'].includes(activeTool)
-                        ? (selectedLayer && (
-                          selectedLayer.locked ||
-                          selectedLayer.hidden ||
-                          (['text', 'shape', 'group'].includes(selectedLayer.type) &&
-                            !(activeTool === 'eraser' && activeMaskLayerId === selectedLayer.id && selectedLayer.mask))
-                        )
-                          ? 'not-allowed'
-                          : 'none')
-                        : activeTool === 'magic-eraser'
-                          ? (selectedLayer && (selectedLayer.locked || selectedLayer.hidden || ['text', 'shape', 'group'].includes(selectedLayer.type))
+                        : ['brush', 'spot-healing', 'eraser', 'background-eraser'].includes(activeTool)
+                          ? (selectedLayer && (
+                            selectedLayer.locked ||
+                            selectedLayer.hidden ||
+                            (['text', 'shape', 'group'].includes(selectedLayer.type) &&
+                              !(activeTool === 'eraser' && activeMaskLayerId === selectedLayer.id && selectedLayer.mask))
+                          )
                             ? 'not-allowed'
-                            : 'crosshair')
-                          : activeTool === 'fill'
-                            ? ((selectedLayer?.locked && selectedLayer.id !== 'background' && !selectedLayer.isBackground) ? 'not-allowed' : PAINT_BUCKET_CURSOR)
-                            : activeTool === 'gradient'
-                              ? GRADIENT_TOOL_CURSOR
-                              : activeTool === 'smart-bg-remover'
-                                ? (smartBgStatus.active ? 'wait' : 'pointer')
-                            : activeTool === 'eyedropper' || activeTool === 'patch'
-                              ? (activeTool === 'patch' && patchState?.isDragging ? 'grabbing' : 'crosshair')
-                              : (isSelectionTool || isCropTool)
-                                ? 'crosshair'
-                                : (activeTool === 'text' || activeTool === 'text-vertical')
-                                  ? 'text'
-                                  : isMoveTool
-                                    ? 'default'
-                                    : undefined,
+                            : 'none')
+                          : activeTool === 'magic-eraser'
+                            ? (selectedLayer && (selectedLayer.locked || selectedLayer.hidden || ['text', 'shape', 'group'].includes(selectedLayer.type))
+                              ? 'not-allowed'
+                              : 'crosshair')
+                            : activeTool === 'fill'
+                              ? ((selectedLayer?.locked && selectedLayer.id !== 'background' && !selectedLayer.isBackground) ? 'not-allowed' : PAINT_BUCKET_CURSOR)
+                              : activeTool === 'gradient'
+                                ? GRADIENT_TOOL_CURSOR
+                                : activeTool === 'smart-bg-remover'
+                                  ? (smartBgStatus.active ? 'wait' : 'pointer')
+                                  : activeTool === 'eyedropper' || activeTool === 'patch'
+                                    ? (activeTool === 'patch' && patchState?.isDragging ? 'grabbing' : 'crosshair')
+                                    : (isSelectionTool || isCropTool)
+                                      ? 'crosshair'
+                                      : (activeTool === 'text' || activeTool === 'text-vertical')
+                                        ? 'text'
+                                        : isMoveTool
+                                          ? 'default'
+                                          : undefined,
                   }}
                   onClick={handleStageClick}
                   onPointerDown={handleStagePointerDown}
@@ -16452,112 +16694,113 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                     <svg style={{ position: 'absolute', width: 0, height: 0, pointerEvents: 'none' }} aria-hidden="true">
                       <defs>
                         {layers.map((l, idx) => {
+                          const isLegacyClip = l.clippingMask && !l.textClipTargetId;
                           const baseShape =
-                            l.clippingMask && idx > 0
+                            isLegacyClip && idx > 0
                               ? layers.slice(0, idx).reverse().find((x) => !x.clippingMask)
                               : null;
-                          const clipShape = l.clippingMask ? baseShape : l;
-                          const clipTx = l.clippingMask && baseShape ? (baseShape.x || 0) - (l.x || 0) : (l.x || 0);
-                          const clipTy = l.clippingMask && baseShape ? (baseShape.y || 0) - (l.y || 0) : (l.y || 0);
+                          const clipShape = isLegacyClip ? baseShape : l;
+                          const clipTx = isLegacyClip && baseShape ? (baseShape.x || 0) - (l.x || 0) : (l.x || 0);
+                          const clipTy = isLegacyClip && baseShape ? (baseShape.y || 0) - (l.y || 0) : (l.y || 0);
                           const clipScaleSuffix =
                             clipShape?.shapeType === 'custom-path' && clipShape.pathWidth > 0 && clipShape.pathHeight > 0
                               ? ` scale(${(clipShape.width || clipShape.pathWidth) / clipShape.pathWidth}, ${(clipShape.height || clipShape.pathHeight) / clipShape.pathHeight})`
                               : '';
                           return (
-                          <g key={`styles-defs-${l.id}`}>
-                            {clipShape && clipShape.type === 'shape' && (
-                              <clipPath id={`clip-${l.id}`} clipPathUnits="userSpaceOnUse">
-                                {clipShape.shapeType === 'rect' && (
-                                  <rect x={clipTx} y={clipTy} width={clipShape.width || 100} height={clipShape.height || 100} />
-                                )}
-                                {clipShape.shapeType === 'rounded-rect' && (
-                                  <rect
-                                    x={clipTx}
-                                    y={clipTy}
-                                    width={clipShape.width || 100}
-                                    height={clipShape.height || 100}
-                                    rx={clipShape.borderRadius || 16}
-                                  />
-                                )}
-                                {clipShape.shapeType === 'circle' && (
-                                  <circle
-                                    cx={clipTx + (clipShape.width || 100) / 2}
-                                    cy={clipTy + (clipShape.height || 100) / 2}
-                                    r={Math.min(clipShape.width || 100, clipShape.height || 100) / 2}
-                                  />
-                                )}
-                                {clipShape.shapeType === 'ellipse' && (
-                                  <ellipse
-                                    cx={clipTx + (clipShape.width || 100) / 2}
-                                    cy={clipTy + (clipShape.height || 100) / 2}
-                                    rx={(clipShape.width || 100) / 2}
-                                    ry={(clipShape.height || 100) / 2}
-                                  />
-                                )}
-                                {clipShape.shapeType === 'triangle' && (
-                                  <polygon
-                                    points={`${clipTx + (clipShape.width || 100) / 2},${clipTy} ${clipTx + (clipShape.width || 100)},${clipTy + (clipShape.height || 100)} ${clipTx},${clipTy + (clipShape.height || 100)}`}
-                                  />
-                                )}
-                                {clipShape.shapeType === 'polygon' && (
-                                  <path
-                                    d={
-                                      buildPolygonGeometry(
-                                        clipShape.width || 100,
-                                        clipShape.height || 100,
-                                        clipShape.sides ?? clipShape.polygonSides ?? 6,
-                                        clipShape.cornerRadius ?? 0,
-                                        clipTx,
-                                        clipTy
-                                      ).pathData
-                                    }
-                                  />
-                                )}
-                                {clipShape.shapeType === 'star' && (
-                                  <polygon
-                                    points={
-                                      buildStarGeometry(
-                                        clipShape.width || 100,
-                                        clipShape.height || 100,
-                                        clipShape.starPoints ?? 5,
-                                        clipShape.innerRadius ?? 45,
-                                        clipShape.outerRadius ?? 100,
-                                        clipTx,
-                                        clipTy
-                                      ).pointsAttr
-                                    }
-                                  />
-                                )}
-                                {clipShape.shapeType === 'custom-shape' && (
-                                  <path
-                                    d={scaleNormalizedSvgPath(
-                                      clipShape.customPathTemplate || getCustomShapePreset(clipShape.customShapeId).pathTemplate,
-                                      clipShape.width || 100,
-                                      clipShape.height || 100,
-                                      clipTx,
-                                      clipTy
-                                    )}
-                                  />
-                                )}
-                                {clipShape.shapeType === 'custom-path' &&
-                                  (clipShape.pathData || (Array.isArray(clipShape.points) && clipShape.points.length >= 2)) && (
-                                    <path
-                                      d={clipShape.pathData || generateSvgPath(clipShape.points, clipShape.closed !== false)}
-                                      transform={`translate(${clipTx}, ${clipTy})${clipScaleSuffix}`}
+                            <g key={`styles-defs-${l.id}`}>
+                              {clipShape && clipShape.type === 'shape' && (
+                                <clipPath id={`clip-${l.id}`} clipPathUnits="userSpaceOnUse">
+                                  {clipShape.shapeType === 'rect' && (
+                                    <rect x={clipTx} y={clipTy} width={clipShape.width || 100} height={clipShape.height || 100} />
+                                  )}
+                                  {clipShape.shapeType === 'rounded-rect' && (
+                                    <rect
+                                      x={clipTx}
+                                      y={clipTy}
+                                      width={clipShape.width || 100}
+                                      height={clipShape.height || 100}
+                                      rx={clipShape.borderRadius || 16}
                                     />
                                   )}
-                              </clipPath>
-                            )}
-                            {l.styles?.gradientOverlay?.enabled && (
-                              <linearGradient
-                                id={`grad-style-${l.id}`}
-                                gradientTransform={`rotate(${l.styles.gradientOverlay.angle ?? 90} 0.5 0.5)`}
-                              >
-                                <stop offset="0%" stopColor={l.styles.gradientOverlay.color1 || '#ffffff'} />
-                                <stop offset="100%" stopColor={l.styles.gradientOverlay.color2 || '#ec4899'} />
-                              </linearGradient>
-                            )}
-                          </g>
+                                  {clipShape.shapeType === 'circle' && (
+                                    <circle
+                                      cx={clipTx + (clipShape.width || 100) / 2}
+                                      cy={clipTy + (clipShape.height || 100) / 2}
+                                      r={Math.min(clipShape.width || 100, clipShape.height || 100) / 2}
+                                    />
+                                  )}
+                                  {clipShape.shapeType === 'ellipse' && (
+                                    <ellipse
+                                      cx={clipTx + (clipShape.width || 100) / 2}
+                                      cy={clipTy + (clipShape.height || 100) / 2}
+                                      rx={(clipShape.width || 100) / 2}
+                                      ry={(clipShape.height || 100) / 2}
+                                    />
+                                  )}
+                                  {clipShape.shapeType === 'triangle' && (
+                                    <polygon
+                                      points={`${clipTx + (clipShape.width || 100) / 2},${clipTy} ${clipTx + (clipShape.width || 100)},${clipTy + (clipShape.height || 100)} ${clipTx},${clipTy + (clipShape.height || 100)}`}
+                                    />
+                                  )}
+                                  {clipShape.shapeType === 'polygon' && (
+                                    <path
+                                      d={
+                                        buildPolygonGeometry(
+                                          clipShape.width || 100,
+                                          clipShape.height || 100,
+                                          clipShape.sides ?? clipShape.polygonSides ?? 6,
+                                          clipShape.cornerRadius ?? 0,
+                                          clipTx,
+                                          clipTy
+                                        ).pathData
+                                      }
+                                    />
+                                  )}
+                                  {clipShape.shapeType === 'star' && (
+                                    <polygon
+                                      points={
+                                        buildStarGeometry(
+                                          clipShape.width || 100,
+                                          clipShape.height || 100,
+                                          clipShape.starPoints ?? 5,
+                                          clipShape.innerRadius ?? 45,
+                                          clipShape.outerRadius ?? 100,
+                                          clipTx,
+                                          clipTy
+                                        ).pointsAttr
+                                      }
+                                    />
+                                  )}
+                                  {clipShape.shapeType === 'custom-shape' && (
+                                    <path
+                                      d={scaleNormalizedSvgPath(
+                                        clipShape.customPathTemplate || getCustomShapePreset(clipShape.customShapeId).pathTemplate,
+                                        clipShape.width || 100,
+                                        clipShape.height || 100,
+                                        clipTx,
+                                        clipTy
+                                      )}
+                                    />
+                                  )}
+                                  {clipShape.shapeType === 'custom-path' &&
+                                    (clipShape.pathData || (Array.isArray(clipShape.points) && clipShape.points.length >= 2)) && (
+                                      <path
+                                        d={clipShape.pathData || generateSvgPath(clipShape.points, clipShape.closed !== false)}
+                                        transform={`translate(${clipTx}, ${clipTy})${clipScaleSuffix}`}
+                                      />
+                                    )}
+                                </clipPath>
+                              )}
+                              {l.styles?.gradientOverlay?.enabled && (
+                                <linearGradient
+                                  id={`grad-style-${l.id}`}
+                                  gradientTransform={`rotate(${l.styles.gradientOverlay.angle ?? 90} 0.5 0.5)`}
+                                >
+                                  <stop offset="0%" stopColor={l.styles.gradientOverlay.color1 || '#ffffff'} />
+                                  <stop offset="100%" stopColor={l.styles.gradientOverlay.color2 || '#ec4899'} />
+                                </linearGradient>
+                              )}
+                            </g>
                           );
                         })}
                       </defs>
@@ -16570,10 +16813,13 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                     {layers.map((layer, index) => {
                       if (isLayerEffectivelyHidden(layer, layers)) return null;
                       const isSelected = selectedLayerIds.includes(layer.id) || layer.id === selectedLayerId;
+                      const isLegacyClip = Boolean(layer.clippingMask && !layer.textClipTargetId);
                       const baseClipLayer =
-                        layer.clippingMask && index > 0
+                        isLegacyClip && index > 0
                           ? layers.slice(0, index).reverse().find((l) => !l.clippingMask)
                           : null;
+                      const textClipTarget = getTextClipTarget(layer, layers);
+                      const isConsumedByTextClip = isTargetOfTextClip(layer, layers);
 
                       const effectiveFilter = hasSvgLayerEffects(layer.styles)
                         ? `url(#layer-fx-${layer.id})`
@@ -16604,8 +16850,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                             WebkitMaskImage: layer.mask?.enabled && layer.mask.dataUrl ? `url(${layer.mask.dataUrl})` : undefined,
                             maskSize: '100% 100%',
                             WebkitMaskSize: '100% 100%',
-                            clipPath: layer.clippingMask && baseClipLayer ? `url(#clip-${layer.id})` : undefined,
-                            WebkitClipPath: layer.clippingMask && baseClipLayer ? `url(#clip-${layer.id})` : undefined,
+                            clipPath: isLegacyClip && baseClipLayer ? `url(#clip-${layer.id})` : undefined,
+                            WebkitClipPath: isLegacyClip && baseClipLayer ? `url(#clip-${layer.id})` : undefined,
                             cursor: (activeTab === 'erase' || activeTool === 'eraser' || activeTool === 'background-eraser')
                               ? 'none'
                               : (activeTool === 'magic-eraser' || activeTool === 'fill' || activeTool === 'gradient')
@@ -16713,6 +16959,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               width: '100%',
                               height: '100%',
                               position: 'relative',
+                              opacity: isConsumedByTextClip ? 0 : undefined,
                             }}
                           >
                             {/* Render Image or filled Blank Layer */}
@@ -16771,25 +17018,51 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                             )}
                             {/* Render Shape */}
                             {layer.type === 'shape' && (() => {
-                              const effectiveShapeFill = layer.styles?.colorOverlay?.enabled
-                                ? layer.styles.colorOverlay.color
-                                : layer.styles?.gradientOverlay?.enabled
-                                  ? `url(#grad-style-${layer.id})`
-                                  : layer.fillColor === 'transparent' ? 'none' : layer.fillColor;
+                              const isImgFill = hasShapeImageFill(layer);
+                              const effectiveShapeFill = isImgFill
+                                ? 'none'
+                                : layer.styles?.colorOverlay?.enabled
+                                  ? layer.styles.colorOverlay.color
+                                  : layer.styles?.gradientOverlay?.enabled
+                                    ? `url(#grad-style-${layer.id})`
+                                    : layer.fillColor === 'transparent' ? 'none' : layer.fillColor;
                               return (
-                                <svg
-                                  width="100%"
-                                  height="100%"
-                                  viewBox={`0 0 ${Math.max(1, layer.width || 1)} ${Math.max(1, layer.height || 1)}`}
-                                  style={{ overflow: 'visible', pointerEvents: 'none' }}
-                                >
-                                  {renderVectorShapeSvg(layer, effectiveShapeFill)}
-                                </svg>
+                                <>
+                                  {isImgFill && (
+                                    <ShapeImageFillCanvas
+                                      layer={layer}
+                                      zoom={zoom}
+                                      drawShapeOnCanvas={drawShapeOnCanvas}
+                                    />
+                                  )}
+                                  <svg
+                                    width="100%"
+                                    height="100%"
+                                    viewBox={`0 0 ${Math.max(1, layer.width || 1)} ${Math.max(1, layer.height || 1)}`}
+                                    style={{ position: 'relative', overflow: 'visible', pointerEvents: 'none' }}
+                                  >
+                                    {renderVectorShapeSvg(layer, effectiveShapeFill)}
+                                  </svg>
+                                </>
                               );
                             })()}
 
                             {/* Render Text */}
                             {layer.type === 'text' && (() => {
+                              if (textClipTarget && editingTextLayerId !== layer.id) {
+                                return (
+                                  <TextClippedLayerCanvas
+                                    layer={layer}
+                                    targetLayer={textClipTarget}
+                                    currentDataUrl={currentDataUrl}
+                                    drawTextOnCanvas={drawTextOnCanvas}
+                                    onDoubleClick={(e) => {
+                                      e.stopPropagation();
+                                      startEditingText(layer.id, e);
+                                    }}
+                                  />
+                                );
+                              }
                               const tMode = layer.textMode || (layer.orientation === 'vertical' ? 'vertical' : 'horizontal');
                               const hasWarp = Boolean(layer.warp?.style && layer.warp.style !== 'none');
                               const hasAdv = Boolean(
@@ -17045,8 +17318,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                         onPointerDown={(e) => e.stopPropagation()}
                       >
                         {activeTextDraft.textMode === 'vertical' ||
-                        activeTextDraft.textMode === 'path' ||
-                        activeTextDraft.textMode === 'shape' ? (
+                          activeTextDraft.textMode === 'path' ||
+                          activeTextDraft.textMode === 'shape' ? (
                           <VectorTextRenderer
                             layer={activeTextDraft}
                             allLayers={layers}
@@ -17060,106 +17333,106 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                             inputLanguage={inputLanguage}
                           />
                         ) : (
-                        <textarea
-                          ref={(el) => {
-                            textEditorRef.current = el;
-                          }}
-                          autoFocus
-                          data-text-editor="true"
-                          data-testid="inline-text-editor"
-                          data-text-draft-editor="true"
-                          dir={isRtlLanguage(inputLanguage) ? 'rtl' : 'ltr'}
-                          value={activeTextDraft.text || ''}
-                          placeholder=""
-                          onChange={inlineTranslit.handleChangeWithTransliteration}
-                          onCompositionStart={inlineTranslit.handleCompositionStart}
-                          onCompositionEnd={inlineTranslit.handleCompositionEnd}
-                          onSelect={inlineTranslit.handleSelectOrClickCaret}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            inlineTranslit.handleSelectOrClickCaret(e);
-                          }}
-                          onBlur={(e) => {
-                            if (Date.now() - (activeTextDraftRef.current?.createdAt || 0) < 300) {
-                              textEditorRef.current?.focus();
-                              return;
-                            }
-                            const rel = e.relatedTarget;
-                            if (
-                              rel &&
-                              (rel.closest('[data-testid="contextual-toolbar"]') ||
-                                rel.closest('[data-testid="properties-panel"]') ||
-                                rel.closest('[data-testid="font-settings-modal"]') ||
-                                rel.closest('[data-testid="text-styles-modal"]') ||
-                                rel.closest('[data-testid="transliteration-popup"]') ||
-                                rel.closest('[class*="contextualToolbar"]') ||
-                                rel.closest('[class*="propertiesPanel"]'))
-                            ) {
-                              return;
-                            }
-                            inlineTranslit.clearSuggestions();
-                            commitOrDiscardDraft();
-                          }}
-                          onKeyDown={(e) => {
-                            e.stopPropagation();
-                            if (inlineTranslit.handleKeyDownWithTransliteration(e)) {
-                              return;
-                            }
-                            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                              e.preventDefault();
-                              e.nativeEvent?.stopImmediatePropagation?.();
+                          <textarea
+                            ref={(el) => {
+                              textEditorRef.current = el;
+                            }}
+                            autoFocus
+                            data-text-editor="true"
+                            data-testid="inline-text-editor"
+                            data-text-draft-editor="true"
+                            dir={isRtlLanguage(inputLanguage) ? 'rtl' : 'ltr'}
+                            value={activeTextDraft.text || ''}
+                            placeholder=""
+                            onChange={inlineTranslit.handleChangeWithTransliteration}
+                            onCompositionStart={inlineTranslit.handleCompositionStart}
+                            onCompositionEnd={inlineTranslit.handleCompositionEnd}
+                            onSelect={inlineTranslit.handleSelectOrClickCaret}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              inlineTranslit.handleSelectOrClickCaret(e);
+                            }}
+                            onBlur={(e) => {
+                              if (Date.now() - (activeTextDraftRef.current?.createdAt || 0) < 300) {
+                                textEditorRef.current?.focus();
+                                return;
+                              }
+                              const rel = e.relatedTarget;
+                              if (
+                                rel &&
+                                (rel.closest('[data-testid="contextual-toolbar"]') ||
+                                  rel.closest('[data-testid="properties-panel"]') ||
+                                  rel.closest('[data-testid="font-settings-modal"]') ||
+                                  rel.closest('[data-testid="text-styles-modal"]') ||
+                                  rel.closest('[data-testid="transliteration-popup"]') ||
+                                  rel.closest('[class*="contextualToolbar"]') ||
+                                  rel.closest('[class*="propertiesPanel"]'))
+                              ) {
+                                return;
+                              }
                               inlineTranslit.clearSuggestions();
                               commitOrDiscardDraft();
-                              return;
-                            }
-                            if (e.key === 'Escape') {
-                              e.preventDefault();
-                              e.nativeEvent?.stopImmediatePropagation?.();
-                              inlineTranslit.clearSuggestions();
-                              discardDraft();
-                              return;
-                            }
-                            if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'a' || e.key === 'A' || e.code === 'KeyA')) {
-                              e.preventDefault();
-                              e.nativeEvent?.stopImmediatePropagation?.();
-                              e.currentTarget.select();
-                              return;
-                            }
-                          }}
-                          className={styles.inlineEditTextarea}
-                          style={{
-                            width: '100%',
-                            height: activeTextDraft.height ? `${activeTextDraft.height}px` : '100%',
-                            minHeight: '100%',
-                            fontFamily: activeTextDraft.fontFamily ? `"${activeTextDraft.fontFamily}", "Noto Sans Devanagari", "Noto Sans Gurmukhi", sans-serif` : 'sans-serif',
-                            fontSize: `${activeTextDraft.fontSize}px`,
-                            fontWeight: activeTextDraft.fontWeight,
-                            fontStyle: activeTextDraft.fontStyle,
-                            color: activeTextDraft.color || '#000000',
-                            textAlign: activeTextDraft.align,
-                            backgroundColor:
-                              activeTextDraft.bgColor && activeTextDraft.bgColor !== 'transparent'
-                                ? activeTextDraft.bgColor
-                                : 'transparent',
-                            letterSpacing: `${activeTextDraft.letterSpacing || 0}px`,
-                            lineHeight: activeTextDraft.lineHeight || 1.2,
-                            wordBreak: activeTextDraft.autoWidth ? 'normal' : 'break-word',
-                            overflowWrap: activeTextDraft.autoWidth ? 'normal' : 'break-word',
-                            whiteSpace: activeTextDraft.autoWidth ? 'pre' : 'pre-wrap',
-                            overflow: 'hidden',
-                            boxSizing: 'border-box',
-                            outline: 'none',
-                            border: activeTextDraft.isTypeMask
-                              ? '1.5px dashed rgba(239, 68, 68, 0.9)'
-                              : '1px dashed rgba(59, 130, 246, 0.85)',
-                            boxShadow: 'none',
-                            borderRadius: 0,
-                            resize: 'none',
-                            margin: 0,
-                            padding: '2px',
-                            caretColor: activeTextDraft.color || '#000000',
-                          }}
-                        />
+                            }}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                              if (inlineTranslit.handleKeyDownWithTransliteration(e)) {
+                                return;
+                              }
+                              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                                e.preventDefault();
+                                e.nativeEvent?.stopImmediatePropagation?.();
+                                inlineTranslit.clearSuggestions();
+                                commitOrDiscardDraft();
+                                return;
+                              }
+                              if (e.key === 'Escape') {
+                                e.preventDefault();
+                                e.nativeEvent?.stopImmediatePropagation?.();
+                                inlineTranslit.clearSuggestions();
+                                discardDraft();
+                                return;
+                              }
+                              if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'a' || e.key === 'A' || e.code === 'KeyA')) {
+                                e.preventDefault();
+                                e.nativeEvent?.stopImmediatePropagation?.();
+                                e.currentTarget.select();
+                                return;
+                              }
+                            }}
+                            className={styles.inlineEditTextarea}
+                            style={{
+                              width: '100%',
+                              height: activeTextDraft.height ? `${activeTextDraft.height}px` : '100%',
+                              minHeight: '100%',
+                              fontFamily: activeTextDraft.fontFamily ? `"${activeTextDraft.fontFamily}", "Noto Sans Devanagari", "Noto Sans Gurmukhi", sans-serif` : 'sans-serif',
+                              fontSize: `${activeTextDraft.fontSize}px`,
+                              fontWeight: activeTextDraft.fontWeight,
+                              fontStyle: activeTextDraft.fontStyle,
+                              color: activeTextDraft.color || '#000000',
+                              textAlign: activeTextDraft.align,
+                              backgroundColor:
+                                activeTextDraft.bgColor && activeTextDraft.bgColor !== 'transparent'
+                                  ? activeTextDraft.bgColor
+                                  : 'transparent',
+                              letterSpacing: `${activeTextDraft.letterSpacing || 0}px`,
+                              lineHeight: activeTextDraft.lineHeight || 1.2,
+                              wordBreak: activeTextDraft.autoWidth ? 'normal' : 'break-word',
+                              overflowWrap: activeTextDraft.autoWidth ? 'normal' : 'break-word',
+                              whiteSpace: activeTextDraft.autoWidth ? 'pre' : 'pre-wrap',
+                              overflow: 'hidden',
+                              boxSizing: 'border-box',
+                              outline: 'none',
+                              border: activeTextDraft.isTypeMask
+                                ? '1.5px dashed rgba(239, 68, 68, 0.9)'
+                                : '1px dashed rgba(59, 130, 246, 0.85)',
+                              boxShadow: 'none',
+                              borderRadius: 0,
+                              resize: 'none',
+                              margin: 0,
+                              padding: '2px',
+                              caretColor: activeTextDraft.color || '#000000',
+                            }}
+                          />
                         )}
                       </div>
                     )}
@@ -17367,11 +17640,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                           const tightBox =
                             layer.id === 'background'
                               ? {
-                                  left: layer.x ?? 0,
-                                  top: layer.y ?? 0,
-                                  width: layer.width ?? displayWidth,
-                                  height: layer.height ?? displayHeight,
-                                }
+                                left: layer.x ?? 0,
+                                top: layer.y ?? 0,
+                                width: layer.width ?? displayWidth,
+                                height: layer.height ?? displayHeight,
+                              }
                               : getLayerTightDisplayBox(layer, layerAlphaCache);
                           return (
                             <div
@@ -17431,6 +17704,37 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                       return;
                                     }
                                   }
+                                }
+                                if (adjustingShapeImageId === layer.id && hasShapeImageFill(layer)) {
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                  const startX = e.clientX;
+                                  const startY = e.clientY;
+                                  const effZoom = zoomRef.current || 1;
+                                  const baseFill = normalizeImageFill(layer.imageFill);
+                                  const onMove = (mv) => {
+                                    const dx = (mv.clientX - startX) / effZoom;
+                                    const dy = (mv.clientY - startY) / effZoom;
+                                    handleUpdateLayer(
+                                      layer.id,
+                                      {
+                                        imageFill: {
+                                          ...baseFill,
+                                          offsetX: Math.round((baseFill.offsetX + dx) * 10) / 10,
+                                          offsetY: Math.round((baseFill.offsetY + dy) * 10) / 10,
+                                        },
+                                      },
+                                      false
+                                    );
+                                  };
+                                  const onUp = () => {
+                                    window.removeEventListener('pointermove', onMove);
+                                    window.removeEventListener('pointerup', onUp);
+                                    pushHistory(null, layersRef.current, 'Adjust Shape Image');
+                                  };
+                                  window.addEventListener('pointermove', onMove);
+                                  window.addEventListener('pointerup', onUp);
+                                  return;
                                 }
                                 handleLayerPointerDown(e, layer.id, 'move');
                               }}
@@ -17547,11 +17851,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   data-testid={`layer-rotate-zone-${rz.id}`}
                                   style={{ touchAction: 'none' }}
                                   onPointerDown={(e) => {
-                                  e.stopPropagation();
-                                  handleLayerPointerDown(e, layer.id, 'rotate');
-                                }}
-                                onMouseDown={(e) => e.stopPropagation()}
-                                onTouchStart={(e) => e.stopPropagation()}
+                                    e.stopPropagation();
+                                    handleLayerPointerDown(e, layer.id, 'rotate');
+                                  }}
+                                  onMouseDown={(e) => e.stopPropagation()}
+                                  onTouchStart={(e) => e.stopPropagation()}
                                   title="Drag near corner to rotate (Hold Shift for 15° steps)"
                                 />
                               ))}
@@ -17964,13 +18268,13 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                   const cursorDiameter =
                     (activeTool === 'pencil'
                       ? pencilSize
-                        : activeTool === 'spot-healing'
-                          ? spotHealSize
-                          : activeTool === 'eraser'
-                            ? eraserSize
-                            : activeTool === 'background-eraser'
-                              ? bgEraserSize
-                              : brushSize) * zoom;
+                      : activeTool === 'spot-healing'
+                        ? spotHealSize
+                        : activeTool === 'eraser'
+                          ? eraserSize
+                          : activeTool === 'background-eraser'
+                            ? bgEraserSize
+                            : brushSize) * zoom;
                   return (
                     <div
                       className={styles.eraserCursorRing}
@@ -18126,6 +18430,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onSelectLayers={handleSelectLayers}
               onSelectLayer={handleSelectLayer}
               onUpdateLayer={handleUpdateLayer}
+              adjustingShapeImageId={adjustingShapeImageId}
+              onToggleAdjustShapeImage={setAdjustingShapeImageId}
               activeMaskLayerId={activeMaskLayerId}
               onSelectMaskTarget={handleSelectMaskTarget}
               onAddBlankLayer={handleAddBlankLayer}
@@ -18493,6 +18799,111 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           {saveToast.text}
         </div>
       )}
+
+      <div
+        style={{
+          position: 'fixed',
+          bottom: 16,
+          right: 20,
+          zIndex: 1190,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'flex-end',
+          gap: 8,
+        }}
+      >
+        <CloudStatusBadge hideWhenHealthy />
+
+        {cloudSyncBanner && (
+          <div
+            role="status"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '8px 12px',
+              borderRadius: 10,
+              background: 'rgba(20, 22, 42, 0.96)',
+              border: '1px solid rgba(245, 158, 11, 0.5)',
+              color: '#fde68a',
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+            }}
+          >
+            <span>{cloudSyncBanner.message}</span>
+            <button
+              type="button"
+              disabled={isSavingCloud}
+              onClick={() => handleSaveToCloud({ retryClientSaveId: cloudSyncBanner.clientSaveId })}
+              style={{
+                padding: '3px 9px',
+                borderRadius: 6,
+                border: '1px solid rgba(245, 158, 11, 0.6)',
+                background: 'rgba(245, 158, 11, 0.18)',
+                color: '#fef3c7',
+                fontSize: '0.74rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {isSavingCloud ? 'Retrying...' : 'Retry'}
+            </button>
+          </div>
+        )}
+
+        {pendingRecovery && (
+          <div
+            role="status"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '8px 12px',
+              borderRadius: 10,
+              background: 'rgba(20, 22, 42, 0.96)',
+              border: '1px solid rgba(139, 92, 246, 0.55)',
+              color: '#e9d5ff',
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+            }}
+          >
+            <span>Unsaved work recovered locally: {pendingRecovery.name}</span>
+            <button
+              type="button"
+              onClick={handleRestoreRecoveredWork}
+              style={{
+                padding: '3px 9px',
+                borderRadius: 6,
+                border: 0,
+                background: '#7c3aed',
+                color: '#fff',
+                fontSize: '0.74rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Restore
+            </button>
+            <button
+              type="button"
+              onClick={handleDiscardRecoveredWork}
+              style={{
+                padding: '3px 9px',
+                borderRadius: 6,
+                border: '1px solid rgba(148,163,184,0.35)',
+                background: 'transparent',
+                color: '#cbd5e1',
+                fontSize: '0.74rem',
+                cursor: 'pointer',
+              }}
+            >
+              Discard
+            </button>
+          </div>
+        )}
+      </div>
 
       <SaveProjectModal
         isOpen={isSaveProjectModalOpen}

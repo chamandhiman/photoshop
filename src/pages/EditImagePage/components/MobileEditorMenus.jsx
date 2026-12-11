@@ -140,6 +140,7 @@ export function MobileHamburgerMenu({
   onOpenShortcutsModal,
   onSelectSidePanelTab,
   onToggleAssets,
+  onOpenInfoPage,
 }) {
   const [activeSubmenu, setActiveSubmenu] = useState(null);
   const [renderedSubmenu, setRenderedSubmenu] = useState(null);
@@ -293,6 +294,14 @@ export function MobileHamburgerMenu({
           { id: 'type-mask', label: 'Type Mask Tool', icon: Type, disabled: !hasImage, action: () => onToolSelect?.('text-mask-h') },
           { divider: true },
           { id: 'shortcuts', label: 'Keyboard Shortcuts...', icon: HelpCircle, action: onOpenShortcutsModal },
+          { divider: true },
+          { id: 'info-about', label: 'About Photoshop Studio', icon: HelpCircle, action: () => onOpenInfoPage?.('about') },
+          { id: 'info-privacy', label: 'Privacy Policy', icon: HelpCircle, action: () => onOpenInfoPage?.('privacy') },
+          { id: 'info-terms', label: 'Terms of Service', icon: HelpCircle, action: () => onOpenInfoPage?.('terms') },
+          { id: 'info-cookies', label: 'Cookie Policy', icon: HelpCircle, action: () => onOpenInfoPage?.('cookies') },
+          { id: 'info-disclaimer', label: 'Disclaimer', icon: HelpCircle, action: () => onOpenInfoPage?.('disclaimer') },
+          { id: 'info-contact', label: 'Contact Us', icon: HelpCircle, action: () => onOpenInfoPage?.('contact') },
+          { id: 'info-preferences', label: 'Privacy Preferences', icon: HelpCircle, action: () => onOpenInfoPage?.('preferences') },
         ];
       default:
         return [];

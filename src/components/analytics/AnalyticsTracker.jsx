@@ -4,6 +4,7 @@ import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
 import {
   getAnalyticsConsent,
+  getOrCreateSessionId,
   sanitizeAnalyticsPath,
   subscribeAnalyticsConsent,
   trackPageView,
@@ -11,6 +12,15 @@ import {
 } from '@/utils/firstPartyAnalytics';
 
 const HEARTBEAT_INTERVAL_MS = 60_000;
+const REMOUNT_DEDUP_WINDOW_MS = 2_000;
+
+// Module-level deduplication guard to prevent duplicate initial pageviews on
+// React StrictMode double-mounts or layout remounts on the same session + path.
+let lastTrackedSnapshot = null;
+
+export function resetAnalyticsTrackerDedup() {
+  lastTrackedSnapshot = null;
+}
 
 export function AnalyticsTracker() {
   const location = useLocation();
@@ -22,35 +32,68 @@ export function AnalyticsTracker() {
   const pageEnteredAtRef = useRef(Date.now());
 
   useEffect(() => {
-    return subscribeAnalyticsConsent(setConsent);
+    setConsent(getAnalyticsConsent());
+    return subscribeAnalyticsConsent((nextConsent) => {
+      if (nextConsent !== 'granted') {
+        lastTrackedSnapshot = null;
+      }
+      setConsent(nextConsent);
+    });
   }, []);
 
-  // Track SPA route changes and immediate auth state transitions without duplicating pageviews
+  // Track initial load, consent grant, and SPA route changes immediately when consent === 'granted'
+  // without blocking on asynchronous Firebase auth initialization.
   useEffect(() => {
-    if (consent !== 'granted' || isAuthLoading) return;
+    if (consent !== 'granted') {
+      lastTrackedPathRef.current = '';
+      lastAuthUidRef.current = undefined;
+      return;
+    }
+
     const cleanPath = sanitizeAnalyticsPath(location.pathname);
-    const currentUid = user?.uid || null;
+    const currentUid = isAuthLoading ? undefined : user?.uid || null;
     const pathChanged = lastTrackedPathRef.current !== cleanPath;
-    const authChanged =
-      lastAuthUidRef.current !== undefined && lastAuthUidRef.current !== currentUid;
+    const authResolvedToNewUser =
+      !isAuthLoading &&
+      currentUid !== null &&
+      lastAuthUidRef.current !== currentUid;
 
-    if (!pathChanged && !authChanged) return;
+    if (!pathChanged && !authResolvedToNewUser) return;
 
-    lastAuthUidRef.current = currentUid;
-    trackSessionHeartbeat({ path: cleanPath, title: document.title });
+    const sessionId = getOrCreateSessionId();
+    const now = Date.now();
+    const isDuplicateMount =
+      pathChanged &&
+      !lastTrackedPathRef.current &&
+      lastTrackedSnapshot &&
+      lastTrackedSnapshot.sessionId === sessionId &&
+      lastTrackedSnapshot.path === cleanPath &&
+      now - lastTrackedSnapshot.at < REMOUNT_DEDUP_WINDOW_MS;
+
+    if (!isAuthLoading) {
+      lastAuthUidRef.current = currentUid;
+    }
+
+    if (isDuplicateMount) {
+      lastTrackedPathRef.current = cleanPath;
+      return;
+    }
+
+    const title = typeof document !== 'undefined' ? document.title : 'Photoshop Studio';
+    trackSessionHeartbeat({ path: cleanPath, title });
 
     if (pathChanged) {
-      const now = Date.now();
       const prevEngagementMs = lastTrackedPathRef.current
         ? Math.max(0, now - pageEnteredAtRef.current)
         : 0;
 
       lastTrackedPathRef.current = cleanPath;
       pageEnteredAtRef.current = now;
+      lastTrackedSnapshot = { sessionId, path: cleanPath, at: now };
 
       trackPageView({
         path: cleanPath,
-        title: document.title,
+        title,
         engagementMs: prevEngagementMs,
       });
     }
@@ -60,10 +103,10 @@ export function AnalyticsTracker() {
   useEffect(() => {
     if (consent !== 'granted') return undefined;
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         trackSessionHeartbeat({
           path: sanitizeAnalyticsPath(window.location.pathname),
-          title: document.title,
+          title: typeof document !== 'undefined' ? document.title : 'Photoshop Studio',
         });
       }
     }, HEARTBEAT_INTERVAL_MS);

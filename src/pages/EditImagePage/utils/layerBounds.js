@@ -423,19 +423,24 @@ export function getLayerWorldAABB(layer, allLayers = [], alphaCache = null) {
   }
 
   if (layer.clippingMask && Array.isArray(allLayers) && allLayers.length > 0) {
-    const idx = allLayers.findIndex((x) => x.id === layer.id);
-    if (idx > 0) {
-      const base = allLayers.slice(0, idx).reverse().find((x) => !x.clippingMask);
-      if (base) {
-        const baseBox = getLayerWorldAABB(base, allLayers, alphaCache);
-        if (baseBox) {
-          const ix0 = Math.max(aabb.minX, baseBox.minX);
-          const iy0 = Math.max(aabb.minY, baseBox.minY);
-          const ix1 = Math.min(aabb.maxX, baseBox.maxX);
-          const iy1 = Math.min(aabb.maxY, baseBox.maxY);
-          if (ix1 > ix0 && iy1 > iy0) {
-            return { minX: ix0, minY: iy0, maxX: ix1, maxY: iy1 };
-          }
+    let base = null;
+    if (layer.textClipTargetId) {
+      base = allLayers.find((x) => x && x.id === layer.textClipTargetId) || null;
+    } else {
+      const idx = allLayers.findIndex((x) => x.id === layer.id);
+      if (idx > 0) {
+        base = allLayers.slice(0, idx).reverse().find((x) => !x.clippingMask);
+      }
+    }
+    if (base) {
+      const baseBox = getLayerWorldAABB(base, allLayers, alphaCache);
+      if (baseBox) {
+        const ix0 = Math.max(aabb.minX, baseBox.minX);
+        const iy0 = Math.max(aabb.minY, baseBox.minY);
+        const ix1 = Math.min(aabb.maxX, baseBox.maxX);
+        const iy1 = Math.min(aabb.maxY, baseBox.maxY);
+        if (ix1 > ix0 && iy1 > iy0) {
+          return { minX: ix0, minY: iy0, maxX: ix1, maxY: iy1 };
         }
       }
     }

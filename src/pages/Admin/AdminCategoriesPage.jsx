@@ -3,6 +3,7 @@ import { Pencil, Plus, Trash2, X } from 'lucide-react';
 
 import { useAuth } from '@/auth/AuthContext';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { apiRequest } from '@/services/apiClient';
 import { EDITABLE_TEMPLATES } from '@/pages/EditImagePage/utils/editableTemplates';
 
 import styles from './AdminConsole.module.css';
@@ -44,7 +45,7 @@ export function AdminCategoriesPage() {
     async (url, opts = {}) => {
       const token = await getIdToken();
       if (!token) throw new Error('Authentication required.');
-      const res = await fetch(url, {
+      return apiRequest(url, {
         ...opts,
         headers: {
           'Content-Type': 'application/json',
@@ -52,9 +53,6 @@ export function AdminCategoriesPage() {
           ...(opts.headers || {}),
         },
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || `Request failed (${res.status})`);
-      return json;
     },
     [getIdToken]
   );

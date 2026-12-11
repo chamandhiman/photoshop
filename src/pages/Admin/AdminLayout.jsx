@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '@/auth/AuthContext';
+import CloudStatusBadge from '@/components/common/CloudStatusBadge';
 import { ROUTES } from '@/routes/paths';
 
 import styles from './AdminLayout.module.css';
@@ -106,6 +107,7 @@ export function AdminLayout() {
         </nav>
 
         <div className={styles.sidebarFooter}>
+          <CloudStatusBadge />
           <div className={styles.userCard}>
             <div className={styles.userAvatar}>
               {(profile?.displayName || user?.email || 'A')[0].toUpperCase()}

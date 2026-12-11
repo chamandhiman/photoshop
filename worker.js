@@ -45,11 +45,13 @@ export async function handleApiProxy(request, env) {
   // Prevent client-spoofed proxy headers from overriding edge geo metadata
   forwardedHeaders.delete('x-vercel-ip-country');
   forwardedHeaders.delete('x-vercel-ip-city');
-  if (request.cf?.country) {
-    forwardedHeaders.set('cf-ipcountry', String(request.cf.country));
+  const cfCountry = request.cf?.country || request.headers.get('cf-ipcountry');
+  const cfCity = request.cf?.city || request.headers.get('cf-ipcity');
+  if (cfCountry) {
+    forwardedHeaders.set('cf-ipcountry', String(cfCountry));
   }
-  if (request.cf?.city) {
-    forwardedHeaders.set('cf-ipcity', encodeURIComponent(String(request.cf.city)));
+  if (cfCity) {
+    forwardedHeaders.set('cf-ipcity', encodeURIComponent(String(cfCity)));
   }
 
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD';

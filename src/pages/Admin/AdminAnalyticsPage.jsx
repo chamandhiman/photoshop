@@ -20,6 +20,7 @@ import {
 
 import { useAuth } from '@/auth/AuthContext';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { apiRequest } from '@/services/apiClient';
 
 import styles from './AdminAnalyticsPage.module.css';
 
@@ -206,6 +207,8 @@ export function AdminAnalyticsPage() {
   const [overview, setOverview] = useState(null);
   const [traffic, setTraffic] = useState([]);
   const [live, setLive] = useState(null);
+  const [liveError, setLiveError] = useState(false);
+  const [liveUpdatedAt, setLiveUpdatedAt] = useState(null);
   const [pages, setPages] = useState([]);
   const [geography, setGeography] = useState({ countries: [], cities: [] });
   const [devices, setDevices] = useState({ devices: [], browsers: [], os: [], sources: [] });
@@ -237,7 +240,7 @@ export function AdminAnalyticsPage() {
     async (url, options = {}) => {
       const token = await getIdToken();
       if (!token) throw new Error('Authentication required.');
-      const res = await fetch(url, {
+      return apiRequest(url, {
         ...options,
         headers: {
           'Content-Type': 'application/json',
@@ -245,11 +248,6 @@ export function AdminAnalyticsPage() {
           ...(options.headers || {}),
         },
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || `Request failed (${res.status})`);
-      }
-      return data;
     },
     [getIdToken]
   );
@@ -272,6 +270,8 @@ export function AdminAnalyticsPage() {
       setOverview(ov);
       setTraffic(tr.series || []);
       setLive(lv);
+      setLiveError(false);
+      setLiveUpdatedAt(lv?.updatedAt || Date.now());
       setPages(pg.pages || []);
       setGeography(geo);
       setDevices(dev);
@@ -325,14 +325,25 @@ export function AdminAnalyticsPage() {
     loadActivity();
   }, [loadActivity]);
 
-  // Refresh live count every 60s
+  // Auto-refresh live visitor count every 15s and clean up on unmount
   useEffect(() => {
+    let active = true;
     const timer = setInterval(() => {
       fetchJson('/api/admin/analytics/live')
-        .then((lv) => setLive(lv))
-        .catch(() => {});
-    }, 60_000);
-    return () => clearInterval(timer);
+        .then((lv) => {
+          if (!active) return;
+          setLive(lv);
+          setLiveError(false);
+          setLiveUpdatedAt(lv?.updatedAt || Date.now());
+        })
+        .catch(() => {
+          if (active) setLiveError(true);
+        });
+    }, 15_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, [fetchJson]);
 
   const handleSortVisitors = (field) => {
@@ -419,7 +430,16 @@ export function AdminAnalyticsPage() {
         <div className={styles.headerActions}>
           <div className={styles.liveBadge} title="Active within the last 5 minutes (estimate)">
             <span className={styles.liveDot} />
-            <span>{live?.activeCount ?? overview?.liveActiveCount ?? 0} Live (5m est.)</span>
+            <span>
+              {liveError
+                ? 'Live unavailable'
+                : `${live?.activeCount ?? overview?.liveActiveCount ?? '—'} Live (5m est.)`}
+            </span>
+            {liveUpdatedAt && !liveError && (
+              <span style={{ opacity: 0.75, fontWeight: 500 }}>
+                · {new Date(liveUpdatedAt).toLocaleTimeString()}
+              </span>
+            )}
           </div>
           <button
             type="button"
