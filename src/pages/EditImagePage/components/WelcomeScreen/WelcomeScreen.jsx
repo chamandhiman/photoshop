@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import {
   Plus,
   FolderOpen,
@@ -22,6 +22,12 @@ import { NewProjectModal } from './NewProjectModal';
 import { TemplatesModal } from './TemplatesModal';
 import { TemplatePreviewThumb, getTemplateThumbBackgroundStyle } from './TemplatePreviewThumb';
 import { EDITABLE_TEMPLATES, TEMPLATE_CATEGORIES } from '../../utils/editableTemplates';
+import { useAuth } from '@/auth/AuthContext';
+import {
+  listDeletedBuiltinTemplateIds,
+  listPublishedTemplates,
+  mergeTemplatesCatalog,
+} from '@/services/dashboardService';
 import styles from './WelcomeScreen.module.css';
 
 const CATEGORY_ICONS = {
@@ -49,7 +55,35 @@ export function WelcomeScreen({
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false);
   const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
   const [templatesModalMode, setTemplatesModalMode] = useState('templates');
+  const { isPremium, isAdmin } = useAuth();
   const [selectedTemplateCat, setSelectedTemplateCat] = useState('All');
+  const [publishedTemplates, setPublishedTemplates] = useState([]);
+  const [deletedBuiltinIds, setDeletedBuiltinIds] = useState(() => new Set());
+
+  useEffect(() => {
+    let active = true;
+    Promise.allSettled([
+      listPublishedTemplates(Boolean(isPremium || isAdmin)),
+      listDeletedBuiltinTemplateIds(),
+    ]).then(([pubRes, delRes]) => {
+      if (!active) return;
+      if (pubRes.status === 'fulfilled' && Array.isArray(pubRes.value)) {
+        setPublishedTemplates(pubRes.value);
+      }
+      if (delRes.status === 'fulfilled' && delRes.value instanceof Set) {
+        setDeletedBuiltinIds(delRes.value);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isPremium, isAdmin]);
+
+  const visibleBuiltinTemplates = mergeTemplatesCatalog(
+    publishedTemplates,
+    deletedBuiltinIds,
+    EDITABLE_TEMPLATES
+  );
   const [customPresetConfig, setCustomPresetConfig] = useState(null);
   const [localDragOver, setLocalDragOver] = useState(false);
 
@@ -265,19 +299,32 @@ export function WelcomeScreen({
 
           <div className={styles.templateCardsGrid} data-testid="welcome-templates-grid">
             {(selectedTemplateCat === 'All'
-              ? EDITABLE_TEMPLATES
-              : EDITABLE_TEMPLATES.filter((t) => t.category === selectedTemplateCat)
+              ? visibleBuiltinTemplates
+              : visibleBuiltinTemplates.filter((t) => t.category === selectedTemplateCat)
             ).map((tpl) => (
               <button
                 key={tpl.id}
                 type="button"
                 className={styles.templatePreviewCard}
-                onClick={() => onOpenTemplate?.(tpl)}
+                onClick={() =>
+                  onOpenTemplate?.(
+                    tpl.source === 'firestore' ? JSON.parse(JSON.stringify(tpl)) : tpl
+                  )
+                }
                 data-testid={`welcome-template-card-${tpl.id}`}
                 title={`${tpl.name} (${tpl.width}×${tpl.height} • ${tpl.layers.length + 1} editable layers)`}
               >
                 <div className={styles.templateThumbWrap} style={getTemplateThumbBackgroundStyle(tpl)}>
-                  <TemplatePreviewThumb template={tpl} className={styles.templateThumbSvg} />
+                  {tpl.source === 'firestore' && tpl.thumbnailUrl ? (
+                    <img
+                      src={tpl.thumbnailUrl}
+                      alt={tpl.name}
+                      className={styles.templateThumbSvg}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  ) : (
+                    <TemplatePreviewThumb template={tpl} className={styles.templateThumbSvg} />
+                  )}
                   {tpl.isPremium && (
                     <span
                       className={styles.premiumCrownBadge}

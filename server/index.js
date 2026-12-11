@@ -32,7 +32,10 @@ const envPath = join(__dirname, '.env');
 config({ path: envPath });
 
 app.use(cors());
-app.use(express.json({ limit: '50mb' }));
+// Scoped higher body limit for Admin template uploads so oversized payloads reach
+// adminRoutes for structured 413 Firestore-limit reporting without inflating all routes.
+app.use('/api/admin/templates', express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '2mb' }));
 
 const upload = multer({
   storage: multer.memoryStorage(),

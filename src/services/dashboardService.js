@@ -523,7 +523,9 @@ export async function listPublishedTemplates(canAccessPremium = false) {
   return snap.docs
     .filter((d) => {
       const data = d.data() || {};
-      return (data.status || 'published') === 'published';
+      const statusOk = (data.status || 'published') === 'published';
+      const visOk = canAccessPremium || (data.visibility || 'public') === 'public';
+      return statusOk && visOk;
     })
     .map((d) => {
       const data = d.data() || {};
@@ -541,9 +543,35 @@ export async function listPublishedTemplates(canAccessPremium = false) {
         background: data.background || { type: 'solid', color: '#0f172a' },
         guides: Array.isArray(data.guides) ? data.guides : [],
         layers: Array.isArray(data.layers) ? data.layers : [],
+        createdAtMs:
+          typeof data.createdAt?.toMillis === 'function'
+            ? data.createdAt.toMillis()
+            : Number(data.createdAtMs || 0),
         source: 'firestore',
       };
-    });
+    })
+    .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+}
+
+/**
+ * Merges published custom Firestore templates with built-in templates without duplicates,
+ * excluding any built-in template IDs deleted by an admin.
+ */
+export function mergeTemplatesCatalog(
+  publishedTemplates = [],
+  deletedBuiltinIds = new Set(),
+  builtInTemplates = []
+) {
+  const firestoreIds = new Set(publishedTemplates.map((t) => t.id));
+  const deletedSet =
+    deletedBuiltinIds instanceof Set ? deletedBuiltinIds : new Set(deletedBuiltinIds || []);
+  const builtIn = builtInTemplates
+    .filter((t) => !firestoreIds.has(t.id) && !deletedSet.has(t.id))
+    .map((t) => ({
+      ...t,
+      source: t.source || 'studio',
+    }));
+  return [...publishedTemplates, ...builtIn];
 }
 
 /**
@@ -559,5 +587,18 @@ export async function listActiveCategories() {
       .sort((a, b) => Number(a.displayOrder || 99) - Number(b.displayOrder || 99));
   } catch {
     return [];
+  }
+}
+
+/**
+ * Lists IDs of built-in templates that have been permanently deleted by an admin.
+ */
+export async function listDeletedBuiltinTemplateIds() {
+  if (!db) return new Set();
+  try {
+    const snap = await getDocs(collection(db, 'deleted_builtin_templates'));
+    return new Set(snap.docs.map((d) => d.id));
+  } catch {
+    return new Set();
   }
 }

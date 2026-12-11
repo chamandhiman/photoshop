@@ -96,6 +96,11 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    match /deleted_builtin_templates/{templateId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     // Phase 3: Admin Analytics collections (server Admin SDK writes; admin-only reads)
     match /analytics_daily/{docId} {
       allow read: if isAdmin();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Eye, FileJson, ImagePlus, Save, X } from 'lucide-react';
 
@@ -7,6 +7,12 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { apiRequest } from '@/services/apiClient';
 import { TEMPLATE_CATEGORIES } from '@/pages/EditImagePage/utils/editableTemplates';
 import { ROUTES } from '@/routes/paths';
+import {
+  MAX_FIRESTORE_TEMPLATE_BYTES,
+  estimateTemplateDocumentBytes,
+  formatBytesCompact,
+  optimizeTemplatePayloadForFirestore,
+} from '@/utils/templatePayloadOptimizer';
 
 import styles from './AdminConsole.module.css';
 
@@ -32,6 +38,7 @@ export function AdminNewTemplatePage() {
   const [thumbFileName, setThumbFileName] = useState('');
   const [projectData, setProjectData] = useState(null);
   const [projectFileName, setProjectFileName] = useState('');
+  const [optimizationNote, setOptimizationNote] = useState('');
 
   const [error, setError] = useState('');
   const [showPreview, setShowPreview] = useState(false);
@@ -107,15 +114,58 @@ export function AdminNewTemplatePage() {
         );
         return;
       }
-      setProjectData(parsed);
+      const opt = await optimizeTemplatePayloadForFirestore({
+        projectData: parsed,
+        thumbnailDataUrl,
+        meta: {
+          name: name.trim() || parsed.name || 'Template',
+          description: description.trim(),
+          category,
+          width: parsed.width || width,
+          height: parsed.height || height,
+          visibility,
+        },
+      });
+      setProjectData(opt.projectData);
+      if (opt.thumbnailDataUrl && opt.thumbnailDataUrl !== thumbnailDataUrl) {
+        setThumbnailDataUrl(opt.thumbnailDataUrl);
+      }
       setProjectFileName(file.name);
       if (parsed.width) setWidth(Math.round(Number(parsed.width)));
       if (parsed.height) setHeight(Math.round(Number(parsed.height)));
       if (!name && parsed.name) setName(String(parsed.name).slice(0, 100));
+      if (opt.optimized) {
+        setOptimizationNote(
+          `Optimized embedded images: ${formatBytesCompact(opt.originalBytes)} → ${formatBytesCompact(opt.finalBytes)}`
+        );
+      } else {
+        setOptimizationNote('');
+      }
+      if (!opt.fitsFirestore) {
+        setError(
+          `Template payload is ${formatBytesCompact(opt.finalBytes)} after image optimization, which exceeds the ${formatBytesCompact(MAX_FIRESTORE_TEMPLATE_BYTES)} Firestore document limit. Please reduce embedded image sizes or remove extra raster layers.`
+        );
+      }
     } catch {
       setError('Could not parse project JSON file. Upload a valid native Photoshop Studio project.');
     }
   };
+
+  const estimatedBytes = useMemo(() => {
+    if (!projectData) return 0;
+    return estimateTemplateDocumentBytes({
+      name: name.trim() || 'Template',
+      description: description.trim(),
+      category,
+      tags: tagsText.split(',').map((t) => t.trim()).filter(Boolean),
+      width: Number(width),
+      height: Number(height),
+      visibility,
+      status: 'published',
+      thumbnailDataUrl,
+      projectData,
+    });
+  }, [name, description, category, tagsText, width, height, visibility, thumbnailDataUrl, projectData]);
 
   const validateForm = useCallback(() => {
     if (!name.trim()) {
@@ -130,8 +180,14 @@ export function AdminNewTemplatePage() {
       setError('Please upload a native editable Photoshop Studio project file (.json / .pstudio).');
       return false;
     }
+    if (estimatedBytes > MAX_FIRESTORE_TEMPLATE_BYTES) {
+      setError(
+        `Template payload is ${formatBytesCompact(estimatedBytes)}, which exceeds the ${formatBytesCompact(MAX_FIRESTORE_TEMPLATE_BYTES)} Firestore document limit. Reduce embedded image sizes before uploading.`
+      );
+      return false;
+    }
     return true;
-  }, [name, thumbnailDataUrl, projectData]);
+  }, [name, thumbnailDataUrl, projectData, estimatedBytes]);
 
   const handleOpenPreview = (e) => {
     e.preventDefault();
@@ -312,6 +368,19 @@ export function AdminNewTemplatePage() {
                 ? `Loaded: ${projectFileName} (${projectData.layers.length} editable layers)`
                 : 'Must be an editable pstudio-json project (not flattened JPG/PNG).'}
             </span>
+            {projectData && (
+              <span
+                className={styles.fieldHint}
+                data-testid="template-payload-size-info"
+                style={{
+                  color: estimatedBytes > MAX_FIRESTORE_TEMPLATE_BYTES ? '#fca5a5' : '#a7f3d0',
+                }}
+              >
+                Firestore size: {formatBytesCompact(estimatedBytes)} /{' '}
+                {formatBytesCompact(MAX_FIRESTORE_TEMPLATE_BYTES)}
+                {optimizationNote ? ` (${optimizationNote})` : ''}
+              </span>
+            )}
           </div>
         </div>
 

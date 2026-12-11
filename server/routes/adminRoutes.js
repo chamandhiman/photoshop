@@ -3,6 +3,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 
 import { requireAdmin, requireAuth } from '../authMiddleware.js';
 import { getAdminDb } from '../firebaseAdmin.js';
+import { BUILTIN_TEMPLATE_IDS } from '../utils/builtinTemplateIds.js';
 
 const DEFAULT_CATEGORIES = [
   { id: 'logo', name: 'Logo', description: 'Logo and brand identity designs', icon: 'Hexagon', displayOrder: 1, active: true, builtIn: true },
@@ -175,7 +176,11 @@ export function createAdminRouter() {
       const db = getAdminDb();
       if (!db) return res.status(503).json({ error: 'Database unavailable.' });
 
-      const snap = await db.collection('templates').orderBy('createdAt', 'desc').limit(200).get();
+      const [snap, deletedSnap] = await Promise.all([
+        db.collection('templates').orderBy('createdAt', 'desc').limit(200).get(),
+        db.collection('deleted_builtin_templates').get(),
+      ]);
+      const deletedBuiltinIds = deletedSnap.docs.map((d) => d.id);
       const templates = snap.docs.map((d) => {
         const t = d.data() || {};
         return {
@@ -196,7 +201,7 @@ export function createAdminRouter() {
           source: 'firestore',
         };
       });
-      return res.json({ templates });
+      return res.json({ templates, deletedBuiltinIds });
     } catch (err) {
       console.error('[admin/templates] list error:', err?.message);
       return res.status(500).json({ error: 'Failed to load templates.' });
@@ -281,9 +286,10 @@ export function createAdminRouter() {
       const serializedBytes = Buffer.byteLength(JSON.stringify(docPayload), 'utf8');
       if (serializedBytes > MAX_TOTAL_TEMPLATE_BYTES) {
         return res.status(413).json({
-          error:
-            'Template exceeds the 850 KB Firestore document limit. Activate Cloudflare R2 or reduce embedded image sizes in the project.',
+          error: `Template is ${Math.round(serializedBytes / 1024)} KB, which exceeds the ${Math.round(MAX_TOTAL_TEMPLATE_BYTES / 1024)} KB Firestore document limit. Reduce embedded image sizes or layer count in the project.`,
           code: 'TEMPLATE_TOO_LARGE_FOR_FIRESTORE',
+          actualBytes: serializedBytes,
+          maxBytes: MAX_TOTAL_TEMPLATE_BYTES,
         });
       }
 
@@ -368,11 +374,46 @@ export function createAdminRouter() {
     try {
       const db = getAdminDb();
       if (!db) return res.status(503).json({ error: 'Database unavailable.' });
-      const ref = db.collection('templates').doc(req.params.id);
+      const id = String(req.params.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,120}$/.test(id)) {
+        return res.status(400).json({ error: 'Invalid template ID.' });
+      }
+
+      const ref = db.collection('templates').doc(id);
       const snap = await ref.get();
-      if (!snap.exists) return res.status(404).json({ error: 'Template not found.' });
-      await ref.delete();
-      return res.json({ ok: true, id: req.params.id });
+      if (snap.exists) {
+        const existing = snap.data() || {};
+        if (existing.source === 'builtin' || existing.builtIn === true) {
+          if (!BUILTIN_TEMPLATE_IDS.has(id)) {
+            return res.status(403).json({ error: 'Invalid built-in template record.' });
+          }
+          await db.collection('deleted_builtin_templates').doc(id).set({
+            templateId: id,
+            name: String(req.body?.name || existing.name || id).slice(0, 140),
+            category: String(req.body?.category || existing.category || '').slice(0, 80),
+            deletedByUid: req.user?.uid || '',
+            deletedByEmail: req.user?.email || '',
+            deletedAt: FieldValue.serverTimestamp(),
+          });
+          return res.json({ ok: true, id, source: 'builtin' });
+        }
+        await ref.delete();
+        return res.json({ ok: true, id, source: 'firestore' });
+      }
+
+      if (BUILTIN_TEMPLATE_IDS.has(id)) {
+        await db.collection('deleted_builtin_templates').doc(id).set({
+          templateId: id,
+          name: String(req.body?.name || id).slice(0, 140),
+          category: String(req.body?.category || '').slice(0, 80),
+          deletedByUid: req.user?.uid || '',
+          deletedByEmail: req.user?.email || '',
+          deletedAt: FieldValue.serverTimestamp(),
+        });
+        return res.json({ ok: true, id, source: 'builtin' });
+      }
+
+      return res.status(404).json({ error: 'Template not found.' });
     } catch (err) {
       return res.status(500).json({ error: err?.message || 'Failed to delete template.' });
     }

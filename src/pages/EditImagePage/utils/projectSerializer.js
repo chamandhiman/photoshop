@@ -263,6 +263,15 @@ export function rehydrateProjectAssets(projectData, assetReferences = {}) {
   };
 }
 
+export function buildTemplateJsonFilename(rawName = 'Untitled-1') {
+  const base = String(rawName || 'Untitled-1')
+    .replace(/\.(psd|psb|json|pstudio|png|jpe?g|webp|svg)$/i, '')
+    .replace(/[\\/:*?"<>|]+/g, '-')
+    .trim();
+  const safeBase = base || 'Untitled-1';
+  return `${safeBase}-template.json`;
+}
+
 /**
  * Serializes a Photoshop Studio document model into a pure, lossless JSON object.
  * Excludes transient canvas/DOM refs, local file handles, and undo/redo history.

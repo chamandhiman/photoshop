@@ -74,6 +74,7 @@ export function ApplicationMenuBar({
   hasCloudProject = false,
   isSavingCloud = false,
   onExportPsd,
+  onExportTemplateJson,
   onExportSvg,
   onOpenExportAs,
   onAddImageLayer,
@@ -492,6 +493,19 @@ export function ApplicationMenuBar({
                   <div className={styles.itemLabelGroup}>
                     <Files size={13} className={styles.itemIcon} />
                     <span>Export as PSD</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.dropdownItem}
+                  disabled={!hasImage}
+                  onClick={() => handleItemClick(onExportTemplateJson)}
+                  data-testid="menu-file-export-template-json"
+                >
+                  <div className={styles.itemLabelGroup}>
+                    <FileText size={13} className={styles.itemIcon} />
+                    <span>Export as Template JSON</span>
                   </div>
                 </button>
 
@@ -1798,6 +1812,7 @@ export function ApplicationMenuBar({
         onSaveProject={onSaveProject}
         onSaveProjectAs={onSaveProjectAs}
         onExportPsd={onExportPsd}
+        onExportTemplateJson={onExportTemplateJson}
         onOpenExportAs={onOpenExportAs}
         onAddImageLayer={onAddImageLayer}
         onDownload={onDownload}

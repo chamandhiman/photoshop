@@ -5,7 +5,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { loadCloudProject, saveCloudProject } from '@/services/dashboardService';
 import CloudStatusBadge from '@/components/common/CloudStatusBadge';
-import { serializeProject, deserializeProject } from './utils/projectSerializer';
+import { serializeProject, deserializeProject, buildTemplateJsonFilename } from './utils/projectSerializer';
 import {
   listRecoverableDocuments,
   markLocalRecoverySynced,
@@ -13551,8 +13551,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
     if (!preview) return;
     const shapeType = preview.shapeType;
-    const isStrokeOnly = shapeType === 'line' || shapeType === 'arrow';
-
     // Ignore accidental clicks that produce near-zero segments/shapes (< 5px)
     if (isStrokeOnly ? (preview.length || 0) < 5 : preview.width < 5 && preview.height < 5) {
       return;
@@ -15236,6 +15234,73 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     handleSaveProjectAs();
   }, [handleSaveProjectAs]);
 
+  const handleExportTemplateJson = useCallback(() => {
+    if (!hasImage) return;
+    if (activeTextDraftRef.current) {
+      commitOrDiscardDraft();
+    }
+    if (editingTextLayerId) {
+      finishEditingText(editingTextLayerId);
+    }
+
+    saveActiveDocumentToStore();
+    const storedDoc = activeDocumentId ? documentStoreRef.current.get(activeDocumentId) : null;
+    const rawLayers = Array.isArray(layersRef.current) && layersRef.current.length > 0
+      ? layersRef.current
+      : storedDoc?.layers || [];
+
+    const exportLayers = rawLayers.map((layer) => {
+      if (layer && layer.id === 'background' && !layer.dataUrl && currentDataUrl) {
+        return { ...layer, dataUrl: currentDataUrl };
+      }
+      return layer;
+    });
+
+    const docModel = {
+      ...(storedDoc || {}),
+      id: activeDocumentId || storedDoc?.id,
+      name: storedDoc?.name || documents.find((d) => d.id === activeDocumentId)?.name || 'Untitled-1',
+      width: currentWidth || storedDoc?.width || 800,
+      height: currentHeight || storedDoc?.height || 600,
+      origWidth: origWidth || storedDoc?.origWidth || currentWidth || 800,
+      origHeight: origHeight || storedDoc?.origHeight || currentHeight || 600,
+      resolution: documentResolution || storedDoc?.resolution || 72,
+      canvasBgOption: canvasBgOption || storedDoc?.canvasBgOption || 'white',
+      canvasCustomColor: canvasCustomColor || storedDoc?.canvasCustomColor || '#222222',
+      isTransparent: canvasBgOption === 'transparent',
+      selectedLayerId: selectedLayerId || null,
+      selectedLayerIds: Array.isArray(selectedLayerIds) ? selectedLayerIds : [],
+      guides: Array.isArray(guides) ? guides : storedDoc?.guides || [],
+      layers: exportLayers,
+    };
+
+    const serialized = serializeProject(docModel);
+    const filename = buildTemplateJsonFilename(docModel.name);
+    const jsonBlob = new Blob([JSON.stringify(serialized, null, 2)], {
+      type: 'application/json',
+    });
+    downloadBlob(jsonBlob, filename);
+  }, [
+    hasImage,
+    editingTextLayerId,
+    activeDocumentId,
+    documents,
+    currentWidth,
+    currentHeight,
+    origWidth,
+    origHeight,
+    documentResolution,
+    canvasBgOption,
+    canvasCustomColor,
+    currentDataUrl,
+    selectedLayerId,
+    selectedLayerIds,
+    guides,
+    saveActiveDocumentToStore,
+    commitOrDiscardDraft,
+    finishEditingText,
+  ]);
+
   handleSaveProjectRef.current = handleSaveProject;
   handleSaveProjectAsRef.current = handleSaveProjectAs;
   handleOpenExportAsRef.current = handleOpenExportAs;
@@ -15986,6 +16051,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             onSaveProject={handleSaveProject}
             onSaveProjectAs={handleSaveProjectAs}
             onExportPsd={handleExportPsd}
+            onExportTemplateJson={handleExportTemplateJson}
             onExportSvg={() => {
               const svgStr = buildDocumentSvgString(
                 layersRef.current || [],

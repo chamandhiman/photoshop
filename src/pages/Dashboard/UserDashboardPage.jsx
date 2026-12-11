@@ -31,7 +31,9 @@ import {
   deleteUserProject,
   duplicateUserProject,
   listActiveCategories,
+  listDeletedBuiltinTemplateIds,
   listPublishedTemplates,
+  mergeTemplatesCatalog,
   listUserProjects,
   renameUserProject,
   resolveProjectThumbnailUrl,
@@ -98,6 +100,7 @@ export function UserDashboardPage() {
 
   // Templates state (Firestore admin-published + Studio library)
   const [publishedTemplates, setPublishedTemplates] = useState([]);
+  const [deletedBuiltinIds, setDeletedBuiltinIds] = useState(() => new Set());
   const [activeCategories, setActiveCategories] = useState([]);
   const [templatesLoading, setTemplatesLoading] = useState(true);
   const [templatesError, setTemplatesError] = useState('');
@@ -118,10 +121,11 @@ export function UserDashboardPage() {
     setTemplatesLoading(true);
     setTemplatesError('');
 
-    const [projRes, tplRes, catRes] = await Promise.allSettled([
+    const [projRes, tplRes, catRes, delRes] = await Promise.allSettled([
       listUserProjects(uid),
       listPublishedTemplates(isPremium || isAdmin),
       listActiveCategories(),
+      listDeletedBuiltinTemplateIds(),
     ]);
 
     if (projRes.status === 'fulfilled') {
@@ -141,6 +145,9 @@ export function UserDashboardPage() {
     if (catRes.status === 'fulfilled' && Array.isArray(catRes.value)) {
       setActiveCategories(catRes.value);
     }
+    if (delRes.status === 'fulfilled' && delRes.value instanceof Set) {
+      setDeletedBuiltinIds(delRes.value);
+    }
     setTemplatesLoading(false);
   }, [uid, isPremium, isAdmin]);
 
@@ -152,14 +159,10 @@ export function UserDashboardPage() {
     return subscribeCloudConnection(setCloudState);
   }, []);
 
-  const allTemplates = useMemo(() => {
-    const firestoreIds = new Set(publishedTemplates.map((t) => t.id));
-    const builtIn = EDITABLE_TEMPLATES.filter((t) => !firestoreIds.has(t.id)).map((t) => ({
-      ...t,
-      source: 'studio',
-    }));
-    return [...publishedTemplates, ...builtIn];
-  }, [publishedTemplates]);
+  const allTemplates = useMemo(
+    () => mergeTemplatesCatalog(publishedTemplates, deletedBuiltinIds, EDITABLE_TEMPLATES),
+    [publishedTemplates, deletedBuiltinIds]
+  );
 
   const filteredTemplates = useMemo(() => {
     const q = templateQuery.trim().toLowerCase();

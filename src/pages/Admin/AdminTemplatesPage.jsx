@@ -42,6 +42,7 @@ export function AdminTemplatesPage() {
   const { getIdToken } = useAuth();
 
   const [customTemplates, setCustomTemplates] = useState([]);
+  const [deletedBuiltinIds, setDeletedBuiltinIds] = useState([]);
   const [categories, setCategories] = useState(
     TEMPLATE_CATEGORIES.filter((c) => c !== 'All')
   );
@@ -57,8 +58,10 @@ export function AdminTemplatesPage() {
 
   const [previewTarget, setPreviewTarget] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [editForm, setEditForm] = useState({ name: '', description: '', category: 'More' });
   const [busyId, setBusyId] = useState(null);
+  const [successMsg, setSuccessMsg] = useState('');
 
   const authedFetch = useCallback(
     async (url, opts = {}) => {
@@ -85,6 +88,7 @@ export function AdminTemplatesPage() {
         authedFetch('/api/admin/categories').catch(() => ({ categories: [] })),
       ]);
       setCustomTemplates(tplRes.templates || []);
+      setDeletedBuiltinIds(Array.isArray(tplRes.deletedBuiltinIds) ? tplRes.deletedBuiltinIds : []);
       if (Array.isArray(catRes.categories) && catRes.categories.length > 0) {
         setCategories(catRes.categories.map((c) => c.name));
       }
@@ -99,8 +103,20 @@ export function AdminTemplatesPage() {
     loadAll();
   }, [loadAll]);
 
+  useEffect(() => {
+    if (!deleteTarget) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !busyId) {
+        setDeleteTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleteTarget, busyId]);
+
   const combinedTemplates = useMemo(() => {
-    const builtInMapped = EDITABLE_TEMPLATES.map((t, idx) => ({
+    const deletedSet = new Set(deletedBuiltinIds);
+    const builtInMapped = EDITABLE_TEMPLATES.filter((t) => !deletedSet.has(t.id)).map((t, idx) => ({
       ...t,
       status: 'published',
       source: 'builtin',
@@ -109,7 +125,7 @@ export function AdminTemplatesPage() {
       layersCount: Array.isArray(t.layers) ? t.layers.length : 0,
     }));
     return [...customTemplates, ...builtInMapped];
-  }, [customTemplates]);
+  }, [customTemplates, deletedBuiltinIds]);
 
   const filteredTemplates = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -163,14 +179,31 @@ export function AdminTemplatesPage() {
     }
   };
 
-  const handleDelete = async (tpl) => {
-    if (tpl.source !== 'firestore') return;
-    if (!window.confirm(`Delete template "${tpl.name}" permanently?`)) return;
-    setBusyId(tpl.id);
+  const handleRequestDelete = (tpl) => {
+    if (!tpl || busyId) return;
     setError('');
+    setSuccessMsg('');
+    setDeleteTarget(tpl);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || busyId) return;
+    const target = deleteTarget;
+    setBusyId(target.id);
+    setError('');
+    setSuccessMsg('');
     try {
-      await authedFetch(`/api/admin/templates/${tpl.id}`, { method: 'DELETE' });
-      setCustomTemplates((prev) => prev.filter((item) => item.id !== tpl.id));
+      await authedFetch(`/api/admin/templates/${encodeURIComponent(target.id)}`, {
+        method: 'DELETE',
+        body: JSON.stringify({
+          source: target.source,
+          name: target.name,
+          category: target.category,
+        }),
+      });
+      setDeleteTarget(null);
+      setSuccessMsg(`Template "${target.name}" has been removed from the template library.`);
+      await loadAll();
     } catch (err) {
       setError(err?.message || 'Failed to delete template.');
     } finally {
@@ -231,6 +264,20 @@ export function AdminTemplatesPage() {
           <span>{error}</span>
           <button type="button" className={styles.secondaryBtn} onClick={loadAll}>
             Retry
+          </button>
+        </div>
+      )}
+
+      {successMsg && (
+        <div
+          className={styles.successBanner}
+          role="status"
+          data-testid="admin-template-success-banner"
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}
+        >
+          <span>{successMsg}</span>
+          <button type="button" className={styles.iconBtn} onClick={() => setSuccessMsg('')} aria-label="Dismiss notification">
+            <X size={14} />
           </button>
         </div>
       )}
@@ -369,17 +416,18 @@ export function AdminTemplatesPage() {
                           <CheckCircle2 size={13} />
                           <span>{t.status === 'published' ? 'Unpublish' : 'Publish'}</span>
                         </button>
-                        <button
-                          type="button"
-                          className={styles.iconBtn}
-                          disabled={busyId === t.id}
-                          onClick={() => handleDelete(t)}
-                          aria-label={`Delete ${t.name}`}
-                        >
-                          <Trash2 size={13} />
-                        </button>
                       </>
                     )}
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      disabled={Boolean(busyId)}
+                      onClick={() => handleRequestDelete(t)}
+                      aria-label={`Delete ${t.name}`}
+                      data-testid={`delete-template-btn-${t.id}`}
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   </div>
                 </div>
               </div>
@@ -437,15 +485,17 @@ export function AdminTemplatesPage() {
                             >
                               {t.status === 'published' ? 'Unpublish' : 'Publish'}
                             </button>
-                            <button
-                              type="button"
-                              className={styles.iconBtn}
-                              onClick={() => handleDelete(t)}
-                            >
-                              Delete
-                            </button>
                           </>
                         )}
+                        <button
+                          type="button"
+                          className={styles.iconBtn}
+                          disabled={Boolean(busyId)}
+                          onClick={() => handleRequestDelete(t)}
+                          data-testid={`delete-template-row-btn-${t.id}`}
+                        >
+                          Delete
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -561,6 +611,65 @@ export function AdminTemplatesPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div
+          className={styles.modalBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-template-modal-title"
+          data-testid="delete-template-modal"
+          onClick={() => {
+            if (!busyId) setDeleteTarget(null);
+          }}
+        >
+          <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <h3 id="delete-template-modal-title" className={styles.modalTitle}>
+                Delete Template
+              </h3>
+              <button
+                type="button"
+                className={styles.iconBtn}
+                disabled={Boolean(busyId)}
+                onClick={() => setDeleteTarget(null)}
+                aria-label="Close delete confirmation"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <p className={styles.subtitle}>
+              Are you sure you want to delete{' '}
+              <strong>{deleteTarget.name}</strong> (
+              <span data-testid="delete-template-source-badge">
+                {deleteTarget.source === 'builtin' ? 'Built-in' : 'Custom'}
+              </span>
+              )? Deletion removes this template from the Admin and User template library.
+            </p>
+            <div className={styles.headerActions}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                disabled={Boolean(busyId)}
+                onClick={() => setDeleteTarget(null)}
+                data-testid="delete-template-cancel-btn"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={styles.dangerBtn}
+                disabled={busyId === deleteTarget.id}
+                onClick={handleConfirmDelete}
+                data-testid="delete-template-confirm-btn"
+              >
+                <Trash2 size={14} />
+                <span>{busyId === deleteTarget.id ? 'Deleting...' : 'Delete Template'}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

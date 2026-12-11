@@ -15,6 +15,12 @@ import {
 import { modalStyles, ModalHeader, ModalFooter, useModalBehavior } from '../ModalSystem';
 import { TemplatePreviewThumb, getTemplateThumbBackgroundStyle } from './TemplatePreviewThumb';
 import { EDITABLE_TEMPLATES, TEMPLATE_CATEGORIES } from '../../utils/editableTemplates';
+import { useAuth } from '@/auth/AuthContext';
+import {
+  listDeletedBuiltinTemplateIds,
+  listPublishedTemplates,
+  mergeTemplatesCatalog,
+} from '@/services/dashboardService';
 import styles from './TemplatesModal.module.css';
 
 const TEMPLATES = [
@@ -43,8 +49,36 @@ export function TemplatesModal({
 }) {
   const dialogRef = useRef(null);
   const [mode, setMode] = useState(initialMode);
+  const { isPremium, isAdmin } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [publishedTemplates, setPublishedTemplates] = useState([]);
+  const [deletedBuiltinIds, setDeletedBuiltinIds] = useState(() => new Set());
+
+  useEffect(() => {
+    if (!isOpen || mode !== 'templates') return undefined;
+    let active = true;
+    Promise.allSettled([
+      listPublishedTemplates(Boolean(isPremium || isAdmin)),
+      listDeletedBuiltinTemplateIds(),
+    ]).then(([pubRes, delRes]) => {
+      if (!active) return;
+      if (pubRes.status === 'fulfilled' && Array.isArray(pubRes.value)) {
+        setPublishedTemplates(pubRes.value);
+      }
+      if (delRes.status === 'fulfilled' && delRes.value instanceof Set) {
+        setDeletedBuiltinIds(delRes.value);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, mode, isPremium, isAdmin]);
+
+  const activeEditableTemplates = useMemo(
+    () => mergeTemplatesCatalog(publishedTemplates, deletedBuiltinIds, EDITABLE_TEMPLATES),
+    [publishedTemplates, deletedBuiltinIds]
+  );
 
   useEffect(() => {
     if (isOpen) {
@@ -73,7 +107,7 @@ export function TemplatesModal({
 
   const filteredEditableTemplates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return EDITABLE_TEMPLATES.filter((t) => {
+    return activeEditableTemplates.filter((t) => {
       const catMatch =
         selectedCategory === 'All' ||
         t.category === selectedCategory ||
@@ -87,7 +121,7 @@ export function TemplatesModal({
         (t.description && t.description.toLowerCase().includes(q))
       );
     });
-  }, [selectedCategory, searchQuery]);
+  }, [activeEditableTemplates, selectedCategory, searchQuery]);
 
   if (!isOpen) return null;
 
@@ -139,8 +173,8 @@ export function TemplatesModal({
               const label = cat === 'All' && isTemplateMode ? 'All Templates' : cat;
               const count = isTemplateMode
                 ? cat === 'All'
-                  ? EDITABLE_TEMPLATES.length
-                  : EDITABLE_TEMPLATES.filter((t) => t.category === cat).length
+                  ? activeEditableTemplates.length
+                  : activeEditableTemplates.filter((t) => t.category === cat).length
                 : cat === 'All'
                   ? TEMPLATES.length
                   : TEMPLATES.filter((t) => t.category === cat).length;
@@ -162,7 +196,7 @@ export function TemplatesModal({
               <>
                 <div className={styles.sidebarSectionLabel} style={{ marginTop: 10 }}>Specialty</div>
                 {extraSubCategories.map((sub) => {
-                  const count = EDITABLE_TEMPLATES.filter((t) => t.subCategory === sub).length;
+                  const count = activeEditableTemplates.filter((t) => t.subCategory === sub).length;
                   return (
                     <button
                       key={sub}
@@ -223,11 +257,24 @@ export function TemplatesModal({
                         key={tpl.id}
                         type="button"
                         className={styles.templateCard}
-                        onClick={() => onOpenEditableTemplate?.(tpl)}
+                        onClick={() =>
+                          onOpenEditableTemplate?.(
+                            tpl.source === 'firestore' ? JSON.parse(JSON.stringify(tpl)) : tpl
+                          )
+                        }
                         data-testid={`editable-template-item-${tpl.id}`}
                       >
                         <div className={styles.tplThumbPreview} style={getTemplateThumbBackgroundStyle(tpl)}>
-                          <TemplatePreviewThumb template={tpl} className={styles.tplThumbSvg} />
+                          {tpl.source === 'firestore' && tpl.thumbnailUrl ? (
+                            <img
+                              src={tpl.thumbnailUrl}
+                              alt={tpl.name}
+                              className={styles.tplThumbSvg}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                            />
+                          ) : (
+                            <TemplatePreviewThumb template={tpl} className={styles.tplThumbSvg} />
+                          )}
                           {tpl.isPremium && (
                             <span
                               className={styles.tplPremiumCrown}
