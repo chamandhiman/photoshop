@@ -133,6 +133,9 @@ import {
   computeEdgeGradientMap,
   snapToNearestEdge,
   objectSelectInRect,
+  modifySelectionByPixels,
+  getSelectionBounds,
+  transformSelectionByBox,
 } from './utils/selectionUtils';
 import { applyPatchBlend } from './utils/patchUtils';
 import {
@@ -1531,6 +1534,13 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
   // Selection tools state
   const [activeSelection, setActiveSelection] = useState(null);
+  const activeSelectionRef = useRef(null);
+  activeSelectionRef.current = activeSelection;
+  const [selectionTransformBox, setSelectionTransformBox] = useState(null);
+  const selectionTransformBoxRef = useRef(null);
+  selectionTransformBoxRef.current = selectionTransformBox;
+  const selectionTransformOriginRef = useRef(null);
+  const handleUpdateSelectionTransformRef = useRef(null);
   const selectionOverlayRef = useRef(null);
   const [selectionFeather, setSelectionFeather] = useState(0);
   const [selectionTolerance, setSelectionTolerance] = useState(32);
@@ -1994,12 +2004,16 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     }
 
     // Sync layers from history snapshot
-    const entryLayers = history[historyIndex]?.layers;
+    const entry = history[historyIndex];
+    const entryLayers = entry?.layers;
     if (entryLayers) {
       const normalized = ensureUniqueLayerIds(entryLayers.map((l) => ({ ...l })));
       setLayers(normalized);
       layersRef.current = normalized;
       applyLayerSelection(selectedLayerIdsRef.current, selectedLayerIdRef.current, normalized);
+    }
+    if (entry?.hasSelectionSnapshot) {
+      setActiveSelection(entry.selectionSnapshot);
     }
   }, [activeCanvas, historyIndex, activeDocumentId, applyLayerSelection]);
 
@@ -2082,7 +2096,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
   // Push new state to History Stack
   const pushHistory = useCallback(
-    (newCanvas, newLayers = null, label = 'Edit') => {
+    (newCanvas, newLayers = null, label = 'Edit', selectionOverride = undefined) => {
       const targetCanvas = newCanvas || activeCanvas;
       const targetLayers = newLayers !== null ? newLayers : layersRef.current;
       if (!targetCanvas) return;
@@ -2101,6 +2115,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             }))
             : undefined,
         })),
+        ...(selectionOverride !== undefined
+          ? { hasSelectionSnapshot: true, selectionSnapshot: selectionOverride }
+          : {}),
         label,
         timestamp: Date.now(),
       };
@@ -4978,6 +4995,10 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   }, [applyLayerSelection]);
 
   const handleDeselect = useCallback(() => {
+    if (selectionTransformBoxRef.current) {
+      setSelectionTransformBox(null);
+      selectionTransformOriginRef.current = null;
+    }
     if (activeSelection) {
       setActiveSelection(null);
       return;
@@ -4994,6 +5015,111 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       inverted: !prev.inverted,
     }));
   }, [activeSelection]);
+
+  const handleModifySelection = useCallback(
+    (mode, rawPixels) => {
+      const currentSel = activeSelectionRef.current;
+      const px = Number(rawPixels);
+      if (!currentSel || !Number.isFinite(px) || px <= 0) return;
+
+      const curIdx = historyIndexRef.current;
+      if (historyRef.current[curIdx] && !historyRef.current[curIdx].hasSelectionSnapshot) {
+        historyRef.current[curIdx] = {
+          ...historyRef.current[curIdx],
+          hasSelectionSnapshot: true,
+          selectionSnapshot: currentSel,
+        };
+      }
+
+      const docW = activeCanvas?.width || currentWidth || 800;
+      const docH = activeCanvas?.height || currentHeight || 600;
+      const delta = mode === 'contract' ? -px : px;
+      const nextSel = modifySelectionByPixels(currentSel, delta, docW, docH);
+      setActiveSelection(nextSel);
+      pushHistory(
+        null,
+        null,
+        mode === 'contract' ? `Contract Selection (${px}px)` : `Expand Selection (${px}px)`,
+        nextSel
+      );
+    },
+    [activeCanvas, currentWidth, currentHeight, pushHistory]
+  );
+
+  const handleStartTransformSelection = useCallback(() => {
+    const sel = activeSelectionRef.current;
+    if (!sel) return;
+    const docW = activeCanvas?.width || currentWidth || 800;
+    const docH = activeCanvas?.height || currentHeight || 600;
+    const bounds = getSelectionBounds(sel, docW, docH);
+    if (bounds.empty) return;
+
+    const curIdx = historyIndexRef.current;
+    if (historyRef.current[curIdx] && !historyRef.current[curIdx].hasSelectionSnapshot) {
+      historyRef.current[curIdx] = {
+        ...historyRef.current[curIdx],
+        hasSelectionSnapshot: true,
+        selectionSnapshot: sel,
+      };
+    }
+
+    const originBox = {
+      x: bounds.minX,
+      y: bounds.minY,
+      width: Math.max(10, bounds.maxX - bounds.minX),
+      height: Math.max(10, bounds.maxY - bounds.minY),
+    };
+    selectionTransformOriginRef.current = { originBox, originSelection: sel };
+    const initBox = { id: '__selection_transform__', ...originBox, rotation: 0 };
+    selectionTransformBoxRef.current = initBox;
+    setSelectionTransformBox(initBox);
+  }, [activeCanvas, currentWidth, currentHeight]);
+
+  const handleUpdateSelectionTransform = useCallback(
+    (_id, updates) => {
+      const curBox = selectionTransformBoxRef.current;
+      const origin = selectionTransformOriginRef.current;
+      if (!curBox || !origin) return;
+      const nextBox = { ...curBox, ...updates };
+      selectionTransformBoxRef.current = nextBox;
+      setSelectionTransformBox(nextBox);
+
+      const docW = activeCanvas?.width || currentWidth || 800;
+      const docH = activeCanvas?.height || currentHeight || 600;
+      const nextSel = transformSelectionByBox(
+        origin.originSelection,
+        origin.originBox,
+        nextBox,
+        docW,
+        docH
+      );
+      if (nextSel) {
+        activeSelectionRef.current = nextSel;
+        setActiveSelection(nextSel);
+      }
+    },
+    [activeCanvas, currentWidth, currentHeight]
+  );
+  handleUpdateSelectionTransformRef.current = handleUpdateSelectionTransform;
+
+  const handleCommitSelectionTransform = useCallback(() => {
+    if (!selectionTransformBoxRef.current) return;
+    selectionTransformBoxRef.current = null;
+    selectionTransformOriginRef.current = null;
+    setSelectionTransformBox(null);
+    pushHistory(null, null, 'Transform Selection', activeSelectionRef.current);
+  }, [pushHistory]);
+
+  const handleCancelSelectionTransform = useCallback(() => {
+    const origin = selectionTransformOriginRef.current;
+    if (origin?.originSelection) {
+      activeSelectionRef.current = origin.originSelection;
+      setActiveSelection(origin.originSelection);
+    }
+    selectionTransformBoxRef.current = null;
+    selectionTransformOriginRef.current = null;
+    setSelectionTransformBox(null);
+  }, []);
 
   const handleSelectAll = useCallback(() => {
     const docW = activeCanvas?.width || currentWidth || 800;
@@ -8143,6 +8269,17 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         !e.altKey &&
         (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')
       ) {
+        if (selectionTransformBoxRef.current) {
+          e.preventDefault();
+          const step = e.shiftKey ? 10 : 1;
+          const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+          const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+          handleUpdateSelectionTransformRef.current?.('__selection_transform__', {
+            x: (selectionTransformBoxRef.current.x || 0) + dx,
+            y: (selectionTransformBoxRef.current.y || 0) + dy,
+          });
+          return;
+        }
         const isTypeToolActive = activeTool === 'text' || activeTool === 'text-vertical';
         const curSelId = selectedLayerIdRef.current || selectedLayerId;
         const curLayer = curSelId ? (layersRef.current || []).find((l) => l.id === curSelId) : null;
@@ -13379,32 +13516,20 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       lineY1: 0.5,
       lineX2: 1,
       lineY2: 0.5,
-      length: 0,
       ...toolGeom,
-      shiftKey: Boolean(e.shiftKey),
-      altKey: Boolean(e.altKey),
+      clientX: e.clientX,
+      clientY: e.clientY,
     });
   };
 
   const handleShapeDrawMove = (e) => {
-    if (!shapeDrawRef.current?.active) return;
-    if (!stageRef.current) return;
-
-    const rect = stageRef.current.getBoundingClientRect();
-    const effZoom = zoomRef.current || 1;
-    const rawX = Math.round((e.clientX - rect.left) / effZoom);
-    const rawY = Math.round((e.clientY - rect.top) / effZoom);
-
-    const currentX = Math.max(0, Math.min(displayWidth, rawX));
-    const currentY = Math.max(0, Math.min(displayHeight, rawY));
+    if (!shapeDrawRef.current?.active || !stageRef.current) return;
+    e.preventDefault();
 
     const {
       startX,
       startY,
       shapeType,
-      fillColor: startFillColor,
-      strokeColor: startStrokeColor,
-      strokeWidth: startStrokeWidth,
       borderRadius: startBorderRadius,
       sides,
       cornerRadius,
@@ -13416,57 +13541,60 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       arrowHeadSize,
       customShapeId,
       customPathTemplate,
+      fillColor: startFillColor,
+      strokeColor: startStrokeColor,
+      strokeWidth: startStrokeWidth,
     } = shapeDrawRef.current;
+
+    const rect = stageRef.current.getBoundingClientRect();
+    const effZoom = zoomRef.current || 1;
+    const rawX = Math.round((e.clientX - rect.left) / effZoom);
+    const rawY = Math.round((e.clientY - rect.top) / effZoom);
+    const curX = Math.max(0, Math.min(displayWidth, rawX));
+    const curY = Math.max(0, Math.min(displayHeight, rawY));
     const shiftKey = Boolean(e.shiftKey);
     const altKey = Boolean(e.altKey);
 
-    let left, top, width, height;
-
     if (shapeType === 'line' || shapeType === 'arrow') {
-      let endX = currentX;
-      let endY = currentY;
-
+      let endX = curX;
+      let endY = curY;
       if (shiftKey) {
-        // Constrain line/arrow to 45-degree angle increments
-        const dx = endX - startX;
-        const dy = endY - startY;
-        const dist = Math.hypot(dx, dy);
-        const angle = Math.atan2(dy, dx);
-        const snapAngle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
-        endX = Math.max(0, Math.min(displayWidth, Math.round(startX + dist * Math.cos(snapAngle))));
-        endY = Math.max(0, Math.min(displayHeight, Math.round(startY + dist * Math.sin(snapAngle))));
+        const dxRaw = endX - startX;
+        const dyRaw = endY - startY;
+        const lenRaw = Math.hypot(dxRaw, dyRaw);
+        const angle = Math.round(Math.atan2(dyRaw, dxRaw) / (Math.PI / 4)) * (Math.PI / 4);
+        endX = Math.max(0, Math.min(displayWidth, Math.round(startX + Math.cos(angle) * lenRaw)));
+        endY = Math.max(0, Math.min(displayHeight, Math.round(startY + Math.sin(angle) * lenRaw)));
       }
-
-      const lineBox = computeLineBoxAndEndpoints(
-        startX,
-        startY,
-        endX,
-        endY,
-        Math.max(24, (startStrokeWidth || 3) * 2 + 12)
-      );
-
+      const dx = endX - startX;
+      const dy = endY - startY;
+      const length = Math.hypot(dx, dy);
+      const left = Math.min(startX, endX);
+      const top = Math.min(startY, endY);
+      const width = Math.max(1, Math.abs(dx));
+      const height = Math.max(1, Math.abs(dy));
       const previewObj = {
         active: true,
         shapeType,
-        left: lineBox.left,
-        top: lineBox.top,
-        width: lineBox.width,
-        height: lineBox.height,
-        lineX1: lineBox.lineX1,
-        lineY1: lineBox.lineY1,
-        lineX2: lineBox.lineX2,
-        lineY2: lineBox.lineY2,
-        length: lineBox.length,
+        left,
+        top,
+        width,
+        height,
+        length,
         startX,
         startY,
         endX,
         endY,
-        fillColor: 'transparent',
-        strokeColor: startStrokeColor || foregroundColor || '#ffffff',
-        strokeWidth: Math.max(1, startStrokeWidth || 3),
+        lineX1: (startX - left) / width,
+        lineY1: (startY - top) / height,
+        lineX2: (endX - left) / width,
+        lineY2: (endY - top) / height,
         arrowStart,
         arrowEnd,
         arrowHeadSize,
+        fillColor: startFillColor || 'transparent',
+        strokeColor: startStrokeColor || '#000000',
+        strokeWidth: startStrokeWidth ?? 0,
         shiftKey,
         altKey,
         clientX: e.clientX,
@@ -13477,49 +13605,46 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       return;
     }
 
-    // Area Shapes: rect, rounded-rect, circle, ellipse, triangle, polygon, star, custom-shape
-    let rawW = Math.abs(currentX - startX);
-    let rawH = Math.abs(currentY - startY);
-
+    let dx = curX - startX;
+    let dy = curY - startY;
     if (shiftKey) {
-      // Shift: 1:1 proportional aspect ratio
-      const side = Math.max(rawW, rawH);
-      rawW = side;
-      rawH = side;
+      const size = Math.max(Math.abs(dx), Math.abs(dy));
+      dx = dx < 0 ? -size : size;
+      dy = dy < 0 ? -size : size;
     }
 
+    let left;
+    let top;
+    let width;
+    let height;
     if (altKey) {
-      // Alt: Draw from center
-      left = startX - rawW;
-      top = startY - rawH;
-      width = rawW * 2;
-      height = rawH * 2;
-      if (left < 0) { width += left * 2; left = 0; }
-      if (top < 0) { height += top * 2; top = 0; }
-      if (left + width > displayWidth) width = displayWidth - left;
-      if (top + height > displayHeight) height = displayHeight - top;
+      left = startX - Math.abs(dx);
+      top = startY - Math.abs(dy);
+      width = Math.abs(dx) * 2;
+      height = Math.abs(dy) * 2;
     } else {
-      left = currentX >= startX ? startX : startX - rawW;
-      top = currentY >= startY ? startY : startY - rawH;
-      width = rawW;
-      height = rawH;
-      if (left < 0) { width += left; left = 0; }
-      if (top < 0) { height += top; top = 0; }
-      if (left + width > displayWidth) width = displayWidth - left;
-      if (top + height > displayHeight) height = displayHeight - top;
+      left = dx < 0 ? startX + dx : startX;
+      top = dy < 0 ? startY + dy : startY;
+      width = Math.abs(dx);
+      height = Math.abs(dy);
     }
+
+    if (left < 0) { width += left; left = 0; }
+    if (top < 0) { height += top; top = 0; }
+    if (left + width > displayWidth) width = displayWidth - left;
+    if (top + height > displayHeight) height = displayHeight - top;
 
     const previewObj = {
       active: true,
       shapeType,
-      left: Math.round(left),
-      top: Math.round(top),
-      width: Math.round(width),
-      height: Math.round(height),
-      fillColor: startFillColor ?? foregroundColor ?? '#ffffff',
-      strokeColor: startStrokeColor ?? backgroundColor ?? '#FFFFFF',
-      strokeWidth: startStrokeWidth ?? 2,
-      borderRadius: shapeType === 'rounded-rect' ? (startBorderRadius ?? 16) : 0,
+      left,
+      top,
+      width: Math.max(0, width),
+      height: Math.max(0, height),
+      fillColor: startFillColor || foregroundColor || '#ffffff',
+      strokeColor: startStrokeColor || '#000000',
+      strokeWidth: startStrokeWidth ?? 0,
+      borderRadius: startBorderRadius,
       sides,
       cornerRadius,
       starPoints,
@@ -13536,21 +13661,15 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     setDrawingShapePreview(previewObj);
   };
 
-  const handleShapeDrawEnd = (e) => {
+  const handleShapeDrawEnd = () => {
     if (!shapeDrawRef.current?.active) return;
-    const preview = shapeDrawRef.current.preview || drawingShapePreviewRef.current;
-    shapeDrawRef.current = { active: false, preview: null };
-
-    if (e.currentTarget?.releasePointerCapture && e.pointerId !== undefined) {
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch { }
-    }
-
+    const preview = shapeDrawRef.current.preview;
+    shapeDrawRef.current = null;
     setDrawingShapePreview(null);
-
     if (!preview) return;
-    const shapeType = preview.shapeType;
+
+    const shapeType = preview.shapeType || 'rect';
+    const isStrokeOnly = shapeType === 'line' || shapeType === 'arrow';
     // Ignore accidental clicks that produce near-zero segments/shapes (< 5px)
     if (isStrokeOnly ? (preview.length || 0) < 5 : preview.width < 5 && preview.height < 5) {
       return;
@@ -16123,6 +16242,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             selectedLayerIds={selectedLayerIds}
             selectedLayerId={selectedLayerId}
             onInvertSelection={handleInvertSelection}
+            onModifySelection={handleModifySelection}
+            onTransformSelection={handleStartTransformSelection}
             onDeleteSelectedPixels={handleDeleteSelectedPixels}
             onConvertSelectionToMask={handleConvertSelectionToMask}
             onOpenFilter={handleOpenFilter}
@@ -17599,7 +17720,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                     }}
                   >
                     {/* 1. LAYER TRANSFORM CONTROLS: Selection Frame and 8 Transform Handles (Move Tool Only) */}
-                    {isMoveTool && (() => {
+                    {!selectionTransformBox && isMoveTool && (() => {
                       const activeIds = selectedLayerIds.length > 0 ? selectedLayerIds : (selectedLayerId ? [selectedLayerId] : []);
                       const selectedObjs = layers.filter((l) => activeIds.includes(l.id));
                       const hasGroupSelected = selectedObjs.some((l) => l.type === 'group' || l.isGroup);
@@ -17690,7 +17811,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                       );
                     })()}
 
-                    {isMoveTool && !activeTransformMode && selectedLayerIds.length <= 1 &&
+                    {!selectionTransformBox && isMoveTool && !activeTransformMode && selectedLayerIds.length <= 1 &&
                       layers
                         .filter(
                           (l) =>
@@ -18129,6 +18250,16 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                       isCropTool={isCropTool}
                       styles={styles}
                     />
+                    {selectionTransformBox && (
+                      <TransformOverlay
+                        layer={selectionTransformBox}
+                        zoom={zoom}
+                        activeTransformMode="free"
+                        onUpdateLayer={handleUpdateSelectionTransform}
+                        onCommitTransform={handleCommitSelectionTransform}
+                        onCancelTransform={handleCancelSelectionTransform}
+                      />
+                    )}
 
                     {/* Live Freehand Pencil Stroke Preview */}
                     {PENCIL_FAMILY_TOOLS.includes(activeTool) && pencilLivePreview?.d && (() => {

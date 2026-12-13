@@ -1097,3 +1097,316 @@ export async function extractPixelsFromSelection(
     img.src = dataUrl;
   });
 }
+
+function edt1d(f, n, v, z, d) {
+  let k = 0;
+  v[0] = 0;
+  z[0] = -Infinity;
+  z[1] = Infinity;
+  for (let q = 1; q < n; q++) {
+    let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+    while (s <= z[k]) {
+      k--;
+      s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+    }
+    k++;
+    v[k] = q;
+    z[k] = s;
+    z[k + 1] = Infinity;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) {
+    while (z[k + 1] < q) k++;
+    const dx = q - v[k];
+    d[q] = dx * dx + f[v[k]];
+  }
+}
+
+function computeSquaredDistanceField(roiMask, rw, rh, targetForeground) {
+  const INF = 1e12;
+  const maxDim = Math.max(rw, rh);
+  const f = new Float64Array(maxDim);
+  const d = new Float64Array(maxDim);
+  const v = new Int32Array(maxDim);
+  const z = new Float64Array(maxDim + 1);
+  const grid = new Float64Array(rw * rh);
+
+  for (let i = 0; i < rw * rh; i++) {
+    const isFg = roiMask[i] > 127;
+    grid[i] = (targetForeground ? isFg : !isFg) ? 0 : INF;
+  }
+
+  // Columns
+  for (let x = 0; x < rw; x++) {
+    for (let y = 0; y < rh; y++) f[y] = grid[y * rw + x];
+    edt1d(f, rh, v, z, d);
+    for (let y = 0; y < rh; y++) grid[y * rw + x] = d[y];
+  }
+
+  // Rows
+  for (let y = 0; y < rh; y++) {
+    const row = y * rw;
+    for (let x = 0; x < rw; x++) f[x] = grid[row + x];
+    edt1d(f, rw, v, z, d);
+    for (let x = 0; x < rw; x++) grid[row + x] = d[x];
+  }
+
+  return grid;
+}
+
+/**
+ * Expands (deltaPx > 0) or contracts (deltaPx < 0) the active selection boundary
+ * by the specified number of pixels while preserving selection type (for rect/ellipse)
+ * and feather/inverted metadata, without mutating any image or layer pixels.
+ */
+export function modifySelectionByPixels(selection, deltaPx, docWidth = 800, docHeight = 600) {
+  if (!selection) return null;
+  const delta = Number(deltaPx);
+  if (!Number.isFinite(delta) || delta === 0) return selection;
+
+  const w = Math.max(1, Math.round(docWidth));
+  const h = Math.max(1, Math.round(docHeight));
+
+  if (selection.type === 'rect' || selection.type === 'ellipse') {
+    const x1 = Math.max(0, (selection.x || 0) - delta);
+    const y1 = Math.max(0, (selection.y || 0) - delta);
+    const x2 = Math.min(w, (selection.x || 0) + (selection.width || 0) + delta);
+    const y2 = Math.min(h, (selection.y || 0) + (selection.height || 0) + delta);
+    if (x2 <= x1 || y2 <= y1) return null;
+    return {
+      ...selection,
+      x: Math.round(x1),
+      y: Math.round(y1),
+      width: Math.round(x2 - x1),
+      height: Math.round(y2 - y1),
+    };
+  }
+
+  const baseBounds = getSelectionBounds(selection, w, h);
+  if (baseBounds.empty) return null;
+
+  const radius = Math.abs(delta);
+  const pad = Math.ceil(radius) + 2;
+  const rMinX = Math.max(0, baseBounds.minX - pad);
+  const rMinY = Math.max(0, baseBounds.minY - pad);
+  const rMaxX = Math.min(w, baseBounds.maxX + pad);
+  const rMaxY = Math.min(h, baseBounds.maxY + pad);
+  const rw = Math.max(1, rMaxX - rMinX);
+  const rh = Math.max(1, rMaxY - rMinY);
+
+  const fullMask = selectionToMask(selection, w, h);
+  const roiMask = new Uint8Array(rw * rh);
+  for (let y = 0; y < rh; y++) {
+    const srcOff = (rMinY + y) * w + rMinX;
+    const dstOff = y * rw;
+    for (let x = 0; x < rw; x++) {
+      roiMask[dstOff + x] = fullMask[srcOff + x];
+    }
+  }
+
+  const isExpand = delta > 0;
+  const distSq = computeSquaredDistanceField(roiMask, rw, rh, isExpand);
+  const radiusSq = radius * radius;
+  const outMask = new Uint8Array(w * h);
+
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < rh; y++) {
+    const docY = rMinY + y;
+    const roiRow = y * rw;
+    const outRow = docY * w;
+    for (let x = 0; x < rw; x++) {
+      const docX = rMinX + x;
+      const keep = isExpand
+        ? roiMask[roiRow + x] > 127 || distSq[roiRow + x] <= radiusSq
+        : roiMask[roiRow + x] > 127 && distSq[roiRow + x] > radiusSq;
+      if (keep) {
+        outMask[outRow + docX] = 255;
+        if (docX < minX) minX = docX;
+        if (docX > maxX) maxX = docX;
+        if (docY < minY) minY = docY;
+        if (docY > maxY) maxY = docY;
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) {
+    return null;
+  }
+
+  const selW = maxX - minX + 1;
+  const selH = maxY - minY + 1;
+  const contourStep = Math.max(1, Math.min(4, Math.ceil(Math.max(selW, selH) / 450)));
+  const contourPath = maskToContourPath(outMask, w, h, contourStep, {
+    minX,
+    minY,
+    maxX: maxX + 1,
+    maxY: maxY + 1,
+  });
+
+  return {
+    type: 'mask',
+    mask: outMask,
+    maskWidth: w,
+    maskHeight: h,
+    contourPath,
+    contourOriginX: minX,
+    contourOriginY: minY,
+    x: minX,
+    y: minY,
+    width: selW,
+    height: selH,
+    feather: selection.feather || 0,
+    inverted: Boolean(selection.inverted),
+  };
+}
+
+/**
+ * Transforms a selection boundary (`originSelection`) from `originBox` to `targetBox`
+ * (`{ x, y, width, height, rotation }`) without mutating any image or layer pixels.
+ */
+export function transformSelectionByBox(
+  originSelection,
+  originBox,
+  targetBox,
+  docWidth = 800,
+  docHeight = 600
+) {
+  if (!originSelection || !originBox || !targetBox) return originSelection || null;
+
+  const w = Math.max(1, Math.round(docWidth));
+  const h = Math.max(1, Math.round(docHeight));
+  const rotDeg = Number(targetBox.rotation || 0);
+  const hasRot = Math.abs(rotDeg) >= 0.01;
+
+  if ((originSelection.type === 'rect' || originSelection.type === 'ellipse') && !hasRot) {
+    return {
+      ...originSelection,
+      x: Math.round(targetBox.x),
+      y: Math.round(targetBox.y),
+      width: Math.max(1, Math.round(targetBox.width)),
+      height: Math.max(1, Math.round(targetBox.height)),
+    };
+  }
+
+  const origW = Math.max(1, Number(originBox.width) || 1);
+  const origH = Math.max(1, Number(originBox.height) || 1);
+  const tgtW = Math.max(1, Number(targetBox.width) || 1);
+  const tgtH = Math.max(1, Number(targetBox.height) || 1);
+  const sx = tgtW / origW;
+  const sy = tgtH / origH;
+
+  const origCx = (Number(originBox.x) || 0) + origW / 2;
+  const origCy = (Number(originBox.y) || 0) + origH / 2;
+  const tgtCx = (Number(targetBox.x) || 0) + tgtW / 2;
+  const tgtCy = (Number(targetBox.y) || 0) + tgtH / 2;
+  const rad = (rotDeg * Math.PI) / 180;
+  const cosR = Math.cos(rad);
+  const sinR = Math.sin(rad);
+
+  // Vector lasso / polygon: transform points directly
+  if (
+    (originSelection.type === 'lasso' || originSelection.type === 'polygon') &&
+    Array.isArray(originSelection.points) &&
+    originSelection.points.length >= 3
+  ) {
+    const nextPoints = originSelection.points.map((pt) => {
+      const lx = (pt.x - origCx) * sx;
+      const ly = (pt.y - origCy) * sy;
+      return {
+        x: tgtCx + (lx * cosR - ly * sinR),
+        y: tgtCy + (lx * sinR + ly * cosR),
+      };
+    });
+    const nextBounds = getSelectionBounds({ ...originSelection, points: nextPoints }, w, h);
+    return {
+      ...originSelection,
+      points: nextPoints,
+      x: nextBounds.minX,
+      y: nextBounds.minY,
+      width: Math.max(1, nextBounds.maxX - nextBounds.minX),
+      height: Math.max(1, nextBounds.maxY - nextBounds.minY),
+    };
+  }
+
+  // Raster mask / rotated rect / rotated ellipse: inverse affine sampling (zero holes)
+  const srcMask = selectionToMask(originSelection, w, h);
+  const outMask = new Uint8Array(w * h);
+
+  // Compute target rotated AABB clamped to document bounds
+  const hw = tgtW / 2;
+  const hh = tgtH / 2;
+  const absCos = Math.abs(cosR);
+  const absSin = Math.abs(sinR);
+  const halfBoundW = hw * absCos + hh * absSin;
+  const halfBoundH = hw * absSin + hh * absCos;
+
+  const scanMinX = Math.max(0, Math.floor(tgtCx - halfBoundW) - 1);
+  const scanMaxX = Math.min(w - 1, Math.ceil(tgtCx + halfBoundW) + 1);
+  const scanMinY = Math.max(0, Math.floor(tgtCy - halfBoundH) - 1);
+  const scanMaxY = Math.min(h - 1, Math.ceil(tgtCy + halfBoundH) + 1);
+
+  const invCos = Math.cos(-rad);
+  const invSin = Math.sin(-rad);
+  const invSx = 1 / sx;
+  const invSy = 1 / sy;
+
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let dy = scanMinY; dy <= scanMaxY; dy++) {
+    const vy = dy + 0.5 - tgtCy;
+    const outRow = dy * w;
+    for (let dx = scanMinX; dx <= scanMaxX; dx++) {
+      const vx = dx + 0.5 - tgtCx;
+      const rx = vx * invCos - vy * invSin;
+      const ry = vx * invSin + vy * invCos;
+      const srcX = Math.floor(origCx + rx * invSx);
+      const srcY = Math.floor(origCy + ry * invSy);
+      if (srcX >= 0 && srcX < w && srcY >= 0 && srcY < h) {
+        if (srcMask[srcY * w + srcX] > 127) {
+          outMask[outRow + dx] = 255;
+          if (dx < minX) minX = dx;
+          if (dx > maxX) maxX = dx;
+          if (dy < minY) minY = dy;
+          if (dy > maxY) maxY = dy;
+        }
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) {
+    return null;
+  }
+
+  const selW = maxX - minX + 1;
+  const selH = maxY - minY + 1;
+  const contourStep = Math.max(1, Math.min(4, Math.ceil(Math.max(selW, selH) / 450)));
+  const contourPath = maskToContourPath(outMask, w, h, contourStep, {
+    minX,
+    minY,
+    maxX: maxX + 1,
+    maxY: maxY + 1,
+  });
+
+  return {
+    type: 'mask',
+    mask: outMask,
+    maskWidth: w,
+    maskHeight: h,
+    contourPath,
+    contourOriginX: minX,
+    contourOriginY: minY,
+    x: minX,
+    y: minY,
+    width: selW,
+    height: selH,
+    feather: originSelection.feather || 0,
+    inverted: Boolean(originSelection.inverted),
+  };
+}

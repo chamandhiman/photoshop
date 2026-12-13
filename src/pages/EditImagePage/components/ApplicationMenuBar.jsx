@@ -1,4 +1,5 @@
 import { Fragment, useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Menu,
@@ -126,6 +127,8 @@ export function ApplicationMenuBar({
   selectedLayerIds = [],
   selectedLayerId = null,
   onInvertSelection,
+  onModifySelection,
+  onTransformSelection,
   onDeleteSelectedPixels,
   onConvertSelectionToMask,
   // Filter callback
@@ -204,6 +207,9 @@ export function ApplicationMenuBar({
   // Close menus on outside click or Escape
   useEffect(() => {
     function handleClickOutside(e) {
+      if (e.target?.closest?.('[data-testid="submenu-select-modify"]')) {
+        return;
+      }
       if (menuBarRef.current && !menuBarRef.current.contains(e.target)) {
         setActiveMenu(null);
         setZoomMenuOpen(false);
@@ -224,10 +230,91 @@ export function ApplicationMenuBar({
   }, []);
 
   const [openImageSubmenu, setOpenImageSubmenu] = useState(null);
+  const [openSelectSubmenu, setOpenSelectSubmenu] = useState(null);
+  const [selectModifyPos, setSelectModifyPos] = useState({ top: 0, left: 0 });
+  const selectModifyAnchorRef = useRef(null);
+  const selectSubmenuTimerRef = useRef(null);
+  const [selectModifyDialog, setSelectModifyDialog] = useState(null); // { mode: 'expand' | 'contract' }
+  const [modifyPxInput, setModifyPxInput] = useState('10');
+  const [modifyError, setModifyError] = useState('');
+
+  const clearSelectSubmenuTimer = () => {
+    if (selectSubmenuTimerRef.current) {
+      clearTimeout(selectSubmenuTimerRef.current);
+      selectSubmenuTimerRef.current = null;
+    }
+  };
+
+  const openModifySubmenu = () => {
+    clearSelectSubmenuTimer();
+    const anchor = selectModifyAnchorRef.current;
+    if (anchor && typeof window !== 'undefined') {
+      const rect = anchor.getBoundingClientRect();
+      const flyoutW = 196;
+      const flyoutH = 88;
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      const fitsRight = rect.right + flyoutW <= vw - 8;
+      const left = fitsRight
+        ? Math.max(8, rect.right - 2)
+        : Math.max(8, rect.left - flyoutW + 2);
+      const top = Math.max(8, Math.min(rect.top - 4, vh - flyoutH - 8));
+      setSelectModifyPos({ top, left });
+    }
+    setOpenSelectSubmenu('modify');
+  };
+
+  const scheduleCloseModifySubmenu = () => {
+    clearSelectSubmenuTimer();
+    selectSubmenuTimerRef.current = setTimeout(() => {
+      setOpenSelectSubmenu((prev) => (prev === 'modify' ? null : prev));
+    }, 120);
+  };
 
   useEffect(() => {
     if (activeMenu !== 'image') setOpenImageSubmenu(null);
+    if (activeMenu !== 'select') {
+      clearSelectSubmenuTimer();
+      setOpenSelectSubmenu(null);
+    }
   }, [activeMenu]);
+
+  useEffect(() => {
+    if (!selectModifyDialog) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSelectModifyDialog(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectModifyDialog]);
+
+  const openModifyDialog = (mode) => {
+    setActiveMenu(null);
+    setOpenSelectSubmenu(null);
+    setModifyPxInput('10');
+    setModifyError('');
+    setSelectModifyDialog({ mode });
+  };
+
+  const handleConfirmModifyDialog = (e) => {
+    e.preventDefault();
+    if (!selectModifyDialog) return;
+    const trimmed = String(modifyPxInput).trim();
+    const val = Number(trimmed);
+    if (!trimmed || !Number.isFinite(val) || val <= 0) {
+      setModifyError('Please enter a valid positive number of pixels (greater than 0).');
+      return;
+    }
+    if (val > 2000) {
+      setModifyError('Maximum allowed value is 2000 px.');
+      return;
+    }
+    onModifySelection?.(selectModifyDialog.mode, Math.round(val));
+    setSelectModifyDialog(null);
+  };
 
   const handleToggleMenu = (menuKey) => {
     setActiveMenu((prev) => (prev === menuKey ? null : menuKey));
@@ -1270,9 +1357,94 @@ export function ApplicationMenuBar({
                   disabled={!hasImage || !activeSelection}
                   onClick={() => handleItemClick(onInvertSelection)}
                   data-testid="menu-select-invert"
+                  onMouseEnter={() => setOpenSelectSubmenu(null)}
                 >
                   <span>Inverse</span>
                   <span className={styles.shortcutBadge}>Ctrl+Shift+I</span>
+                </button>
+
+                <div
+                  ref={selectModifyAnchorRef}
+                  className={styles.submenuContainer}
+                  onMouseEnter={() => {
+                    if (hasImage && activeSelection) openModifySubmenu();
+                  }}
+                  onMouseLeave={scheduleCloseModifySubmenu}
+                >
+                  <button
+                    type="button"
+                    className={styles.dropdownItem}
+                    disabled={!hasImage || !activeSelection}
+                    onClick={() => {
+                      if (!hasImage || !activeSelection) return;
+                      if (openSelectSubmenu === 'modify') {
+                        clearSelectSubmenuTimer();
+                        setOpenSelectSubmenu(null);
+                      } else {
+                        openModifySubmenu();
+                      }
+                    }}
+                    aria-haspopup="menu"
+                    aria-expanded={openSelectSubmenu === 'modify'}
+                    data-testid="menu-select-modify"
+                  >
+                    <span>Modify</span>
+                    <ChevronRight size={13} className={styles.submenuArrow} />
+                  </button>
+
+                  {openSelectSubmenu === 'modify' && (() => {
+                    const flyoutEl = (
+                      <div
+                        className={`${styles.submenuFlyout} ${styles.submenuFlyoutPortal}`}
+                        role="menu"
+                        data-testid="submenu-select-modify"
+                        style={{
+                          top: selectModifyPos.top,
+                          left: selectModifyPos.left,
+                        }}
+                        onMouseEnter={clearSelectSubmenuTimer}
+                        onMouseLeave={scheduleCloseModifySubmenu}
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className={styles.dropdownItem}
+                          disabled={!hasImage || !activeSelection}
+                          onClick={() => openModifyDialog('expand')}
+                          data-testid="menu-select-modify-expand"
+                        >
+                          <span>Expand...</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className={styles.dropdownItem}
+                          disabled={!hasImage || !activeSelection}
+                          onClick={() => openModifyDialog('contract')}
+                          data-testid="menu-select-modify-contract"
+                        >
+                          <span>Contract...</span>
+                        </button>
+                      </div>
+                    );
+                    if (typeof document !== 'undefined' && document.body) {
+                      return createPortal(flyoutEl, document.body);
+                    }
+                    return flyoutEl;
+                  })()}
+                </div>
+
+                <div className={styles.dropdownDivider} />
+
+                <button
+                  type="button"
+                  className={styles.dropdownItem}
+                  disabled={!hasImage || !activeSelection}
+                  onClick={() => handleItemClick(onTransformSelection)}
+                  data-testid="menu-select-transform"
+                  onMouseEnter={() => setOpenSelectSubmenu(null)}
+                >
+                  <span>Transform Selection</span>
                 </button>
 
                 <div className={styles.dropdownDivider} />
@@ -1283,6 +1455,7 @@ export function ApplicationMenuBar({
                   disabled={!hasImage || !activeSelection}
                   onClick={() => handleItemClick(onConvertSelectionToMask)}
                   data-testid="menu-select-mask"
+                  onMouseEnter={() => setOpenSelectSubmenu(null)}
                 >
                   <span>Create Mask from Selection</span>
                 </button>
@@ -1881,6 +2054,82 @@ export function ApplicationMenuBar({
         onSelectPage={setActiveInfoPage}
         onClose={() => setActiveInfoPage(null)}
       />
+
+      {selectModifyDialog && (
+        <div
+          className={styles.modifyDialogBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="select-modify-dialog-title"
+          data-testid="select-modify-dialog"
+          onClick={() => setSelectModifyDialog(null)}
+        >
+          <form
+            className={styles.modifyDialog}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleConfirmModifyDialog}
+          >
+            <div className={styles.modifyDialogHeader}>
+              <h3 id="select-modify-dialog-title" className={styles.modifyDialogTitle}>
+                {selectModifyDialog.mode === 'contract' ? 'Contract Selection' : 'Expand Selection'}
+              </h3>
+              <button
+                type="button"
+                className={styles.modifyDialogClose}
+                onClick={() => setSelectModifyDialog(null)}
+                aria-label="Close dialog"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className={styles.modifyDialogField}>
+              <label htmlFor="select-modify-px-input" className={styles.modifyDialogLabel}>
+                {selectModifyDialog.mode === 'contract' ? 'Contract by:' : 'Expand by:'}
+              </label>
+              <div className={styles.modifyDialogInputRow}>
+                <input
+                  id="select-modify-px-input"
+                  type="number"
+                  min="1"
+                  max="2000"
+                  step="1"
+                  autoFocus
+                  className={styles.modifyDialogInput}
+                  value={modifyPxInput}
+                  onChange={(e) => {
+                    setModifyPxInput(e.target.value);
+                    if (modifyError) setModifyError('');
+                  }}
+                  data-testid="select-modify-px-input"
+                />
+                <span className={styles.modifyDialogUnit}>px</span>
+              </div>
+              {modifyError && (
+                <p className={styles.modifyDialogError} role="alert" data-testid="select-modify-error">
+                  {modifyError}
+                </p>
+              )}
+            </div>
+            <div className={styles.modifyDialogActions}>
+              <button
+                type="button"
+                className={styles.modifyDialogCancel}
+                onClick={() => setSelectModifyDialog(null)}
+                data-testid="select-modify-cancel-btn"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={styles.modifyDialogApply}
+                data-testid="select-modify-apply-btn"
+              >
+                OK
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       <MobileWorkspaceMenu
         isOpen={mobileWorkspaceOpen}
