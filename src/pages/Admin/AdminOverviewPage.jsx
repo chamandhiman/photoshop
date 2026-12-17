@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '@/auth/AuthContext';
+import CloudStatusBadge from '@/components/common/CloudStatusBadge';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { apiRequest } from '@/services/apiClient';
 import { EDITABLE_TEMPLATES } from '@/pages/EditImagePage/utils/editableTemplates';
@@ -79,7 +80,12 @@ export function AdminOverviewPage() {
     <div className={styles.page} data-testid="admin-overview-page">
       <header className={styles.header}>
         <div>
-          <h1 className={styles.title}>Admin Overview</h1>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <h1 className={styles.title}>Admin Overview</h1>
+            <div className={styles.mobileStatusRow}>
+              <CloudStatusBadge />
+            </div>
+          </div>
           <p className={styles.subtitle}>
             Manage templates, categories, registered users, and platform activity.
           </p>
@@ -167,7 +173,7 @@ export function AdminOverviewPage() {
           <div className={styles.cardHeader}>
             <h2 className={styles.cardTitle}>Recent Registrations</h2>
           </div>
-          <div className={styles.tableWrap}>
+          <div className={styles.desktopTableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
@@ -202,6 +208,28 @@ export function AdminOverviewPage() {
                 )}
               </tbody>
             </table>
+          </div>
+
+          <div className={styles.mobileCardList} data-testid="mobile-recent-registrations">
+            {!data?.recentRegistrations?.length ? (
+              <div className={styles.emptyCell}>
+                {loading ? 'Loading registrations...' : 'No registered users found.'}
+              </div>
+            ) : (
+              data.recentRegistrations.map((u) => (
+                <div key={u.uid} className={styles.mobileCardItem}>
+                  <div className={styles.mobileCardTop}>
+                    <strong>{u.displayName || '—'}</strong>
+                    <span className={styles.pillDraft}>{u.role}</span>
+                  </div>
+                  <div className={styles.mobileCardMeta}>{u.email || '—'}</div>
+                  <div className={styles.mobileCardTop}>
+                    <span className={styles.pillMuted}>{u.subscriptionStatus}</span>
+                    <span className={styles.mobileCardMeta}>{formatDate(u.createdAtMs)}</span>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
 

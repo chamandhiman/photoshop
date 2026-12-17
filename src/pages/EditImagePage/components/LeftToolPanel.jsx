@@ -28,6 +28,8 @@ import {
   Spline,
   Sparkles,
   Pen,
+  ChevronLeft,
+  ChevronRight,
   Pencil,
   ImagePlus,
 } from 'lucide-react';
@@ -436,6 +438,7 @@ export function LeftToolPanel({
   const [openFlyoutSlot, setOpenFlyoutSlot] = useState(null);
   const [selectedSlotTools, setSelectedSlotTools] = useState({});
   const [prevActiveTool, setPrevActiveTool] = useState(activeTool);
+  const [tabletCollapsed, setTabletCollapsed] = useState(false);
   const panelRef = useRef(null);
   const flyoutMenuRef = useRef(null);
   const slotRefs = useRef({});
@@ -748,11 +751,22 @@ export function LeftToolPanel({
 
   return (
     <aside
-      className={styles.leftToolPanel}
+      className={`${styles.leftToolPanel} ${tabletCollapsed ? styles.leftToolPanelCollapsed : ''}`}
       ref={panelRef}
       aria-label="Photoshop Tools Palette"
       data-testid="left-tool-panel"
     >
+      <button
+        type="button"
+        className={styles.tabletCollapseBtn}
+        onClick={() => setTabletCollapsed((p) => !p)}
+        title={tabletCollapsed ? 'Expand tools' : 'Collapse tools'}
+        aria-label={tabletCollapsed ? 'Expand tools' : 'Collapse tools'}
+        data-testid="left-toolbar-tablet-toggle"
+      >
+        {tabletCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+      </button>
+
       {/* Scrollable Tool Groups */}
       <div className={styles.toolsScrollContainer}>
         {TOOL_SLOTS.map((group, groupIdx) => (

@@ -58,8 +58,12 @@ export function FontSettingsModal({
   onUpdateParagraph,
   onUpdateLayerRaw,
   onClose,
+  embedded = false,
+  forcedTab = null,
 }) {
-  const [activeTab, setActiveTab] = useState('character');
+  const [internalTab, setInternalTab] = useState('character');
+  const activeTab = forcedTab || internalTab;
+  const setActiveTab = setInternalTab;
   const [expandedEffect, setExpandedEffect] = useState('dropShadow');
 
   const { modalRef, position, dragHandleProps } = useDraggableModal({
@@ -70,7 +74,7 @@ export function FontSettingsModal({
   });
 
   useModalBehavior({
-    isOpen,
+    isOpen: Boolean(isOpen && !embedded),
     dialogRef: modalRef,
     trapFocus: false,
     preventEscapeClose: false,
@@ -112,26 +116,9 @@ export function FontSettingsModal({
     return { ...def, ...(layerStyles[effectId] || {}), enabled: Boolean(layerStyles[effectId]?.enabled) };
   };
 
-  return (
-    <div className={modalStyles.floatingLayer} data-testid="font-settings-modal-backdrop">
-      <div
-        ref={modalRef}
-        className={`${modalStyles.floatingCard} ${styles.window}`}
-        style={{ left: `${position.x}px`, top: `${position.y}px` }}
-        data-testid="font-settings-modal"
-        role="dialog"
-        aria-label="Font Settings"
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <ModalHeader
-          icon={SlidersHorizontal}
-          title="Font Settings"
-          subtitle={hasRange ? 'Editing selected text range' : 'Editing text layer'}
-          onClose={onClose}
-          closeTestId="btn-font-settings-close"
-          dragHandleProps={dragHandleProps}
-        />
-
+  const content = (
+    <>
+      {!(embedded && forcedTab) && (
         <div className={styles.tabsBar} role="tablist">
           {[
             { id: 'character', label: 'Character' },
@@ -151,8 +138,9 @@ export function FontSettingsModal({
             </button>
           ))}
         </div>
+      )}
 
-        <div className={`${modalStyles.modalBody} ${styles.body}`}>
+      <div className={`${modalStyles.modalBody} ${styles.body} ${embedded ? styles.embeddedBody : ''}`}>
           {activeTab === 'character' && (
             <div className={styles.sectionStack}>
               <div className={styles.fieldGroup}>
@@ -952,7 +940,38 @@ export function FontSettingsModal({
               </div>
             </div>
           )}
-        </div>
+      </div>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className={styles.embeddedRoot} data-testid="font-settings-modal">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <div className={modalStyles.floatingLayer} data-testid="font-settings-modal-backdrop">
+      <div
+        ref={modalRef}
+        className={`${modalStyles.floatingCard} ${styles.window}`}
+        style={{ left: `${position.x}px`, top: `${position.y}px` }}
+        data-testid="font-settings-modal"
+        role="dialog"
+        aria-label="Font Settings"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <ModalHeader
+          icon={SlidersHorizontal}
+          title="Font Settings"
+          subtitle={hasRange ? 'Editing selected text range' : 'Editing text layer'}
+          onClose={onClose}
+          closeTestId="btn-font-settings-close"
+          dragHandleProps={dragHandleProps}
+        />
+        {content}
       </div>
     </div>
   );

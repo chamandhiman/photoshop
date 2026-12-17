@@ -20,11 +20,12 @@ export const COLOR_SWATCHES = [
 /**
  * Reusable Canvas Setup Dialog Modal (NewProjectModal adapter)
  */
-export function CanvasSetupModal({ isOpen, onClose, onCreateCanvas }) {
+export function CanvasSetupModal({ isOpen, onClose, onCreateCanvas, clipboardPreset = null }) {
   return (
     <NewProjectModal
       isOpen={isOpen}
       onClose={onClose}
+      clipboardPreset={clipboardPreset}
       onCreate={(config) => onCreateCanvas(config)}
     />
   );

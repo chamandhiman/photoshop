@@ -560,10 +560,69 @@
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .page {
-    padding: 1rem 1rem 2.5rem;
+    padding: 0.9rem 0.85rem calc(5.25rem + env(safe-area-inset-bottom, 0px));
+    gap: 0.95rem;
   }
+  .title {
+    font-size: 1.3rem;
+  }
+  .headerActions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .filterBar {
+    padding: 0.65rem;
+    gap: 0.55rem;
+  }
+  .presetGroup {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    padding-bottom: 0.2rem;
+    scrollbar-width: none;
+  }
+  .presetGroup::-webkit-scrollbar {
+    display: none;
+  }
+  .presetBtn {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .customDates {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+  .kpiCard {
+    padding: 0.85rem;
+  }
+  .kpiValue {
+    font-size: 1.3rem;
+  }
+  .card {
+    padding: 0.95rem;
+  }
+  .modalBackdrop {
+    padding: 0.5rem;
+    align-items: flex-end;
+  }
+  .modal {
+    max-height: 88dvh;
+    border-radius: 16px 16px 0 0;
+    padding: 1rem 1rem calc(1.1rem + env(safe-area-inset-bottom, 0px));
+  }
+  .detailGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 359px) {
   .kpiGrid {
     grid-template-columns: 1fr;
   }

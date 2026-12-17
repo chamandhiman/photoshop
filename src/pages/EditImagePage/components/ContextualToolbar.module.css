@@ -1076,22 +1076,8 @@
   color: var(--ed-text-primary, #F5F6FF);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .contextualToolbarWrapper {
-    height: auto;
-    min-height: 36px;
-    padding: 3px 6px;
-  }
-
-  .contextualScrollArea {
-    overflow-x: auto;
-    overflow-y: hidden;
-    flex-wrap: nowrap;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-
-  .contextualScrollArea::-webkit-scrollbar {
-    display: none;
+    display: none !important;
   }
 }

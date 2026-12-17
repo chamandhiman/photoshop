@@ -2585,7 +2585,7 @@
   display: none;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .editorRoot {
     position: fixed;
     inset: 0;
@@ -2598,6 +2598,7 @@
   }
 
   .editorMainArea {
+    order: 2;
     flex-direction: row !important;
     overflow: hidden !important;
   }
@@ -2619,40 +2620,8 @@
     inset: -8px;
   }
 
-  .mobilePanelsBar {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    position: fixed;
-    right: 8px;
-    bottom: 42px;
-    z-index: 1500;
-    background: var(--ed-bg-surface, rgba(29, 33, 56, 0.94));
-    border: 1px solid var(--ed-border, #303650);
-    border-radius: 8px;
-    padding: 4px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-    backdrop-filter: blur(8px);
-  }
-
-  .mobilePanelTabBtn {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 30px;
-    padding: 0 9px;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--ed-text-secondary, #AAB1CA);
-    font-size: 11px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .mobilePanelTabBtnActive {
-    background: var(--ed-accent, #873BFA);
-    color: #ffffff;
+  .cloudRecoveryFloatingStack {
+    display: none !important;
   }
 }
 
@@ -2788,7 +2757,7 @@
   display: none;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .editorRoot {
     position: fixed;
     inset: 0;
@@ -2801,6 +2770,7 @@
   }
 
   .editorMainArea {
+    order: 2;
     flex-direction: row !important;
     overflow: hidden !important;
   }
@@ -2822,39 +2792,7 @@
     inset: -8px;
   }
 
-  .mobilePanelsBar {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    position: fixed;
-    right: 8px;
-    bottom: 42px;
-    z-index: 1500;
-    background: var(--ed-bg-surface, rgba(29, 33, 56, 0.94));
-    border: 1px solid var(--ed-border, #303650);
-    border-radius: 8px;
-    padding: 4px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-    backdrop-filter: blur(8px);
-  }
-
-  .mobilePanelTabBtn {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 30px;
-    padding: 0 9px;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--ed-text-secondary, #AAB1CA);
-    font-size: 11px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .mobilePanelTabBtnActive {
-    background: var(--ed-accent, #873BFA);
-    color: #ffffff;
+  .cloudRecoveryFloatingStack {
+    display: none !important;
   }
 }

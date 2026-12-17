@@ -318,10 +318,14 @@
   pointer-events: none;
 }
 
+.tabletCollapseBtn {
+  display: none;
+}
+
 /* ============================================================================
-   MOBILE TOOL RAIL (<= 768px) — Desktop unchanged
+   TABLET COLLAPSIBLE RAIL (768px - 1023px)
    ============================================================================ */
-@media (max-width: 768px) {
+@media (min-width: 768px) and (max-width: 1023px) {
   .leftToolPanel {
     width: 44px;
     min-width: 44px;
@@ -329,33 +333,44 @@
     padding: 4px 0;
   }
 
-  .toolsScrollContainer {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overflow-x: hidden;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+  .tabletCollapseBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 22px;
+    margin: 0 auto 4px;
+    border-radius: 5px;
+    border: 1px solid var(--ed-border, #303650);
+    background: var(--ed-bg-surface-alt, #1d2138);
+    color: var(--ed-text-secondary, #aab1ca);
+    cursor: pointer;
+    flex-shrink: 0;
   }
 
-  .toolsScrollContainer::-webkit-scrollbar {
+  .leftToolPanelCollapsed {
+    width: 24px;
+    min-width: 24px;
+    max-width: 24px;
+    padding: 4px 0;
+  }
+
+  .leftToolPanelCollapsed .toolsScrollContainer,
+  .leftToolPanelCollapsed .bottomUtility {
     display: none;
   }
 
-  .toolBtn {
-    width: 36px;
-    height: 36px;
+  .leftToolPanelCollapsed .tabletCollapseBtn {
+    width: 20px;
+    height: 28px;
   }
+}
 
-  .flyoutMenu {
-    position: fixed;
-    max-width: calc(100vw - 56px);
-    max-height: calc(100vh - 16px);
-    overflow-y: auto;
-    z-index: 2600;
-  }
-
-  .flyoutItem {
-    min-height: 38px;
+/* ============================================================================
+   MOBILE TOOL RAIL (< 768px) — Hidden in favor of horizontal essential tools
+   ============================================================================ */
+@media (max-width: 767px) {
+  .leftToolPanel {
+    display: none !important;
   }
 }

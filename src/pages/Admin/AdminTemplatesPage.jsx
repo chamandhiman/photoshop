@@ -10,6 +10,7 @@ import {
   List,
   Pencil,
   Plus,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -54,6 +55,7 @@ export function AdminTemplatesPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('newest');
   const [viewMode, setViewMode] = useState('grid');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [page, setPage] = useState(1);
 
   const [previewTarget, setPreviewTarget] = useState(null);
@@ -295,6 +297,22 @@ export function AdminTemplatesPage() {
                 setPage(1);
               }}
             />
+            <button
+              type="button"
+              className={styles.mobileFilterToggle}
+              onClick={() => setMobileFiltersOpen((prev) => !prev)}
+              aria-expanded={mobileFiltersOpen}
+              data-testid="admin-templates-filter-toggle"
+            >
+              <SlidersHorizontal size={14} />
+              <span>{mobileFiltersOpen ? 'Hide Filters' : 'Filters & Sort'}</span>
+            </button>
+          </div>
+
+          <div
+            className={`${styles.toolbarGroup} ${!mobileFiltersOpen ? styles.filtersCollapsedMobile : ''}`}
+            data-testid="admin-templates-filter-group"
+          >
             <select
               className={styles.select}
               value={categoryFilter}
@@ -334,9 +352,6 @@ export function AdminTemplatesPage() {
               <option value="oldest">Sort: Oldest</option>
               <option value="name">Sort: Name</option>
             </select>
-          </div>
-
-          <div className={styles.toolbarGroup}>
             <button
               type="button"
               className={styles.iconBtn}

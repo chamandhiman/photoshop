@@ -170,6 +170,7 @@ export function AssetsOverlay({
   onInsertAsset,
   selectedShapeCount = 0,
   defaultTab = 'photos',
+  embedded = false,
 }) {
   const activePhotoProvider = useMemo(() => getActivePhotoProvider(), []);
   const [activeTab, setActiveTab] = useState(() => {
@@ -754,86 +755,9 @@ export function AssetsOverlay({
     );
   };
 
-  return (
-    <div
-      className={`${styles.overlayBackdrop} ${isDraggingAsset ? styles.overlayDraggingPassThrough : ''}`}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose?.();
-      }}
-      data-testid="assets-overlay-backdrop"
-    >
-      <div
-        ref={modalRef}
-        className={styles.overlayModal}
-        role="dialog"
-        aria-modal="false"
-        aria-label="Assets Library"
-        data-testid="assets-overlay"
-        style={
-          modalPos
-            ? {
-              position: 'fixed',
-              left: `${modalPos.x}px`,
-              top: `${modalPos.y}px`,
-              margin: 0,
-              animation: 'none',
-            }
-            : undefined
-        }
-      >
-        {/* Header (Draggable Handle) */}
-        <div
-          className={styles.header}
-          onPointerDown={handleHeaderPointerDown}
-          onDoubleClick={(e) => {
-            if (e.target.closest('button, input, select, a')) return;
-            handleResetModalPos();
-          }}
-          title="Drag to move Assets window (Double-click to center)"
-          data-testid="assets-modal-header"
-        >
-          <div className={styles.headerTitleWrap}>
-            <div className={styles.headerIconBadge}>
-              <LayoutGrid size={16} />
-            </div>
-            <h2 className={styles.headerTitle}>Assets</h2>
-            <span className={styles.dragWindowPill}>
-              Drag to move Assets window (Double-click to center)
-            </span>
-            {selectedShapeCount > 0 && (
-              <span className={styles.shapeFillBanner} data-testid="shape-fill-hint">
-                {selectedShapeCount === 1
-                  ? 'Tip: Select or drag a photo to fill the selected shape'
-                  : `Tip: Select or drag a photo to fill ${selectedShapeCount} selected shapes`}
-              </span>
-            )}
-          </div>
-          <div className={styles.headerActions}>
-            {modalPos && (
-              <button
-                type="button"
-                className={styles.closeBtn}
-                onClick={handleResetModalPos}
-                title="Reset modal position"
-                aria-label="Reset Assets position"
-                data-testid="assets-reset-pos-btn"
-              >
-                <RotateCcw size={14} />
-              </button>
-            )}
-            <button
-              type="button"
-              className={styles.closeBtn}
-              onClick={onClose}
-              aria-label="Close Assets"
-              data-testid="assets-close-btn"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </div>
-
-        {/* Category Tabs */}
+  const bodyContent = (
+    <>
+      {/* Category Tabs */}
         <div className={styles.tabsRow} role="tablist" aria-label="Asset Categories">
           {TOP_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -1431,6 +1355,105 @@ export function AssetsOverlay({
             )}
           </div>
         </div>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div
+        className={`${styles.overlayModal} ${styles.embeddedOverlayModal}`}
+        data-testid="assets-overlay"
+      >
+        {selectedShapeCount > 0 && (
+          <div className={styles.embeddedHintBar} data-testid="shape-fill-hint">
+            {selectedShapeCount === 1
+              ? 'Tip: Select or drag a photo to fill the selected shape'
+              : `Tip: Select or drag a photo to fill ${selectedShapeCount} selected shapes`}
+          </div>
+        )}
+        {bodyContent}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${styles.overlayBackdrop} ${isDraggingAsset ? styles.overlayDraggingPassThrough : ''}`}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+      data-testid="assets-overlay-backdrop"
+    >
+      <div
+        ref={modalRef}
+        className={styles.overlayModal}
+        role="dialog"
+        aria-modal="false"
+        aria-label="Assets Library"
+        data-testid="assets-overlay"
+        style={
+          modalPos
+            ? {
+              position: 'fixed',
+              left: `${modalPos.x}px`,
+              top: `${modalPos.y}px`,
+              margin: 0,
+              animation: 'none',
+            }
+            : undefined
+        }
+      >
+        <div
+          className={styles.header}
+          onPointerDown={handleHeaderPointerDown}
+          onDoubleClick={(e) => {
+            if (e.target.closest('button, input, select, a')) return;
+            handleResetModalPos();
+          }}
+          title="Drag to move Assets window (Double-click to center)"
+          data-testid="assets-modal-header"
+        >
+          <div className={styles.headerTitleWrap}>
+            <div className={styles.headerIconBadge}>
+              <LayoutGrid size={16} />
+            </div>
+            <h2 className={styles.headerTitle}>Assets</h2>
+            <span className={styles.dragWindowPill}>
+              Drag to move Assets window (Double-click to center)
+            </span>
+            {selectedShapeCount > 0 && (
+              <span className={styles.shapeFillBanner} data-testid="shape-fill-hint">
+                {selectedShapeCount === 1
+                  ? 'Tip: Select or drag a photo to fill the selected shape'
+                  : `Tip: Select or drag a photo to fill ${selectedShapeCount} selected shapes`}
+              </span>
+            )}
+          </div>
+          <div className={styles.headerActions}>
+            {modalPos && (
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={handleResetModalPos}
+                title="Reset modal position"
+                aria-label="Reset Assets position"
+                data-testid="assets-reset-pos-btn"
+              >
+                <RotateCcw size={14} />
+              </button>
+            )}
+            <button
+              type="button"
+              className={styles.closeBtn}
+              onClick={onClose}
+              aria-label="Close Assets"
+              data-testid="assets-close-btn"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+        {bodyContent}
       </div>
     </div>
   );

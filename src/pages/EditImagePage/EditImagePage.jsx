@@ -43,6 +43,17 @@ import { EditorTopBar } from './components/EditorTopBar';
 import { CanvasRulers } from './components/CanvasRulers';
 import { ContextualToolbar } from './components/ContextualToolbar';
 import { RightWorkspace } from './components/RightWorkspace';
+import {
+  MobileTopToolsBar,
+  MobileBottomEditingPanel,
+  MobileImagePickerSheet,
+} from './components/MobileEditorPanel';
+import {
+  createInitialPanelManagerState,
+  isPanelOpen,
+  openOrFocusPanel,
+  closePanel,
+} from './components/DockablePanels/panelManagerState';
 import { BottomStatusBar } from './components/BottomStatusBar';
 import { EditorStartScreen, CanvasSetupModal } from './components/EditorStartScreen';
 import { renderTemplateBackgroundToCanvas } from './utils/editableTemplates';
@@ -66,7 +77,6 @@ import {
 } from './utils/typographyEngine';
 import { VectorTextRenderer } from './components/VectorTextRenderer';
 import { TextStylesModal } from './components/TextStylesModal';
-import { FontSettingsModal } from './components/FontSettingsModal';
 import { RichTextDisplay, RichTextEditable } from './components/RichTextRenderer';
 import {
   hasRichTextFormatting,
@@ -88,6 +98,13 @@ import {
   toggleTextClippingMaskOnLayers,
   compositeTextClippedPairOnDocument,
 } from './utils/textClippingMask';
+import {
+  isEditableElementActive,
+  extractImageFileFromClipboardData,
+  readImageBlobDetails,
+  readSystemClipboardImage,
+  writeImageDataUrlToSystemClipboard,
+} from './utils/clipboardUtils';
 import { floodFillImageData, renderGradientToCanvas } from './utils/paintAndGradient';
 import {
   parseHexColor,
@@ -1278,10 +1295,44 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const [isPanActive, setIsPanActive] = useState(false);
   const [warpModalLayerId, setWarpModalLayerId] = useState(null);
   const warpPreviewBackupRef = useRef(null);
-  const [showFontSettingsModal, setShowFontSettingsModal] = useState(false);
+  const editorMainAreaRef = useRef(null);
+  const [panelState, setPanelState] = useState(() => createInitialPanelManagerState());
+  const showFontSettingsModal = isPanelOpen(panelState, 'character');
+  const [isAssetsOpen, setIsAssetsOpen] = useState(false);
+  const toggleDockablePanel = useCallback((panelId, forceOpen = null) => {
+    const el = editorMainAreaRef.current;
+    const wsRect = el
+      ? el.getBoundingClientRect()
+      : { width: window.innerWidth - 50, height: window.innerHeight - 90 };
+    setPanelState((prev) => {
+      const currentlyOpen = isPanelOpen(prev, panelId);
+      if (forceOpen === true) return openOrFocusPanel(prev, panelId, wsRect);
+      if (forceOpen === false) return closePanel(prev, panelId);
+      return currentlyOpen ? closePanel(prev, panelId) : openOrFocusPanel(prev, panelId, wsRect);
+    });
+  }, []);
+  const setShowFontSettingsModal = useCallback(
+    (valOrUpdater) => {
+      if (typeof valOrUpdater === 'function') {
+        setPanelState((prev) => {
+          const nextOpen = valOrUpdater(isPanelOpen(prev, 'character'));
+          const el = editorMainAreaRef.current;
+          const wsRect = el
+            ? el.getBoundingClientRect()
+            : { width: window.innerWidth - 50, height: window.innerHeight - 90 };
+          return nextOpen ? openOrFocusPanel(prev, 'character', wsRect) : closePanel(prev, 'character');
+        });
+      } else {
+        toggleDockablePanel('character', Boolean(valOrUpdater));
+      }
+    },
+    [toggleDockablePanel]
+  );
   const [textSelection, setTextSelection] = useState({ start: 0, end: 0 });
   const textSelectionRef = useRef({ start: 0, end: 0 });
   const [mobilePanelTab, setMobilePanelTab] = useState(null);
+  const [mobileBottomCategory, setMobileBottomCategory] = useState(null);
+  const [isMobileImagePickerOpen, setIsMobileImagePickerOpen] = useState(false);
   const activePointersRef = useRef(new Map());
   const pinchStateRef = useRef(null);
   const lastTapRef = useRef({ time: 0, x: 0, y: 0 });
@@ -1870,6 +1921,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const [isProcessing, setIsProcessing] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isBlankModalOpen, setIsBlankModalOpen] = useState(false);
+  const [clipboardNewDocPreset, setClipboardNewDocPreset] = useState(null);
+  const lastCopiedImageMetaRef = useRef(null);
   const [isImportingPsd, setIsImportingPsd] = useState(false);
   const [psdImportStatus, setPsdImportStatus] = useState('');
   const [importLoading, setImportLoading] = useState(null);
@@ -1900,6 +1953,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState(null);
+  const exportPreviewCanvasCacheRef = useRef({ key: null, transparent: null, opaque: null });
   const handleOpenExportAsRef = useRef(null);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
   const fileInputRef = useRef(null);
@@ -2675,6 +2729,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             sourceDocId: activeDocumentId,
             ...pixelData,
           };
+          lastCopiedImageMetaRef.current = { width: pixelData.width, height: pixelData.height };
+          writeImageDataUrlToSystemClipboard(pixelData.dataUrl);
           return;
         }
       }
@@ -2688,6 +2744,17 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     if (layersToCopy.length === 0) return;
 
     clipboardRef.current = copyLayersToClipboard(layersToCopy, activeDocumentId);
+    const firstImg = layersToCopy.find(
+      (l) => (l.type === 'image' || l.id === 'background') && (l.dataUrl || currentDataUrl)
+    );
+    if (firstImg) {
+      const imgW = firstImg.width || currentWidth || 0;
+      const imgH = firstImg.height || currentHeight || 0;
+      if (imgW > 0 && imgH > 0) {
+        lastCopiedImageMetaRef.current = { width: imgW, height: imgH };
+      }
+      writeImageDataUrlToSystemClipboard(firstImg.dataUrl || currentDataUrl);
+    }
   }, [activeSelection, selectedLayerId, selectedLayerIds, activeDocumentId, currentDataUrl, currentWidth, currentHeight]);
 
   const handleCutLayers = useCallback(async () => {
@@ -2731,8 +2798,74 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     markActiveDocDirty();
   }, [activeSelection, selectedLayerId, selectedLayerIds, activeDocumentId, currentDataUrl, currentWidth, currentHeight, handleDeleteSelectedPixels, pushHistory, markActiveDocDirty]);
 
-  const handlePasteLayers = useCallback(() => {
-    if (!clipboardRef.current) return;
+  const pasteExternalImageBlob = useCallback(
+    async (blob) => {
+      if (!blob || !activeCanvas) return false;
+      try {
+        const details = await readImageBlobDetails(blob);
+        if (!details?.dataUrl || !details.width || !details.height) return false;
+        const targetW = currentWidth || 800;
+        const targetH = currentHeight || 600;
+        const newLayer = {
+          id: createUniqueLayerId('layer', layersRef.current),
+          name: generateDuplicateLayerName('Pasted Image', layersRef.current),
+          type: 'image',
+          dataUrl: details.dataUrl,
+          width: details.width,
+          height: details.height,
+          x: Math.round((targetW - details.width) / 2),
+          y: Math.round((targetH - details.height) / 2),
+          opacity: 100,
+          blendMode: 'normal',
+          visible: true,
+          hidden: false,
+          locked: false,
+          rotation: 0,
+        };
+        const nextLayers = [...layersRef.current, newLayer];
+        layersRef.current = nextLayers;
+        setLayers(nextLayers);
+        applyLayerSelection([newLayer.id], newLayer.id, nextLayers);
+        pushHistory(null, nextLayers, 'Paste Image from Clipboard');
+        markActiveDocDirty();
+        lastCopiedImageMetaRef.current = { width: details.width, height: details.height };
+        return true;
+      } catch (err) {
+        console.error('[Clipboard Paste Error]:', err);
+        showSaveToast('Failed to paste image from clipboard.', 'error');
+        return false;
+      }
+    },
+    [activeCanvas, currentWidth, currentHeight, pushHistory, markActiveDocDirty, showSaveToast]
+  );
+
+  const handleOpenNewProjectModal = useCallback(async () => {
+    let preset = null;
+    try {
+      const sys = await readSystemClipboardImage({ includeDataUrl: false });
+      if (sys?.status === 'ok' && sys.width > 0 && sys.height > 0) {
+        preset = { width: sys.width, height: sys.height };
+      }
+    } catch {
+      // fall back to internal copied image metadata
+    }
+    if (!preset && lastCopiedImageMetaRef.current?.width > 0 && lastCopiedImageMetaRef.current?.height > 0) {
+      preset = { ...lastCopiedImageMetaRef.current };
+    }
+    setClipboardNewDocPreset(preset);
+    setIsBlankModalOpen(true);
+  }, []);
+
+  const handlePasteLayers = useCallback(async () => {
+    if (!clipboardRef.current) {
+      const sys = await readSystemClipboardImage({ includeDataUrl: true });
+      if (sys?.status === 'ok' && sys.blob) {
+        await pasteExternalImageBlob(sys.blob);
+      } else if (sys?.status === 'denied') {
+        showSaveToast('Press Ctrl+V to paste an image from your clipboard.', 'warning');
+      }
+      return;
+    }
 
     // A. Paste Pixel Selection
     if (clipboardRef.current.type === 'pixel-selection') {
@@ -2795,7 +2928,27 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     );
     pushHistory(null, nextLayers, `Paste ${pastedLayers.length} Layer(s)`);
     markActiveDocDirty();
-  }, [activeDocumentId, currentWidth, currentHeight, pushHistory, markActiveDocDirty]);
+  }, [activeDocumentId, currentWidth, currentHeight, pushHistory, markActiveDocDirty, pasteExternalImageBlob, showSaveToast]);
+
+  useEffect(() => {
+    const handleWindowPaste = async (e) => {
+      if (isEditableElementActive(e.target) || editingTextLayerId || activeTextDraftRef.current) {
+        return;
+      }
+      const imgFile = extractImageFileFromClipboardData(e.clipboardData);
+      if (imgFile) {
+        e.preventDefault();
+        await pasteExternalImageBlob(imgFile);
+        return;
+      }
+      if (clipboardRef.current) {
+        e.preventDefault();
+        handlePasteLayers();
+      }
+    };
+    window.addEventListener('paste', handleWindowPaste);
+    return () => window.removeEventListener('paste', handleWindowPaste);
+  }, [editingTextLayerId, pasteExternalImageBlob, handlePasteLayers]);
 
   const handleCopyMerged = useCallback(() => {
     if (!activeCanvas) return;
@@ -6853,7 +7006,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   // ---------------------------------------------------------------------------
   // FIGMA-STYLE ASSETS OVERLAY STATE & INSERTION ENGINE
   // ---------------------------------------------------------------------------
-  const [isAssetsOpen, setIsAssetsOpen] = useState(false);
   const [isTemplatesModalOpen, setIsTemplatesModalOpen] = useState(false);
   const [isDraggingAssetOverCanvas, setIsDraggingAssetOverCanvas] = useState(false);
   const [editorTheme, setEditorTheme] = useState(() => {
@@ -7914,6 +8066,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
       // Copy: Ctrl + C
       if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C') && !e.shiftKey && !e.altKey) {
+        if (isInput || editingTextLayerId || activeTextDraftRef.current) return;
         e.preventDefault();
         handleCopyLayers();
         return;
@@ -7921,17 +8074,14 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
       // Cut: Ctrl + X
       if ((e.ctrlKey || e.metaKey) && (e.key === 'x' || e.key === 'X') && !e.shiftKey && !e.altKey) {
+        if (isInput || editingTextLayerId || activeTextDraftRef.current) return;
         e.preventDefault();
         handleCutLayers();
         return;
       }
 
-      // Paste: Ctrl + V
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V') && !e.shiftKey && !e.altKey) {
-        e.preventDefault();
-        handlePasteLayers();
-        return;
-      }
+      // Paste: Ctrl + V is handled via native 'paste' event listener (handleWindowPaste)
+      // so system clipboard images work without permission prompts and text inputs paste normally.
 
       // Copy Merged: Ctrl + Shift + C
       if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C') && e.shiftKey && !e.altKey) {
@@ -7992,7 +8142,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       // New Document: Ctrl + N
       if ((e.ctrlKey || e.metaKey) && (e.key === 'n' || e.key === 'N') && !e.shiftKey) {
         e.preventDefault();
-        setIsBlankModalOpen(true);
+        handleOpenNewProjectModal();
         return;
       }
 
@@ -15054,56 +15204,95 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         : null;
     const exportCanvas = await renderDocumentCompositeCanvas(layers, opaqueBg);
 
-    exportCanvas.toBlob(
-      (blob) => {
-        if (!blob) {
-          setError('Failed to generate export file.');
-          setExportError('Failed to generate export file.');
-          setIsExporting(false);
-          return;
-        }
-
-        const ext =
-          exportType === 'image/jpeg' ? '.jpg' : exportType === 'image/webp' ? '.webp' : '.png';
-
-        let filename;
-        if (customFileName && customFileName.trim()) {
-          let base = customFileName.trim().replace(/\.(png|jpg|jpeg|webp|psd)$/i, '');
-          filename = `${base}${ext}`;
-        } else {
-          const rawName = originalFile?.name ? originalFile.name.replace(/\.[^.]+$/, '') : 'canvas-export';
-          const baseName = rawName || 'edited-image';
-          filename = `${baseName}-smart-edited-${currentWidth}x${currentHeight}${ext}`;
-        }
-
-        downloadBlob(blob, filename);
-
-        setIsExportModalOpen(false);
-        setIsExporting(false);
-        setExportError(null);
-
-        // Mark active document as saved
-        if (activeDocumentId) {
-          const doc = documentStoreRef.current.get(activeDocumentId);
-          if (doc) {
-            doc.isDirty = false;
-            documentStoreRef.current.set(activeDocumentId, doc);
+    await new Promise((resolve) => {
+      exportCanvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            setError('Failed to generate export file.');
+            setExportError('Failed to generate export file.');
+            setIsExporting(false);
+            resolve();
+            return;
           }
-          setDocuments((prev) =>
-            prev.map((d) => (d.id === activeDocumentId ? { ...d, isDirty: false } : d))
-          );
-        }
 
-        trackImageDownload({
-          tool: 'edit_image',
-          outputFormat: exportType,
-          isBatch: false,
-        });
-      },
-      exportType,
-      customQuality
-    );
+          const ext =
+            exportType === 'image/jpeg' ? '.jpg' : exportType === 'image/webp' ? '.webp' : '.png';
+
+          let filename;
+          if (customFileName && customFileName.trim()) {
+            let base = customFileName.trim().replace(/\.(png|jpg|jpeg|webp|psd)$/i, '');
+            filename = `${base}${ext}`;
+          } else {
+            const rawName = originalFile?.name ? originalFile.name.replace(/\.[^.]+$/, '') : 'canvas-export';
+            const baseName = rawName || 'edited-image';
+            filename = `${baseName}-smart-edited-${currentWidth}x${currentHeight}${ext}`;
+          }
+
+          downloadBlob(blob, filename);
+
+          setIsExportModalOpen(false);
+          setIsExporting(false);
+          setExportError(null);
+          exportPreviewCanvasCacheRef.current = { key: null, transparent: null, opaque: null };
+
+          // Mark active document as saved
+          if (activeDocumentId) {
+            const doc = documentStoreRef.current.get(activeDocumentId);
+            if (doc) {
+              doc.isDirty = false;
+              documentStoreRef.current.set(activeDocumentId, doc);
+            }
+            setDocuments((prev) =>
+              prev.map((d) => (d.id === activeDocumentId ? { ...d, isDirty: false } : d))
+            );
+          }
+
+          trackImageDownload({
+            tool: 'edit_image',
+            outputFormat: exportType,
+            isBatch: false,
+          });
+          resolve();
+        },
+        exportType,
+        customQuality
+      );
+    });
   };
+
+  const handleGenerateExportPreview = useCallback(
+    async ({ format = 'image/png', quality = 90 } = {}) => {
+      if (!activeCanvas) return null;
+      const exportType = ['image/png', 'image/jpeg', 'image/webp'].includes(format)
+        ? format
+        : 'image/png';
+      const isOpaque = exportType === 'image/jpeg';
+      const cacheKey = `${activeDocumentId || 'doc'}_${currentWidth}x${currentHeight}_${layers.length}`;
+      if (exportPreviewCanvasCacheRef.current.key !== cacheKey) {
+        exportPreviewCanvasCacheRef.current = { key: cacheKey, transparent: null, opaque: null };
+      }
+      const slot = isOpaque ? 'opaque' : 'transparent';
+      let compositeCanvas = exportPreviewCanvasCacheRef.current[slot];
+      if (!compositeCanvas) {
+        compositeCanvas = await renderDocumentCompositeCanvas(
+          layersRef.current || layers,
+          isOpaque ? '#ffffff' : null
+        );
+        exportPreviewCanvasCacheRef.current[slot] = compositeCanvas;
+      }
+      const qualityRatio = Math.max(0.01, Math.min(1, Number(quality || 90) / 100));
+      const blob = await new Promise((resolve) => {
+        compositeCanvas.toBlob((b) => resolve(b || null), exportType, qualityRatio);
+      });
+      if (!blob) return null;
+      return {
+        blob,
+        width: compositeCanvas.width,
+        height: compositeCanvas.height,
+      };
+    },
+    [activeCanvas, activeDocumentId, currentWidth, currentHeight, layers]
+  );
 
   const handleExecuteExportAs = useCallback(
     async (exportOptions) => {
@@ -15122,9 +15311,16 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
   const handleOpenExportAs = useCallback(() => {
     if (!activeCanvas) return;
+    if (activeTextDraftRef.current) {
+      commitOrDiscardDraft();
+    }
+    if (editingTextLayerId) {
+      finishEditingText(editingTextLayerId);
+    }
+    exportPreviewCanvasCacheRef.current = { key: null, transparent: null, opaque: null };
     setExportError(null);
     setIsExportModalOpen(true);
-  }, [activeCanvas]);
+  }, [activeCanvas, editingTextLayerId]);
 
   // ---------------------------------------------------------------------------
   // SAVE AS LAYERED PHOTOSHOP PSD
@@ -16154,6 +16350,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         <CanvasSetupModal
           isOpen={isBlankModalOpen}
           onClose={() => setIsBlankModalOpen(false)}
+          clipboardPreset={clipboardNewDocPreset}
           onCreateCanvas={handleCreateBlankCanvas}
         />
 
@@ -16164,7 +16361,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           {/* 2. Compact Application Menu Bar (48-52px) */}
           <ApplicationMenuBar
             hasImage={hasImage}
-            onNewBlankCanvas={() => setIsBlankModalOpen(true)}
+            onNewBlankCanvas={handleOpenNewProjectModal}
             onOpenFile={handleTriggerUpload}
             onTriggerUpload={handleTriggerUpload}
             onSaveProject={handleSaveProject}
@@ -16274,10 +16471,24 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             onOpenAdjustment={handleOpenAdjustment}
             // Other operations
             onShowImageInfo={() => setShowImageInfoModal(true)}
+            activeDocumentName={
+              documents.find((d) => d.id === activeDocumentId)?.name ||
+              originalFile?.name ||
+              'Untitled Document'
+            }
+            isLayersOpen={mobilePanelTab === 'layers'}
+            onToggleLayers={() => setMobilePanelTab((p) => (p === 'layers' ? null : 'layers'))}
             onDuplicateDocument={handleDuplicateDocument}
             onFlattenImage={handleFlattenImage}
             onOpenShortcutsModal={() => setIsShortcutsModalOpen(true)}
           />
+
+          {hasImage && (
+            <MobileTopToolsBar
+              activeTool={activeTool}
+              onSelectTool={handleToolSelect}
+            />
+          )}
 
           {/* 3. Horizontal Contextual Options Toolbar directly below ApplicationMenuBar */}
           {hasImage && (
@@ -16667,7 +16878,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           {/* -------------------------------------------------------------
               MAIN BODY: Left Tools Panel + Central Viewport + Right Workspace
               ------------------------------------------------------------- */}
-          <div className={styles.editorMainArea}>
+          <div className={styles.editorMainArea} ref={editorMainAreaRef}>
             {/* 4. Left Vertical Tools Panel (Photoshop style) */}
             <LeftToolPanel
               activeTool={activeTool}
@@ -18795,8 +19006,85 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onDuplicateInto={setDuplicateIntoTargetLayer}
               mobileOpenTab={mobilePanelTab}
               onCloseMobilePanel={() => setMobilePanelTab(null)}
+              onSelectMobileTab={setMobilePanelTab}
+              workspaceRef={editorMainAreaRef}
+              panelState={panelState}
+              setPanelState={setPanelState}
+              activeTextDraft={activeTextDraft}
+              editingTextLayerId={editingTextLayerId}
+              textSelection={textSelection}
+              onUpdateTextFormatting={handleUpdateTextFormatting}
+              isAssetsOpen={isAssetsOpen}
+              onToggleAssets={() => setIsAssetsOpen((p) => !p)}
             />
           </div>
+
+          {/* Mobile Contextual & Effects/Adjust/Resize Editing Panel (< 768px) */}
+          {hasImage && (
+            <MobileBottomEditingPanel
+              activeCategory={mobileBottomCategory}
+              onSelectCategory={(cat) => setMobileBottomCategory(cat)}
+              onCloseCategory={() => setMobileBottomCategory(null)}
+              activeTool={activeTool}
+              selectedLayer={selectedLayer}
+              layers={layers}
+              currentDataUrl={currentDataUrl}
+              currentWidth={currentWidth}
+              currentHeight={currentHeight}
+              onUpdateLayer={handleUpdateLayer}
+              onCommitProcessedLayer={(layerId, nextDataUrl, historyLabel) => {
+                const nextLayers = layersRef.current.map((l) =>
+                  l.id === layerId ? { ...l, type: 'image', dataUrl: nextDataUrl } : l
+                );
+                if (layerId === 'background') {
+                  setCurrentDataUrl(nextDataUrl);
+                }
+                setLayers(nextLayers);
+                layersRef.current = nextLayers;
+                pushHistory(null, nextLayers, historyLabel);
+                markActiveDocDirty();
+              }}
+              brushSize={brushSize}
+              onBrushSizeChange={setBrushSize}
+              brushHardness={brushHardness}
+              onBrushHardnessChange={setBrushHardness}
+              brushOpacity={brushOpacity}
+              onBrushOpacityChange={setBrushOpacity}
+              foregroundColor={foregroundColor}
+              onForegroundColorChange={setForegroundColor}
+              pencilSize={pencilSize}
+              onPencilSizeChange={setPencilSize}
+              pencilOpacity={pencilOpacity}
+              onPencilOpacityChange={setPencilOpacity}
+              pencilColor={pencilColor}
+              onPencilColorChange={setPencilColor}
+              shapeToolOptions={shapeToolOptions}
+              onUpdateShapeToolOptions={(patch) =>
+                setShapeToolOptions((prev) => ({ ...prev, ...patch }))
+              }
+              textSettings={textSettings}
+              onUpdateTextSettings={(patch) =>
+                setTextSettings((prev) => ({ ...prev, ...patch }))
+              }
+              onUpdateTextFormatting={handleUpdateTextFormatting}
+              selectionMode={marqueeSelectionMode}
+              onSelectionModeChange={setMarqueeSelectionMode}
+              onInvertSelection={handleInvertSelection}
+              onDeselect={handleDeselect}
+              onSelectTool={handleToolSelect}
+              onRotate90CW={handleRotateLayer90CW}
+              onFlipH={handleFlipLayerH}
+              onFlipV={handleFlipLayerV}
+              onFreeTransform={() => handleStartTransform('free')}
+              resizeWidth={resizeWidth}
+              resizeHeight={resizeHeight}
+              onResizeWidthChange={handleResizeWidthChange}
+              onResizeHeightChange={handleResizeHeightChange}
+              lockAspectRatio={lockAspectRatio}
+              onToggleLockAspect={() => setLockAspectRatio((p) => !p)}
+              onApplyResize={handleApplyResize}
+            />
+          )}
 
           {/* Bottom Status Bar */}
           {hasImage && (
@@ -18820,6 +19108,16 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onFitScreen={handleFitScreen}
               mobilePanelTab={mobilePanelTab}
               onToggleMobilePanel={(tab) => setMobilePanelTab((p) => (p === tab ? null : tab))}
+              activeTool={activeTool}
+              onSelectTool={handleToolSelect}
+              isAssetsOpen={isAssetsOpen}
+              onToggleAssets={() => setIsAssetsOpen((p) => !p)}
+              onOpenFilters={() => handleOpenFilter('gaussian-blur')}
+              mobileBottomCategory={mobileBottomCategory}
+              onSelectMobileBottomCategory={(cat) =>
+                setMobileBottomCategory((prev) => (prev === cat ? null : cat))
+              }
+              onOpenMobileImagePicker={() => setIsMobileImagePickerOpen(true)}
             />
           )}
         </div>
@@ -18947,30 +19245,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         />
       )}
 
-      {/* Font Settings Floating Window (Character, Paragraph & Effects) */}
-      {showFontSettingsModal && (activeTextDraft || selectedLayer?.type === 'text') && (() => {
-        const fsTarget = activeTextDraft ? { ...activeTextDraft, id: 'draft', type: 'text' } : selectedLayer;
-        return (
-          <FontSettingsModal
-            isOpen={showFontSettingsModal}
-            layer={fsTarget}
-            textSelection={editingTextLayerId === fsTarget.id ? textSelection : null}
-            onUpdateCharacter={(changes) =>
-              fsTarget.id === 'draft'
-                ? handleUpdateLayer('draft', changes, false)
-                : handleUpdateTextFormatting(changes, false)
-            }
-            onUpdateParagraph={(changes) =>
-              fsTarget.id === 'draft'
-                ? handleUpdateLayer('draft', changes, false)
-                : handleUpdateTextFormatting(changes, true)
-            }
-            onUpdateLayerRaw={(changes, commit = true) => handleUpdateLayer(fsTarget.id, changes, commit)}
-            onClose={() => setShowFontSettingsModal(false)}
-          />
-        );
-      })()}
-
       {/* Save Project As (Photoshop PSD) Dialog Modal */}
       {saveToast && (
         <div
@@ -18998,6 +19272,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       )}
 
       <div
+        className={styles.cloudRecoveryFloatingStack}
         style={{
           position: 'fixed',
           bottom: 16,
@@ -19130,10 +19405,12 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         onClose={() => {
           setIsExportModalOpen(false);
           setExportError(null);
+          exportPreviewCanvasCacheRef.current = { key: null, transparent: null, opaque: null };
         }}
         onExport={handleExecuteExportAs}
+        onGeneratePreview={handleGenerateExportPreview}
         defaultFileName={
-          documents.find((d) => d.id === activeDocumentId)?.name || 'Untitled-1'
+          documents.find((d) => d.id === activeDocumentId)?.name || 'Untitled Document'
         }
         width={currentWidth}
         height={currentHeight}
@@ -19293,6 +19570,13 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           setIsTemplatesModalOpen(false);
         }}
       />
+      {/* Mobile Native Image Picker & Camera Sheet */}
+      <MobileImagePickerSheet
+        isOpen={isMobileImagePickerOpen}
+        onClose={() => setIsMobileImagePickerOpen(false)}
+        onPickFile={(file) => handleAddImageLayerFile(file)}
+      />
+
       {/* Duplicate Layer Into Another Document Modal */}
       <DuplicateIntoModal
         isOpen={Boolean(duplicateIntoTargetLayer)}

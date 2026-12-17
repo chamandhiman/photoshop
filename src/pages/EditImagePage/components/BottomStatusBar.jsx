@@ -6,9 +6,11 @@ import {
   ChevronDown,
   FileImage,
   X,
-  Layers as LayersIcon,
+  ImagePlus,
   SlidersHorizontal,
-  Clock,
+  Wand2,
+  Sparkles,
+  Scaling,
 } from 'lucide-react';
 import styles from './BottomStatusBar.module.css';
 
@@ -28,6 +30,14 @@ export function BottomStatusBar({
   onFitScreen,
   mobilePanelTab = null,
   onToggleMobilePanel,
+  activeTool = 'move',
+  onSelectTool,
+  isAssetsOpen = false,
+  onToggleAssets,
+  onOpenFilters,
+  mobileBottomCategory = null,
+  onSelectMobileBottomCategory,
+  onOpenMobileImagePicker,
 }) {
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const [mobileDocMenuOpen, setMobileDocMenuOpen] = useState(false);
@@ -359,41 +369,72 @@ export function BottomStatusBar({
         </button>
       </div>
 
-      {/* Mobile-only Panel Triggers: Icon-only Layers, Properties, History */}
-      {onToggleMobilePanel && (
-        <div className={styles.mobilePanelBar} data-testid="mobile-panel-bar">
-          <button
-            type="button"
-            className={`${styles.mobilePanelBtn} ${mobilePanelTab === 'layers' ? styles.mobilePanelBtnActive : ''}`}
-            onClick={() => onToggleMobilePanel('layers')}
-            aria-label="Layers Panel"
-            title="Layers"
-            data-testid="mobile-panel-btn-layers"
-          >
-            <LayersIcon size={16} />
-          </button>
-          <button
-            type="button"
-            className={`${styles.mobilePanelBtn} ${mobilePanelTab === 'properties' ? styles.mobilePanelBtnActive : ''}`}
-            onClick={() => onToggleMobilePanel('properties')}
-            aria-label="Properties Panel"
-            title="Properties"
-            data-testid="mobile-panel-btn-properties"
-          >
-            <SlidersHorizontal size={16} />
-          </button>
-          <button
-            type="button"
-            className={`${styles.mobilePanelBtn} ${mobilePanelTab === 'history' ? styles.mobilePanelBtnActive : ''}`}
-            onClick={() => onToggleMobilePanel('history')}
-            aria-label="History Panel"
-            title="History"
-            data-testid="mobile-panel-btn-history"
-          >
-            <Clock size={16} />
-          </button>
-        </div>
-      )}
+      {/* Mobile Fixed 5-Category Bottom Navigation (< 768px): Image | Adjust | Effects | Filters | Resize */}
+      <nav
+        className={styles.mobileBottomToolbar}
+        aria-label="Mobile Editing Categories"
+        data-testid="mobile-bottom-toolbar"
+      >
+        <button
+          type="button"
+          className={styles.mobileBottomBtn}
+          onClick={() => (onOpenMobileImagePicker ? onOpenMobileImagePicker() : onToggleAssets?.())}
+          data-testid="mobile-nav-image"
+        >
+          <ImagePlus size={18} />
+          <span>Image</span>
+        </button>
+        <button
+          type="button"
+          className={`${styles.mobileBottomBtn} ${mobileBottomCategory === 'adjust' ? styles.mobileBottomBtnActive : ''}`}
+          onClick={() =>
+            onSelectMobileBottomCategory
+              ? onSelectMobileBottomCategory('adjust')
+              : onToggleMobilePanel?.('properties')
+          }
+          data-testid="mobile-nav-adjust"
+        >
+          <SlidersHorizontal size={18} />
+          <span>Adjust</span>
+        </button>
+        <button
+          type="button"
+          className={`${styles.mobileBottomBtn} ${mobileBottomCategory === 'effects' ? styles.mobileBottomBtnActive : ''}`}
+          onClick={() =>
+            onSelectMobileBottomCategory
+              ? onSelectMobileBottomCategory('effects')
+              : onToggleMobilePanel?.('effects')
+          }
+          data-testid="mobile-nav-effects"
+        >
+          <Sparkles size={18} />
+          <span>Effects</span>
+        </button>
+        <button
+          type="button"
+          className={`${styles.mobileBottomBtn} ${mobileBottomCategory === 'filters' || mobileBottomCategory === 'blur' || mobileBottomCategory === 'noise' ? styles.mobileBottomBtnActive : ''}`}
+          onClick={() =>
+            onSelectMobileBottomCategory ? onSelectMobileBottomCategory('filters') : onOpenFilters?.()
+          }
+          data-testid="mobile-nav-filters"
+        >
+          <Wand2 size={18} />
+          <span>Filters</span>
+        </button>
+        <button
+          type="button"
+          className={`${styles.mobileBottomBtn} ${mobileBottomCategory === 'resize' ? styles.mobileBottomBtnActive : ''}`}
+          onClick={() =>
+            onSelectMobileBottomCategory
+              ? onSelectMobileBottomCategory('resize')
+              : onSelectTool?.('crop')
+          }
+          data-testid="mobile-nav-resize"
+        >
+          <Scaling size={18} />
+          <span>Resize</span>
+        </button>
+      </nav>
     </footer>
   );
 }

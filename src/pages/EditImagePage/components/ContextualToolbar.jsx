@@ -1812,53 +1812,6 @@ export function ContextualToolbar({
               </div>
             </div>
 
-            <div className={styles.pillDivider} aria-hidden="true" />
-
-            {/* 8b. Orientation Toggle, Font Settings & Text Styles */}
-            <div className={styles.premiumBtnGroup} aria-label="Text Orientation, Font Settings and Styles">
-              <button
-                type="button"
-                className={`${styles.premiumToggleBtn} ${(currentText.textMode === 'vertical' || currentText.orientation === 'vertical') ? styles.premiumToggleBtnActive : ''}`}
-                onClick={() => {
-                  const nextVert = !(currentText.textMode === 'vertical' || currentText.orientation === 'vertical');
-                  handleTextUpdate({
-                    textMode: nextVert ? 'vertical' : 'horizontal',
-                    orientation: nextVert ? 'vertical' : 'horizontal',
-                  });
-                }}
-                title="Toggle Horizontal / Vertical Text"
-                data-testid="btn-text-orientation"
-              >
-                <span style={{ fontWeight: 700, fontSize: 11, lineHeight: 1 }}>
-                  {currentText.textMode === 'vertical' || currentText.orientation === 'vertical' ? '↕T' : '↔T'}
-                </span>
-              </button>
-              <button
-                type="button"
-                className={`${styles.premiumToggleBtn} ${isFontSettingsOpen ? styles.premiumToggleBtnActive : ''}`}
-                onClick={() => onOpenFontSettings?.()}
-                title="Font Settings (Character, Paragraph & Effects)"
-                aria-label="Font Settings"
-                data-testid="btn-open-font-settings"
-                style={{ width: 'auto', padding: '0 7px', fontSize: 11, fontWeight: 600, gap: 4, display: 'inline-flex', alignItems: 'center' }}
-              >
-                <SlidersHorizontal size={12} />
-                <span>Font Settings</span>
-              </button>
-              <button
-                type="button"
-                className={`${styles.premiumToggleBtn} ${(selectedLayer?.warp?.style && selectedLayer.warp.style !== 'none') || (selectedLayer?.textStyleId && selectedLayer.textStyleId !== 'normal') ? styles.premiumToggleBtnActive : ''}`}
-                onClick={() => (onOpenTextStyles || onOpenWarpText)?.(selectedLayer?.id)}
-                title="Text Styles & Warp Library"
-                data-testid="btn-open-text-styles"
-                style={{ width: 'auto', padding: '0 7px', fontSize: 11, fontWeight: 600 }}
-              >
-                Text Styles
-              </button>
-            </div>
-
-            <div className={styles.pillDivider} aria-hidden="true" />
-
             {/* 9. Commit & Cancel Actions (Photoshop Style) */}
             {(onCommitText || onCancelText) && (
               <>

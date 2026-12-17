@@ -490,9 +490,61 @@
     flex-shrink: 0;
   }
 
-  .mobilePanelBtnActive {
-    background: var(--ed-accent, #7c3aed);
-    border-color: transparent;
+  .mobileBottomToolbar {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    width: 100%;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+    background: var(--ed-bg-header, #111324);
+    border-top: 1px solid var(--ed-border, #2c304b);
+    box-sizing: border-box;
+  }
+
+  .mobileBottomBtn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 48px;
+    padding: 3px 2px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ed-text-secondary, #9ea4c2);
+    font-size: 10px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: color 0.14s ease, background-color 0.14s ease;
+  }
+
+  .mobileBottomBtnActive {
     color: #ffffff;
+    background: rgba(135, 59, 250, 0.24);
+  }
+}
+
+.mobileBottomToolbar {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .statusBar {
+    height: auto;
+    min-height: 56px;
+    padding: 0;
+    border-top: none;
+    background: transparent;
+    z-index: 2300;
+  }
+
+  .leftStats,
+  .rightControls {
+    display: none !important;
+  }
+
+  .mobileBottomToolbar {
+    display: grid;
   }
 }

@@ -1,0 +1,131 @@
+.channelsPanel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+  padding: 8px;
+  gap: 8px;
+  box-sizing: border-box;
+  color: var(--ed-text-primary, #f5f6ff);
+}
+
+.emptyState {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 16px;
+  text-align: center;
+  font-size: 0.76rem;
+  color: var(--ed-text-secondary, #8f95b2);
+}
+
+.metaBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--ed-bg-header, #111324);
+  border: 1px solid var(--ed-border, #2c304b);
+  font-size: 0.7rem;
+  font-family: 'IBM Plex Mono', monospace;
+  color: var(--ed-text-secondary, #a9adc5);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.channelRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.channelRow:hover {
+  background: var(--ed-bg-hover, #242942);
+}
+
+.channelRowActive {
+  background: rgba(135, 59, 250, 0.15);
+  border-color: rgba(135, 59, 250, 0.45);
+}
+
+.eyeBtn {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--ed-text-secondary, #cbd5e1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.eyeBtn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.eyeBtnOff {
+  color: var(--ed-text-muted, #64748b);
+  opacity: 0.65;
+}
+
+.swatch {
+  width: 22px;
+  height: 16px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  flex-shrink: 0;
+}
+
+.swatchRgb {
+  background: linear-gradient(135deg, #ef4444 0%, #22c55e 50%, #3b82f6 100%);
+}
+
+.swatchRed {
+  background: linear-gradient(135deg, #7f1d1d, #ef4444);
+}
+
+.swatchGreen {
+  background: linear-gradient(135deg, #14532d, #22c55e);
+}
+
+.swatchBlue {
+  background: linear-gradient(135deg, #1e3a8a, #3b82f6);
+}
+
+.swatchAlpha {
+  background:
+    linear-gradient(45deg, #475569 25%, transparent 25%),
+    linear-gradient(-45deg, #475569 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #475569 75%),
+    linear-gradient(-45deg, transparent 75%, #475569 75%);
+  background-size: 8px 8px;
+  background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+}
+
+.channelName {
+  flex: 1;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.shortcut {
+  font-size: 0.68rem;
+  font-family: 'IBM Plex Mono', monospace;
+  color: var(--ed-text-muted, #777f9e);
+}

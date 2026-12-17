@@ -626,10 +626,90 @@
   background: var(--ed-bg-hover, #3f3f46);
 }
 
+.mobileIconBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.mobileIconBtnActive {
+  background: rgba(135, 59, 250, 0.28);
+  border-color: rgba(168, 85, 247, 0.65);
+  color: #ffffff;
+}
+
+.mobileDocChip {
+  display: none;
+}
+
+.mobileCloudWrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (max-width: 767px) {
+  .brandLogoWrap {
+    flex: 0 0 auto !important;
+  }
+
+  .brandMainText {
+    display: none;
+  }
+
+  .mobileDocChip {
+    display: inline-block;
+    max-width: 112px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 3px 8px;
+    margin-left: 4px;
+    border-radius: 6px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    background: rgba(255, 255, 255, 0.04);
+    color: #e2e8f0;
+    font-size: 0.74rem;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+  }
+}
+
 /* ============================================================================
-   MOBILE WORKSPACE HEADER (<= 768px) — Desktop unchanged
+   TABLET COMPACT HEADER (768px - 1023px)
    ============================================================================ */
-@media (max-width: 768px) {
+@media (min-width: 768px) and (max-width: 1023px) {
+  .menuBar {
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .menusTrack {
+    overflow-x: auto;
+    overflow-y: hidden;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .menusTrack::-webkit-scrollbar {
+    display: none;
+  }
+
+  .menuButton {
+    padding: 0 6px;
+    font-size: 0.74rem;
+    white-space: nowrap;
+  }
+
+  .rightSection {
+    gap: 2px;
+  }
+}
+
+/* ============================================================================
+   MOBILE WORKSPACE HEADER (< 768px) — Desktop unchanged
+   ============================================================================ */
+@media (max-width: 767px) {
   .menuBar {
     height: 46px;
     min-height: 46px;

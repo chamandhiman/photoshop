@@ -1,11 +1,12 @@
 .shell {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   background:
     radial-gradient(620px 360px at 84% 12%, rgba(139, 92, 246, 0.14) 0%, transparent 72%),
     linear-gradient(180deg, #0b0c1c 0%, #090a16 100%);
   color: #f8fafc;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  overflow-x: hidden;
 }
 
 .sidebar {
@@ -19,13 +20,16 @@
   padding: 1.25rem 0.9rem;
   position: sticky;
   top: 0;
-  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  transition: width 0.2s ease, padding 0.2s ease;
 }
 
 .sidebarHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.5rem;
   padding: 0 0.35rem 1.25rem;
   border-bottom: 1px solid rgba(148, 163, 184, 0.12);
 }
@@ -34,6 +38,11 @@
   display: flex;
   align-items: center;
   gap: 0.65rem;
+  min-width: 0;
+}
+
+.brandText {
+  min-width: 0;
 }
 
 .brandIcon {
@@ -46,6 +55,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .brandTitle {
@@ -59,12 +69,18 @@
   color: #94a3b8;
 }
 
-.mobileCloseBtn {
+.tabletExpandBtn {
   display: none;
-  background: transparent;
-  border: 0;
-  color: #94a3b8;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid rgba(139, 92, 246, 0.3);
+  background: rgba(139, 92, 246, 0.12);
+  color: #c4b5fd;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .nav {
@@ -73,6 +89,7 @@
   flex-direction: column;
   gap: 0.3rem;
   padding: 1rem 0;
+  overflow-y: auto;
 }
 
 .navItem {
@@ -161,6 +178,7 @@
 
 .userMeta {
   min-width: 0;
+  flex: 1;
 }
 
 .userEmail {
@@ -185,12 +203,13 @@
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  padding: 0.5rem 0.75rem;
+  padding: 0.55rem 0.75rem;
+  min-height: 40px;
   border-radius: 9px;
   border: 1px solid rgba(148, 163, 184, 0.22);
   background: rgba(15, 23, 42, 0.65);
   color: #e2e8f0;
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -207,67 +226,247 @@
   flex-direction: column;
 }
 
-.mobileBar {
-  display: none;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.75rem 1rem;
-  background: rgba(15, 18, 34, 0.94);
-  border-bottom: 1px solid rgba(139, 92, 246, 0.2);
-}
-
-.mobileMenuBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.4rem 0.7rem;
-  border-radius: 8px;
-  border: 1px solid rgba(139, 92, 246, 0.35);
-  background: rgba(139, 92, 246, 0.14);
-  color: #e9d5ff;
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-
-.mobileBrand {
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: #cbd5e1;
-}
-
 .mainContent {
   flex: 1;
   min-width: 0;
 }
 
-.backdrop {
+.tabletBackdrop {
   display: none;
 }
 
-@media (max-width: 900px) {
+.bottomNav {
+  display: none;
+}
+
+.moreBackdrop {
+  display: none;
+}
+
+/* ============================================================================
+   TABLET LAYOUT (768px - 1023px): Collapsible Icon Rail + Expandable Menu
+   ============================================================================ */
+@media (min-width: 768px) and (max-width: 1023px) {
   .sidebar {
+    width: 68px;
+    padding: 1rem 0.5rem;
+    align-items: center;
+    z-index: 950;
+  }
+
+  .sidebarHeader {
+    flex-direction: column;
+    align-items: center;
+    padding: 0 0 0.85rem;
+    width: 100%;
+  }
+
+  .brandText,
+  .navLabel,
+  .soonTag,
+  .userMeta,
+  .logoutLabel,
+  .footerStatusWrap {
+    display: none;
+  }
+
+  .tabletExpandBtn {
+    display: inline-flex;
+  }
+
+  .nav {
+    width: 100%;
+    align-items: center;
+  }
+
+  .navItem,
+  .navItemDisabled {
+    width: 44px;
+    height: 42px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .navDivider {
+    width: 70%;
+  }
+
+  .sidebarFooter {
+    width: 100%;
+    align-items: center;
+  }
+
+  .logoutBtn {
+    width: 42px;
+    height: 40px;
+    padding: 0;
+  }
+
+  /* Expanded state on tablet */
+  .sidebarTabletExpanded {
     position: fixed;
     left: 0;
     top: 0;
-    z-index: 950;
-    transform: translateX(-100%);
-    transition: transform 0.2s ease;
+    width: 248px;
+    padding: 1.25rem 0.9rem;
+    align-items: stretch;
+    box-shadow: 12px 0 36px rgba(2, 6, 23, 0.72);
   }
 
-  .sidebarOpen {
-    transform: translateX(0);
+  .sidebarTabletExpanded .sidebarHeader {
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 0 0.35rem 1.25rem;
   }
 
-  .mobileCloseBtn,
-  .mobileBar {
-    display: flex;
+  .sidebarTabletExpanded .brandText,
+  .sidebarTabletExpanded .navLabel,
+  .sidebarTabletExpanded .soonTag,
+  .sidebarTabletExpanded .userMeta,
+  .sidebarTabletExpanded .logoutLabel,
+  .sidebarTabletExpanded .footerStatusWrap {
+    display: block;
   }
 
-  .backdrop {
+  .sidebarTabletExpanded .navItem,
+  .sidebarTabletExpanded .navItemDisabled {
+    width: auto;
+    height: auto;
+    padding: 0.6rem 0.75rem;
+    justify-content: flex-start;
+  }
+
+  .sidebarTabletExpanded .logoutBtn {
+    width: 100%;
+    padding: 0.55rem 0.75rem;
+  }
+
+  .tabletBackdrop {
     display: block;
     position: fixed;
     inset: 0;
-    background: rgba(2, 6, 23, 0.65);
+    background: rgba(2, 6, 23, 0.6);
     z-index: 940;
+  }
+}
+
+/* ============================================================================
+   MOBILE LAYOUT (< 768px): Fixed Bottom Navigation + More Bottom Sheet
+   ============================================================================ */
+@media (max-width: 767px) {
+  .sidebar {
+    display: none;
+  }
+
+  .bottomNav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 960;
+    background: rgba(15, 18, 34, 0.97);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid rgba(139, 92, 246, 0.24);
+    padding: 0.3rem 0.25rem calc(0.35rem + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -8px 28px rgba(2, 6, 23, 0.55);
+  }
+
+  .bottomNavItem {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    min-height: 48px;
+    padding: 0.25rem 0.15rem;
+    border-radius: 10px;
+    border: 0;
+    background: transparent;
+    color: #94a3b8;
+    text-decoration: none;
+    font-size: 0.68rem;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    transition: color 0.15s ease, background 0.15s ease;
+  }
+
+  .bottomNavItemActive {
+    color: #e9d5ff;
+    background: rgba(139, 92, 246, 0.18);
+    font-weight: 600;
+  }
+
+  .moreBackdrop {
+    display: flex;
+    align-items: flex-end;
+    position: fixed;
+    inset: 0;
+    z-index: 980;
+    background: rgba(2, 6, 23, 0.68);
+  }
+
+  .moreSheet {
+    width: 100%;
+    background: #0f1222;
+    border-top: 1px solid rgba(139, 92, 246, 0.32);
+    border-radius: 18px 18px 0 0;
+    padding: 1rem 1rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    box-shadow: 0 -14px 36px rgba(0, 0, 0, 0.6);
+  }
+
+  .moreHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .moreCloseBtn {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    background: rgba(15, 23, 42, 0.65);
+    color: #cbd5e1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .moreUserBox {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.7rem 0.75rem;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid rgba(139, 92, 246, 0.2);
+  }
+
+  .moreActions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .moreActionLink {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.72rem 0.8rem;
+    border-radius: 10px;
+    border: 1px solid rgba(139, 92, 246, 0.22);
+    background: rgba(139, 92, 246, 0.1);
+    color: #e9d5ff;
+    text-decoration: none;
+    font-size: 0.86rem;
+    font-weight: 600;
   }
 }

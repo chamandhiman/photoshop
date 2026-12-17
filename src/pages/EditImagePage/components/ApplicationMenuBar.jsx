@@ -57,6 +57,7 @@ import {
   Mail,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
+import CloudStatusBadge from '@/components/common/CloudStatusBadge';
 import { ROUTES } from '@/routes/paths';
 import { InfoModal } from '@/components/info/InfoModal';
 import { INFO_MENU_ITEMS } from '@/components/info/infoPagesContent';
@@ -163,6 +164,9 @@ export function ApplicationMenuBar({
   onCropToDocumentBounds,
   onOpenAdjustment,
   onShowImageInfo,
+  activeDocumentName = 'Untitled Document',
+  isLayersOpen = false,
+  onToggleLayers,
   onDuplicateDocument,
   onFlattenImage,
   onOpenShortcutsModal,
@@ -388,6 +392,17 @@ export function ApplicationMenuBar({
           </span>
           <span className={styles.brandMainText}>Photoshop Studio</span>
         </Link>
+        {hasImage && (
+          <button
+            type="button"
+            className={styles.mobileDocChip}
+            onClick={onShowImageInfo}
+            title={activeDocumentName}
+            data-testid="mobile-header-doc-name"
+          >
+            {activeDocumentName}
+          </button>
+        )}
 
         {/* 3. Vertical Separator */}
         <div className={styles.vSeparator} aria-hidden="true" />
@@ -1931,18 +1946,44 @@ export function ApplicationMenuBar({
         )}
       </div>
 
-      {/* MOBILE-ONLY RIGHT CONTROLS: Dedicated New Document (+) & Three-Dot (⋮) Workspace Menu */}
+      {/* MOBILE-ONLY RIGHT CONTROLS: Undo, Redo, Cloud Status & More (⋮) Menu */}
       <div className={styles.mobileRightControls}>
-        {onNewBlankCanvas && (
+        <button
+          type="button"
+          className={styles.mobileIconBtn}
+          disabled={!hasImage || !canUndo}
+          onClick={onUndo}
+          title="Undo"
+          aria-label="Undo"
+          data-testid="mobile-undo-btn"
+        >
+          <Undo2 size={17} />
+        </button>
+        <button
+          type="button"
+          className={styles.mobileIconBtn}
+          disabled={!hasImage || !canRedo}
+          onClick={onRedo}
+          title="Redo"
+          aria-label="Redo"
+          data-testid="mobile-redo-btn"
+        >
+          <Redo2 size={17} />
+        </button>
+        <div className={styles.mobileCloudWrap}>
+          <CloudStatusBadge compact />
+        </div>
+        {hasImage && onToggleLayers && (
           <button
             type="button"
-            className={styles.mobileIconBtn}
-            onClick={onNewBlankCanvas}
-            title="New Document"
-            aria-label="New Document"
-            data-testid="mobile-new-doc-btn"
+            className={`${styles.mobileIconBtn} ${isLayersOpen ? styles.mobileIconBtnActive : ''}`}
+            onClick={onToggleLayers}
+            title="Layers"
+            aria-label="Layers"
+            aria-pressed={isLayersOpen}
+            data-testid="mobile-layers-btn"
           >
-            <Plus size={18} />
+            <Layers size={17} />
           </button>
         )}
         <button
@@ -1952,8 +1993,8 @@ export function ApplicationMenuBar({
             setMobileMenuOpen(false);
             setMobileWorkspaceOpen((p) => !p);
           }}
-          title="Workspace Controls"
-          aria-label="Workspace Controls"
+          title="More Options"
+          aria-label="More Options"
           aria-expanded={mobileWorkspaceOpen}
           data-testid="mobile-workspace-menu-btn"
         >

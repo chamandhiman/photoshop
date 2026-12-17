@@ -20,6 +20,7 @@ import { isExternalFileDrag, extractFilesFromEvent } from '@/utils/dragDropHelpe
 import heroIllustration from '@/assets/images/photoshop-hero-illustration.png';
 import { NewProjectModal } from './NewProjectModal';
 import { TemplatesModal } from './TemplatesModal';
+import { MobileImagePickerSheet } from '../MobileEditorPanel';
 import { TemplatePreviewThumb, getTemplateThumbBackgroundStyle } from './TemplatePreviewThumb';
 import { EDITABLE_TEMPLATES, TEMPLATE_CATEGORIES } from '../../utils/editableTemplates';
 import { useAuth } from '@/auth/AuthContext';
@@ -86,8 +87,16 @@ export function WelcomeScreen({
   );
   const [customPresetConfig, setCustomPresetConfig] = useState(null);
   const [localDragOver, setLocalDragOver] = useState(false);
+  const [mobileNavTab, setMobileNavTab] = useState('templates');
+  const [isMobileUploadPickerOpen, setIsMobileUploadPickerOpen] = useState(false);
 
   const fileInputRef = useRef(null);
+  const templatesSectionRef = useRef(null);
+
+  const scrollToTemplates = () => {
+    setMobileNavTab('templates');
+    templatesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const triggerOpenFile = () => {
     if (onOpenFile) onOpenFile();
@@ -157,7 +166,34 @@ export function WelcomeScreen({
       }}
     >
       <div className={styles.welcomeContent}>
-        {/* TOP: Hero Section */}
+        {/* MOBILE ONLY (< 768px): Prominent Side-by-Side Add New & Upload Image Actions */}
+        <div className={styles.mobileHeroActions} data-testid="mobile-home-actions">
+          <button
+            type="button"
+            className={styles.mobileAddNewBtn}
+            onClick={() => {
+              setMobileNavTab('add');
+              setCustomPresetConfig(null);
+              setIsNewProjectOpen(true);
+            }}
+            data-testid="mobile-home-add-new-btn"
+          >
+            <Plus size={18} strokeWidth={2.4} aria-hidden="true" />
+            <span>Add New</span>
+          </button>
+
+          <button
+            type="button"
+            className={styles.mobileTemplatesBtn}
+            onClick={() => setIsMobileUploadPickerOpen(true)}
+            data-testid="mobile-home-upload-btn"
+          >
+            <UploadCloud size={17} strokeWidth={2} aria-hidden="true" />
+            <span>Upload Image</span>
+          </button>
+        </div>
+
+        {/* TOP: Hero Section (Desktop & Tablet) */}
         <section className={styles.heroSection} aria-label="Photoshop Studio welcome">
           <div className={styles.heroTextCol}>
             <h1 className={styles.heroHeading}>
@@ -250,12 +286,20 @@ export function WelcomeScreen({
         />
 
         {/* TEMPLATES: Start with an Editable Template */}
-        <section className={styles.templatesSection} aria-label="Start with a Template" data-testid="welcome-templates-section">
+        <section
+          ref={templatesSectionRef}
+          className={styles.templatesSection}
+          aria-label="Start with a Template"
+          data-testid="welcome-templates-section"
+        >
           <div className={styles.presetsHeaderRow}>
             <div className={styles.templatesTitleBlock}>
               <div className={styles.presetsTitleGroup}>
                 <Layers size={15} className={styles.presetsHeaderIcon} aria-hidden="true" />
-                <span className={styles.presetsSectionLabel}>Start with a Template</span>
+                <span className={styles.presetsSectionLabel}>
+                  <span className={styles.desktopLabelOnly}>Start with a Template</span>
+                  <span className={styles.mobileLabelOnly}>Templates</span>
+                </span>
               </div>
               <p className={styles.templatesSubtext}>
                 Choose from professional, fully editable templates. Customize text, images, colors and more.
@@ -272,7 +316,8 @@ export function WelcomeScreen({
               data-testid="see-all-templates-btn"
             >
               <LayoutGrid size={14} aria-hidden="true" />
-              <span>See All Templates</span>
+              <span className={styles.desktopLabelOnly}>See All Templates</span>
+              <span className={styles.mobileLabelOnly}>View All</span>
               <ArrowRight size={14} aria-hidden="true" />
             </button>
           </div>
@@ -319,6 +364,7 @@ export function WelcomeScreen({
                     <img
                       src={tpl.thumbnailUrl}
                       alt={tpl.name}
+                      loading="lazy"
                       className={styles.templateThumbSvg}
                       style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                     />
@@ -337,13 +383,57 @@ export function WelcomeScreen({
                 </div>
                 <div className={styles.templateCardMeta}>
                   <span className={styles.templateCardTitle}>{tpl.name}</span>
-                  <span className={styles.templateCardSub}>{tpl.category} • {tpl.layers.length + 1} layers</span>
+                  <span className={styles.templateCardSub}>
+                    {tpl.width} × {tpl.height} px · {tpl.category}
+                  </span>
                 </div>
               </button>
             ))}
           </div>
         </section>
       </div>
+
+      {/* Mobile Fixed Bottom Navigation (< 768px): Templates | Add New */}
+      <nav
+        className={styles.mobileBottomNav}
+        aria-label="Mobile Homepage Navigation"
+        data-testid="mobile-home-bottom-nav"
+      >
+        <button
+          type="button"
+          className={`${styles.mobileBottomNavItem} ${mobileNavTab === 'templates' ? styles.mobileBottomNavItemActive : ''}`}
+          onClick={scrollToTemplates}
+          data-testid="mobile-home-nav-templates"
+        >
+          <LayoutGrid size={20} />
+          <span>Templates</span>
+        </button>
+        <button
+          type="button"
+          className={`${styles.mobileBottomNavItem} ${isNewProjectOpen || mobileNavTab === 'add' ? styles.mobileBottomNavItemActive : ''}`}
+          onClick={() => {
+            setMobileNavTab('add');
+            setCustomPresetConfig(null);
+            setIsNewProjectOpen(true);
+          }}
+          data-testid="mobile-home-nav-add-new"
+        >
+          <Plus size={20} />
+          <span>Add New</span>
+        </button>
+      </nav>
+
+      {/* Mobile Native Image Picker Sheet (Gallery + Camera) */}
+      <MobileImagePickerSheet
+        isOpen={isMobileUploadPickerOpen}
+        title="Upload Image"
+        accept=".psd,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,image/gif,image/bmp,image/svg+xml,image/avif,image/x-icon,.jpg,.jpeg,.png,.webp,.gif,.bmp,.svg,.avif,.ico"
+        multiple
+        onClose={() => setIsMobileUploadPickerOpen(false)}
+        onPickFiles={(files) => {
+          onLoadFiles?.(files);
+        }}
+      />
 
       {/* Existing New Project Dialog */}
       <NewProjectModal

@@ -167,7 +167,7 @@ export function AdminCategoriesPage() {
       )}
 
       <section className={styles.card}>
-        <div className={styles.tableWrap}>
+        <div className={styles.desktopTableWrap}>
           <table className={styles.table}>
             <thead>
               <tr>
@@ -241,6 +241,58 @@ export function AdminCategoriesPage() {
               )}
             </tbody>
           </table>
+        </div>
+
+        <div className={styles.mobileCardList} data-testid="mobile-categories-list">
+          {loading ? (
+            <div className={styles.emptyCell}>Loading categories...</div>
+          ) : categories.length === 0 ? (
+            <div className={styles.emptyCell}>No categories found.</div>
+          ) : (
+            categories.map((cat) => {
+              const totalCount =
+                Number(cat.customTemplateCount || 0) + Number(builtInCounts[cat.name] || 0);
+              return (
+                <div key={cat.id} className={styles.mobileCardItem}>
+                  <div className={styles.mobileCardTop}>
+                    <strong>
+                      #{cat.displayOrder} {cat.name}
+                    </strong>
+                    <span className={cat.active ? styles.pillPublished : styles.pillMuted}>
+                      {cat.active ? 'Active' : 'Inactive'}
+                    </span>
+                  </div>
+                  <div className={styles.mobileCardMeta}>
+                    {cat.description || 'No description'} · {totalCount} templates
+                  </div>
+                  <div className={styles.mobileCardTop}>
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      onClick={() => openEdit(cat)}
+                      aria-label={`Edit ${cat.name}`}
+                    >
+                      <Pencil size={13} />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      onClick={() => {
+                        setDeleteTarget(cat);
+                        const fallback = categories.find((c) => c.id !== cat.id)?.name || 'More';
+                        setReassignTo(cat.customTemplateCount > 0 ? fallback : '');
+                      }}
+                      aria-label={`Delete ${cat.name}`}
+                    >
+                      <Trash2 size={13} />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </section>
 

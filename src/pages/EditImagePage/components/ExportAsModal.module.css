@@ -1,5 +1,231 @@
 .exportCard {
-  max-width: 440px;
+  max-width: 780px;
+}
+
+.exportForm {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.exportSplitBody {
+  display: grid;
+  grid-template-columns: minmax(260px, 1.05fr) minmax(260px, 1fr);
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* Left Side – Image Preview */
+.previewPane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--ed-modal-section, #191b2d);
+  border-right: 1px solid var(--ed-modal-border, #303452);
+  min-width: 0;
+  min-height: 0;
+}
+
+.previewHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.previewTitle {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ed-modal-text, #f5f5ff);
+}
+
+.previewDimsBadge {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  background: var(--ed-modal-input, #17192b);
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+
+.previewViewport {
+  position: relative;
+  flex: 1;
+  min-height: 230px;
+  max-height: 310px;
+  border-radius: 9px;
+  border: 1px solid var(--ed-modal-border, #303452);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: 12px;
+  box-sizing: border-box;
+}
+
+.previewCheckerboard {
+  background-color: #202236;
+  background-image:
+    linear-gradient(45deg, #2d304b 25%, transparent 25%),
+    linear-gradient(-45deg, #2d304b 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #2d304b 75%),
+    linear-gradient(-45deg, transparent 75%, #2d304b 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.previewSolidBg {
+  background-color: #131424;
+}
+
+.previewImgFit {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  user-select: none;
+}
+
+.previewImgZoomed {
+  display: block;
+  max-width: none;
+  max-height: none;
+  flex-shrink: 0;
+  margin: auto;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  user-select: none;
+}
+
+.previewFallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--ed-modal-text-muted, #777f9e);
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.previewLoadingOverlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(19, 20, 36, 0.72);
+  backdrop-filter: blur(2px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.previewToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.zoomControlGroup {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  background: var(--ed-modal-input, #17192b);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.zoomBtn,
+.zoomFitBtn {
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.zoomBtn {
+  width: 28px;
+}
+
+.zoomFitBtn {
+  min-width: 52px;
+  padding: 0 8px;
+  border-left: 1px solid var(--ed-modal-input-border, #363954);
+  border-right: 1px solid var(--ed-modal-input-border, #363954);
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+.zoomBtn:hover,
+.zoomFitBtn:hover {
+  background: var(--ed-modal-hover, #292b47);
+  color: var(--ed-modal-text, #f5f5ff);
+}
+
+.zoomFitBtnActive {
+  color: #c084fc;
+}
+
+.checkerToggleBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--ed-modal-input-border, #363954);
+  background: var(--ed-modal-input, #17192b);
+  color: var(--ed-modal-text-muted, #777f9e);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.checkerToggleBtn:hover {
+  background: var(--ed-modal-hover, #292b47);
+  color: var(--ed-modal-text, #f5f5ff);
+}
+
+.checkerToggleBtnActive {
+  border-color: var(--ed-modal-accent, #873bfa);
+  background: rgba(135, 59, 250, 0.16);
+  color: #f5f5ff;
+}
+
+/* Right Side – Export Settings */
+.settingsPane {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 18px;
+  gap: 14px;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.settingsFields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .selectWrapper {
@@ -59,6 +285,35 @@
   font-weight: 600;
 }
 
+.settingsBottom {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ed-modal-border, #303452);
+}
+
+.metaSummaryRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: var(--ed-modal-text-secondary, #a9adc5);
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+.metaDivider {
+  color: var(--ed-modal-text-muted, #777f9e);
+}
+
+.actionsRow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .spinnerIcon {
   animation: spin 0.8s linear infinite;
 }
@@ -69,5 +324,47 @@
   }
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* Tablet */
+@media (max-width: 820px) {
+  .exportCard {
+    max-width: 660px;
+  }
+
+  .exportSplitBody {
+    grid-template-columns: minmax(210px, 0.95fr) minmax(240px, 1fr);
+  }
+
+  .previewPane {
+    padding: 12px;
+  }
+
+  .previewViewport {
+    min-height: 190px;
+    max-height: 250px;
+  }
+
+  .settingsPane {
+    padding: 12px 14px;
+  }
+}
+
+/* Mobile */
+@media (max-width: 640px) {
+  .exportSplitBody {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+
+  .previewPane {
+    border-right: none;
+    border-bottom: 1px solid var(--ed-modal-border, #303452);
+  }
+
+  .previewViewport {
+    min-height: 180px;
+    max-height: 220px;
   }
 }
