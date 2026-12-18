@@ -66,6 +66,103 @@ export function cloneLayerData(layer, newId = null, existingLayers = []) {
   return cloned;
 }
 
+/**
+ * Duplicates a layer or group (including all nested descendants) immediately above
+ * the original in a bottom-to-top layer stack, assigning collision-free IDs and
+ * remapping internal parentId / groupId / clipping references.
+ */
+export function duplicateLayerHierarchy(layers = [], targetId, options = {}) {
+  if (!Array.isArray(layers) || !targetId) return null;
+  const target = layers.find((l) => l && l.id === targetId);
+  if (!target) return null;
+
+  const {
+    offsetX = 24,
+    offsetY = 24,
+    generateName = null,
+  } = options;
+
+  const isGroup = Boolean(target.type === 'group' || target.isGroup);
+  const cloneIds = new Set([target.id]);
+
+  if (isGroup) {
+    const queue = [target.id];
+    while (queue.length > 0) {
+      const curId = queue.shift();
+      for (const item of layers) {
+        if (!item) continue;
+        if (item.parentId === curId || (!item.parentId && item.groupId === curId)) {
+          if (!cloneIds.has(item.id)) {
+            cloneIds.add(item.id);
+            if (item.type === 'group' || item.isGroup) {
+              queue.push(item.id);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  let maxIdx = -1;
+  const itemsToClone = [];
+  for (let i = 0; i < layers.length; i++) {
+    const item = layers[i];
+    if (item && cloneIds.has(item.id)) {
+      maxIdx = i;
+      itemsToClone.push(item);
+    }
+  }
+  if (itemsToClone.length === 0 || maxIdx === -1) return null;
+
+  const runningLayers = [...layers];
+  const idMap = new Map();
+  for (const item of itemsToClone) {
+    const newId = createUniqueLayerId(item.type || 'layer', runningLayers);
+    idMap.set(item.id, newId);
+    runningLayers.push({ id: newId });
+  }
+
+  const topDuplicateName = generateName
+    ? generateName(target.name || 'Layer', layers)
+    : `${target.name || 'Layer'} Copy`;
+
+  const clonedItems = itemsToClone.map((item) => {
+    const cloned = JSON.parse(JSON.stringify(item));
+    cloned.id = idMap.get(item.id);
+    if (item.id === target.id) {
+      cloned.name = topDuplicateName;
+    }
+    cloned.isBackground = false;
+    cloned.x = Math.round((item.x || 0) + offsetX);
+    cloned.y = Math.round((item.y || 0) + offsetY);
+
+    if (item.parentId && idMap.has(item.parentId)) {
+      cloned.parentId = idMap.get(item.parentId);
+    }
+    if (item.groupId && idMap.has(item.groupId)) {
+      cloned.groupId = idMap.get(item.groupId);
+    }
+    if (item.textClipTargetId && idMap.has(item.textClipTargetId)) {
+      cloned.textClipTargetId = idMap.get(item.textClipTargetId);
+    }
+    if (item.clipTargetId && idMap.has(item.clipTargetId)) {
+      cloned.clipTargetId = idMap.get(item.clipTargetId);
+    }
+
+    return cloned;
+  });
+
+  const nextLayers = [...layers];
+  nextLayers.splice(maxIdx + 1, 0, ...clonedItems);
+
+  return {
+    nextLayers,
+    duplicatedTopId: idMap.get(target.id),
+    duplicatedIds: clonedItems.map((c) => c.id),
+    idMap,
+  };
+}
+
 let canvasObjectIdSeq = 0;
 const canvasObjectIdMap = new WeakMap();
 const longStringHashCache = new Map();

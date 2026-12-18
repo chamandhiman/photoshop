@@ -324,31 +324,50 @@ export async function applyFilter(sourceDataUrl, filterType, paramVal) {
 
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (/^https?:\/\//i.test(sourceDataUrl)) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
-      const w = img.naturalWidth || img.width;
-      const h = img.naturalHeight || img.height;
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0);
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          resolve(sourceDataUrl);
+          return;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(sourceDataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0);
 
-      const val = Number(paramVal);
+        const val = Number(paramVal);
 
-      if (['gaussian', 'motion', 'radial', 'box'].includes(filterType)) {
-        applyBlur(ctx, w, h, val, filterType);
-      } else if (['sharpen', 'unsharp'].includes(filterType)) {
-        applySharpen(ctx, w, h, val, filterType);
-      } else if (['noise', 'grain', 'pixelate'].includes(filterType)) {
-        applyNoise(ctx, w, h, val, filterType);
-      } else if (['emboss', 'find-edges', 'solarize', 'posterize'].includes(filterType)) {
-        applyStylize(ctx, w, h, filterType, val);
-      } else if (['brightness', 'contrast', 'grayscale', 'sepia', 'invert', 'exposure', 'threshold', 'hue', 'saturation', 'levels'].includes(filterType)) {
-        applyAdjustments(ctx, w, h, filterType, val);
+        if (['gaussian', 'motion', 'radial', 'box'].includes(filterType)) {
+          applyBlur(ctx, w, h, val, filterType);
+        } else if (['sharpen', 'unsharp'].includes(filterType)) {
+          applySharpen(ctx, w, h, val, filterType);
+        } else if (['noise', 'grain', 'pixelate'].includes(filterType)) {
+          applyNoise(ctx, w, h, val, filterType);
+        } else if (['emboss', 'find-edges', 'solarize', 'posterize'].includes(filterType)) {
+          applyStylize(ctx, w, h, filterType, val);
+        } else if (['brightness', 'contrast', 'grayscale', 'sepia', 'invert', 'exposure', 'threshold', 'hue', 'saturation', 'levels'].includes(filterType)) {
+          applyAdjustments(ctx, w, h, filterType, val);
+        }
+
+        const outUrl = canvas.toDataURL('image/png');
+        if (!outUrl || outUrl === 'data:,' || !outUrl.startsWith('data:image/')) {
+          resolve(sourceDataUrl);
+          return;
+        }
+        resolve(outUrl);
+      } catch {
+        resolve(sourceDataUrl);
       }
-
-      resolve(canvas.toDataURL('image/png'));
     };
     img.onerror = () => resolve(sourceDataUrl);
     img.src = sourceDataUrl;

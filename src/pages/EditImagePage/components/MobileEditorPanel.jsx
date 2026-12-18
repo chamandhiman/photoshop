@@ -40,6 +40,18 @@ import {
   Triangle,
   Star,
   Hexagon,
+  SlidersHorizontal,
+  Sparkles,
+  Aperture,
+  Layers,
+  AlignCenterHorizontal,
+  Columns3,
+  Maximize2,
+  Ruler,
+  Grid3x3,
+  LayoutGrid,
+  FolderPlus,
+  FolderMinus,
 } from 'lucide-react';
 import { SearchableFontSelect } from './SearchableFontSelect';
 import { NumericInput } from './NumericInput';
@@ -47,12 +59,12 @@ import { applyFilter } from '../utils/filterUtils';
 import styles from './MobileEditorPanel.module.css';
 
 const ESSENTIAL_TOOLS = [
-  { id: 'marquee-rect', label: 'Select', icon: SquareDashed },
   { id: 'move', label: 'Move', icon: MousePointer },
   { id: 'brush', label: 'Brush', icon: Paintbrush },
-  { id: 'pencil', label: 'Pencil', icon: Pencil },
   { id: 'rect', label: 'Shapes', icon: Shapes },
   { id: 'text', label: 'Text', icon: Type },
+  { id: 'marquee-rect', label: 'Select', icon: SquareDashed },
+  { id: 'pencil', label: 'Pencil', icon: Pencil },
 ];
 
 const MORE_TOOLS = [
@@ -104,14 +116,144 @@ const FILTER_PRESETS = [
   { id: 'posterize', label: 'Posterize', type: 'posterize', defaultVal: 50, min: 1, max: 100 },
 ];
 
-export function MobileTopToolsBar({ activeTool = 'move', onSelectTool }) {
+export function MobileTopToolsBar({
+  activeTool = 'move',
+  onSelectTool,
+  onSelectMobileBottomCategory,
+  onOpenMobilePanel,
+  onEnterRotateMode,
+  onFlipH,
+  onAlignLayers,
+  onDistributeLayers,
+  onOpenCanvasModal,
+  showRulers = false,
+  onToggleRulers,
+  showGuides = false,
+  onToggleGuides,
+}) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const wrapRef = useRef(null);
   const isShapeActive = ['rect', 'rounded-rect', 'circle', 'ellipse', 'triangle', 'star', 'polygon', 'line', 'arrow', 'custom-shape'].includes(activeTool);
   const isSelectActive = ['marquee-rect', 'marquee-ellipse', 'lasso', 'polygonal-lasso', 'magic-wand', 'quick-select'].includes(activeTool);
   const isPencilActive = ['pencil', 'pencil-solid-line', 'pencil-dotted-line', 'pencil-dashed-line'].includes(activeTool);
 
+  useEffect(() => {
+    if (!moreOpen) return undefined;
+    const handleOutside = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setMoreOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutside, true);
+    return () => document.removeEventListener('pointerdown', handleOutside, true);
+  }, [moreOpen]);
+
+  const MORE_GRID_ITEMS = [
+    {
+      id: 'image',
+      label: 'Image',
+      icon: ImageIcon,
+      onRun: () => onSelectMobileBottomCategory?.('image'),
+    },
+    {
+      id: 'adjust',
+      label: 'Adjust',
+      icon: SlidersHorizontal,
+      onRun: () => onSelectMobileBottomCategory?.('adjust'),
+    },
+    {
+      id: 'effects',
+      label: 'Effects',
+      icon: Sparkles,
+      onRun: () => onSelectMobileBottomCategory?.('effects'),
+    },
+    {
+      id: 'filters',
+      label: 'Filters',
+      icon: Aperture,
+      onRun: () => onSelectMobileBottomCategory?.('filters'),
+    },
+    {
+      id: 'resize',
+      label: 'Resize',
+      icon: Scaling,
+      onRun: () => onSelectMobileBottomCategory?.('resize'),
+    },
+    {
+      id: 'crop',
+      label: 'Crop',
+      icon: Crop,
+      active: activeTool === 'crop',
+      onRun: () => onSelectTool?.('crop'),
+    },
+    {
+      id: 'rotate',
+      label: 'Rotate',
+      icon: RotateCw,
+      onRun: () => onEnterRotateMode?.(),
+    },
+    {
+      id: 'flip',
+      label: 'Flip',
+      icon: FlipHorizontal2,
+      onRun: () => onFlipH?.(),
+    },
+    {
+      id: 'layer',
+      label: 'Layer',
+      icon: Layers,
+      onRun: () => onOpenMobilePanel?.('layers'),
+    },
+    {
+      id: 'align',
+      label: 'Align',
+      icon: AlignCenterHorizontal,
+      onRun: () => onAlignLayers?.('center-h'),
+    },
+    {
+      id: 'distribute',
+      label: 'Distribute',
+      icon: Columns3,
+      onRun: () => onDistributeLayers?.('horizontal'),
+    },
+    {
+      id: 'canvas',
+      label: 'Canvas',
+      icon: Maximize2,
+      onRun: () => onOpenCanvasModal?.(),
+    },
+    {
+      id: 'rulers',
+      label: 'Rulers',
+      icon: Ruler,
+      active: Boolean(showRulers),
+      onRun: () => onToggleRulers?.(),
+    },
+    {
+      id: 'guides',
+      label: 'Guides',
+      icon: Grid3x3,
+      active: Boolean(showGuides),
+      onRun: () => onToggleGuides?.(),
+    },
+    {
+      id: 'eraser',
+      label: 'Eraser',
+      icon: Eraser,
+      active: activeTool === 'eraser',
+      onRun: () => onSelectTool?.('eraser'),
+    },
+    {
+      id: 'eyedropper',
+      label: 'Eyedropper',
+      icon: Pipette,
+      active: activeTool === 'eyedropper',
+      onRun: () => onSelectTool?.('eyedropper'),
+    },
+  ];
+
   return (
-    <div className={styles.topToolsWrap} data-testid="mobile-essential-tools">
+    <div ref={wrapRef} className={styles.topToolsWrap} data-testid="mobile-essential-tools">
       <div className={styles.topToolsTrack} role="toolbar" aria-label="Essential editing tools">
         {ESSENTIAL_TOOLS.map((tool) => {
           const Icon = tool.icon;
@@ -148,28 +290,29 @@ export function MobileTopToolsBar({ activeTool = 'move', onSelectTool }) {
           aria-expanded={moreOpen}
           data-testid="mobile-tool-more"
         >
-          <MoreHorizontal size={16} />
+          <LayoutGrid size={16} />
           <span>More</span>
         </button>
       </div>
 
       {moreOpen && (
         <div className={styles.moreToolsPopover} role="menu" data-testid="mobile-more-tools-menu">
-          {MORE_TOOLS.map((t) => {
-            const Icon = t.icon;
+          {MORE_GRID_ITEMS.map((item) => {
+            const Icon = item.icon;
             return (
               <button
-                key={t.id}
+                key={item.id}
                 type="button"
-                className={`${styles.moreToolChip} ${activeTool === t.id ? styles.moreToolChipActive : ''}`}
+                role="menuitem"
+                className={`${styles.moreGridBtn} ${item.active ? styles.moreGridBtnActive : ''}`}
                 onClick={() => {
-                  onSelectTool?.(t.id);
+                  item.onRun?.();
                   setMoreOpen(false);
                 }}
-                data-testid={`mobile-more-tool-${t.id}`}
+                data-testid={`mobile-more-tool-${item.id}`}
               >
-                <Icon size={14} />
-                <span>{t.label}</span>
+                <Icon size={17} />
+                <span>{item.label}</span>
               </button>
             );
           })}
@@ -303,6 +446,13 @@ export function MobileBottomEditingPanel({
   onEnterShapeRotationMode,
   onCommitShapeRotation,
   onCancelShapeRotation,
+  selectedLayerIds = [],
+  onAlignLayers,
+  onDistributeLayers,
+  onGroupLayers,
+  onUngroupLayers,
+  isShapeSheetDismissed = false,
+  onCloseShapeSheet,
   // Resize
   resizeWidth,
   resizeHeight,
@@ -313,11 +463,22 @@ export function MobileBottomEditingPanel({
   onApplyResize,
 }) {
   const [textAdvOpen, setTextAdvOpen] = useState(false);
+  const [expandedStyleEffect, setExpandedStyleEffect] = useState(null);
+  const [isShapeSheetCollapsed, setIsShapeSheetCollapsed] = useState(false);
 
   // Adjustment / Effect / Filter / Blur / Noise live preview state
   const backupRef = useRef(null);
   const previewSeqRef = useRef(0);
+  const mountedRef = useRef(true);
   const [showBefore, setShowBefore] = useState(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      previewSeqRef.current += 1;
+    };
+  }, []);
 
   const [adjValues, setAdjValues] = useState({
     brightness: 50,
@@ -337,6 +498,12 @@ export function MobileBottomEditingPanel({
   const [noiseAmount, setNoiseAmount] = useState(0);
   const [shapeTab, setShapeTab] = useState('properties');
 
+  useEffect(() => {
+    setShapeTab('properties');
+    setExpandedStyleEffect(null);
+    setIsShapeSheetCollapsed(false);
+  }, [selectedLayer?.id]);
+
   const getTargetRasterLayer = () => {
     if (selectedLayer && (selectedLayer.type === 'image' || selectedLayer.id === 'background')) {
       return selectedLayer;
@@ -345,9 +512,12 @@ export function MobileBottomEditingPanel({
   };
 
   const ensureBackup = () => {
-    if (backupRef.current) return backupRef.current;
     const target = getTargetRasterLayer();
     if (!target) return null;
+    if (backupRef.current) {
+      if (backupRef.current.layerId === target.id) return backupRef.current;
+      restoreBackup();
+    }
     const dataUrl = target.dataUrl || (target.id === 'background' ? currentDataUrl : null);
     if (!dataUrl) return null;
     backupRef.current = { layerId: target.id, dataUrl };
@@ -357,10 +527,10 @@ export function MobileBottomEditingPanel({
   const restoreBackup = () => {
     previewSeqRef.current += 1;
     const b = backupRef.current;
-    if (b) {
+    if (b && b.dataUrl) {
       onUpdateLayer?.(b.layerId, { dataUrl: b.dataUrl }, false);
-      backupRef.current = null;
     }
+    backupRef.current = null;
     setShowBefore(false);
   };
 
@@ -373,18 +543,33 @@ export function MobileBottomEditingPanel({
 
   const runLivePixelOp = async (opType, value) => {
     const b = ensureBackup();
-    if (!b) return;
+    if (!b || !b.dataUrl) return;
     const seq = ++previewSeqRef.current;
     const outUrl = await applyFilter(b.dataUrl, opType, value);
-    if (seq !== previewSeqRef.current || !outUrl) return;
+    if (
+      !mountedRef.current ||
+      seq !== previewSeqRef.current ||
+      !outUrl ||
+      typeof outUrl !== 'string' ||
+      (!outUrl.startsWith('data:image/') && !outUrl.startsWith('blob:'))
+    ) {
+      return;
+    }
     onUpdateLayer?.(b.layerId, { dataUrl: outUrl }, false);
   };
 
   const handleApplyPixelChanges = (label) => {
+    previewSeqRef.current += 1;
     const b = backupRef.current;
-    const target = getTargetRasterLayer();
-    if (b && target?.dataUrl) {
-      onCommitProcessedLayer?.(b.layerId, target.dataUrl, label);
+    const target = b
+      ? layers.find((l) => l.id === b.layerId) || getTargetRasterLayer()
+      : getTargetRasterLayer();
+    const candidateUrl =
+      target?.dataUrl && typeof target.dataUrl === 'string' && target.dataUrl.length > 0
+        ? target.dataUrl
+        : b?.dataUrl;
+    if (b && candidateUrl) {
+      onCommitProcessedLayer?.(b.layerId, candidateUrl, label);
       backupRef.current = null;
     }
     setShowBefore(false);
@@ -844,7 +1029,7 @@ export function MobileBottomEditingPanel({
     ['rect', 'rounded-rect', 'circle', 'ellipse', 'triangle', 'star', 'polygon', 'line', 'arrow', 'custom-shape'].includes(activeTool);
   const isImageCtx = !isTextCtx && !isBrushCtx && !isPencilCtx && !isShapeCtx && (selectedLayer?.type === 'image' || selectedLayer?.type === 'blank');
 
-  if (!isTextCtx && !isBrushCtx && !isPencilCtx && !isShapeCtx && !isImageCtx) {
+  if ((!isTextCtx && !isBrushCtx && !isPencilCtx && !isShapeCtx && !isImageCtx) || (isShapeCtx && !isTextCtx && !isBrushCtx && !isPencilCtx && isShapeSheetDismissed && !isShapeRotationMode)) {
     return null;
   }
 
@@ -864,7 +1049,7 @@ export function MobileBottomEditingPanel({
 
   return (
     <section className={styles.contextualStrip} aria-label="Contextual Controls" data-testid="mobile-contextual-panel">
-      {isShapeRotationMode && selectedLayer ? (
+      {isShapeRotationMode && selectedLayer && selectedLayer.type !== 'shape' ? (
         <div className={styles.ctxStack} data-testid="mobile-shape-rotation-controls">
           <div className={styles.shapeHeaderRow}>
             <span className={styles.shapePanelTitle} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
@@ -1238,19 +1423,50 @@ export function MobileBottomEditingPanel({
 
       {isShapeCtx && (() => {
         const isShapeSelected = selectedLayer?.type === 'shape';
+        const curX = Math.round(selectedLayer?.x ?? 0);
+        const curY = Math.round(selectedLayer?.y ?? 0);
         const curW = Math.round(selectedLayer?.width ?? 100);
         const curH = Math.round(selectedLayer?.height ?? 100);
+        const curOpacity = Math.round(selectedLayer?.opacity ?? 100);
         const isRatioLocked = Boolean(selectedLayer?.lockAspect) && !selectedLayer?.freeTransform;
         const isFreeTransform = Boolean(selectedLayer?.freeTransform);
         const curStrokeW = selectedLayer?.strokeWidth ?? shapeToolOptions?.strokeWidth ?? 0;
-        const curRadius = selectedLayer?.borderRadius ?? shapeToolOptions?.borderRadius ?? 0;
+        const curStrokeType = selectedLayer?.strokeType || shapeToolOptions?.strokeType || 'solid';
+        const maxRadius = Math.max(0, Math.floor(Math.min(curW, curH) / 2));
+        const rawRadius = selectedLayer?.borderRadius ?? selectedLayer?.cornerRadii?.tl ?? shapeToolOptions?.borderRadius ?? 0;
+        const curRadius = Math.max(0, Math.min(maxRadius, Math.round(Number(rawRadius) || 0)));
+        const curStyles = selectedLayer?.styles || {};
+        const ds = curStyles.dropShadow || {};
+        const ins = curStyles.innerShadow || {};
+        const og = curStyles.outerGlow || {};
+        const curBlur = selectedLayer?.blur ?? selectedLayer?.filters?.blur ?? 0;
+        const curNoise = selectedLayer?.noise ?? selectedLayer?.filters?.noise ?? 0;
+        const canGroup = Array.isArray(selectedLayerIds) && selectedLayerIds.length >= 2;
+        const canUngroup = Boolean(selectedLayer?.parentId || selectedLayer?.groupId);
+
+        const applyCornerRadius = (rawVal, commit = false) => {
+          const clamped = Math.max(0, Math.min(maxRadius, Math.round(Number(rawVal) || 0)));
+          if (isShapeSelected) {
+            onUpdateLayer?.(
+              selectedLayer.id,
+              {
+                borderRadius: clamped,
+                cornerRadii: { tl: clamped, tr: clamped, br: clamped, bl: clamped },
+              },
+              commit
+            );
+          } else {
+            onUpdateShapeToolOptions?.({ borderRadius: clamped, roundedRectRadius: clamped });
+          }
+        };
+
         const SHAPE_PRESET_BTNS = [
           { id: 'rect', label: 'Rectangle', icon: Square },
+          { id: 'rounded-rect', label: 'Rounded Rectangle', icon: SquareDashed },
           { id: 'circle', label: 'Circle', icon: Circle },
           { id: 'triangle', label: 'Triangle', icon: Triangle },
           { id: 'star', label: 'Star', icon: Star },
           { id: 'polygon', label: 'Polygon', icon: Hexagon },
-          { id: 'rounded-rect', label: 'Rounded Rect', icon: SquareDashed },
         ];
 
         const handleShapeWChange = (raw) => {
@@ -1269,436 +1485,815 @@ export function MobileBottomEditingPanel({
           onUpdateLayer?.(selectedLayer.id, { width: newW, height: newH }, true);
         };
 
+        const updateShapeStyleEffect = (effectKey, patch, commit = false) => {
+          if (!isShapeSelected) return;
+          const nextStyles = {
+            ...curStyles,
+            [effectKey]: {
+              ...(curStyles[effectKey] || {}),
+              ...patch,
+            },
+          };
+          onUpdateLayer?.(selectedLayer.id, { styles: nextStyles }, commit);
+        };
+
+        const activeTab = isShapeRotationMode ? 'rotate' : shapeTab;
+
         return (
           <div className={styles.ctxStack} data-testid="mobile-shape-panel">
+            <div
+              className={styles.shapeSheetHandle}
+              onClick={() => setIsShapeSheetCollapsed((p) => !p)}
+              title={isShapeSheetCollapsed ? 'Expand Shape Properties' : 'Collapse Shape Properties'}
+              data-testid="mobile-shape-collapse-handle"
+            />
             <div className={styles.shapeHeaderRow}>
-              <span className={styles.shapePanelTitle}>
-                {isShapeRotationMode
-                  ? 'Rotate Shape'
-                  : isShapeSelected
-                    ? (selectedLayer.name || 'Shape')
-                    : 'Shape'}
+              <span className={styles.shapePanelTitle} data-testid="mobile-shape-title">
+                {isShapeSelected ? (selectedLayer.name || 'Shape') : 'Shape'}
               </span>
-              {!isShapeRotationMode ? (
-                <>
-                  <div className={styles.shapeTabGroup} role="tablist" aria-label="Shape Sections">
-                    {[
-                      { id: 'properties', label: 'Properties' },
-                      { id: 'transform', label: 'Transform' },
-                      { id: 'style', label: 'Style' },
-                    ].map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={shapeTab === t.id}
-                        className={`${styles.shapeTabBtn} ${shapeTab === t.id ? styles.shapeTabBtnActive : ''}`}
-                        onClick={() => setShapeTab(t.id)}
-                        data-testid={`mobile-shape-tab-${t.id}`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    className={styles.shapeDoneBtn}
-                    onClick={() => onSelectTool?.('move')}
-                    aria-label="Done"
-                    data-testid="mobile-shape-done-btn"
-                  >
-                    <Check size={15} />
-                  </button>
-                </>
-              ) : (
-                <div className={styles.shapeRotateHeaderActions}>
-                  <span className={styles.valueBadge} data-testid="mobile-rotate-angle-display">
-                    {Math.round((selectedLayer?.rotation ?? 0) * 10) / 10}°
-                  </span>
-                  <button
-                    type="button"
-                    className={styles.catPill}
-                    onClick={onCancelShapeRotation}
-                    data-testid="mobile-rotate-cancel-btn"
-                  >
-                    <X size={13} /> Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.applyBtn}
-                    onClick={onCommitShapeRotation}
-                    data-testid="mobile-rotate-done-btn"
-                  >
-                    <Check size={13} /> Done
-                  </button>
-                </div>
-              )}
+              <button
+                type="button"
+                className={styles.closeIconBtn}
+                onClick={() => {
+                  if (isShapeRotationMode) {
+                    onCancelShapeRotation?.();
+                  }
+                  onCloseShapeSheet?.();
+                }}
+                aria-label="Close Shape Properties"
+                data-testid="mobile-shape-close-btn"
+              >
+                <X size={15} />
+              </button>
             </div>
 
-            {isShapeRotationMode && isShapeSelected ? (
-              <div className={styles.ctxStack} data-testid="mobile-shape-rotation-controls">
-                <div className={styles.shapeSizeRow}>
-                  <label className={styles.shapeDimLabel}>
-                    <span>Angle (°)</span>
-                    <NumericInput
-                      min={-360}
-                      max={360}
-                      step={1}
-                      shiftStep={15}
-                      allowNegative
-                      value={Math.round((selectedLayer.rotation ?? 0) * 10) / 10}
-                      onValueChange={(v) => {
-                        const norm = ((v % 360) + 360) % 360;
-                        onUpdateLayer?.(selectedLayer.id, { rotation: Math.round(norm * 10) / 10 }, false);
-                      }}
-                      className={styles.shapeNumInput}
-                      aria-label="Rotation angle in degrees"
-                      data-testid="mobile-rotate-angle-input"
-                    />
-                  </label>
-                  <div className={styles.chipRow}>
+            {!isShapeSheetCollapsed && (
+              <>
+                <div className={styles.shapeNavRow} role="tablist" aria-label="Shape Sections">
+                  {[
+                    { id: 'properties', label: 'Properties' },
+                    { id: 'transform', label: 'Transform' },
+                    { id: 'rotate', label: 'Rotate' },
+                    { id: 'style', label: 'Style' },
+                  ].map((t) => (
                     <button
+                      key={t.id}
                       type="button"
-                      className={styles.catPill}
+                      role="tab"
+                      aria-selected={activeTab === t.id}
+                      className={`${styles.shapeNavBtn} ${activeTab === t.id ? styles.shapeNavBtnActive : ''}`}
                       onClick={() => {
-                        const next = (((selectedLayer.rotation ?? 0) - 90) % 360 + 360) % 360;
-                        onUpdateLayer?.(selectedLayer.id, { rotation: Math.round(next * 10) / 10 }, false);
+                        if (t.id === 'rotate') {
+                          setShapeTab('rotate');
+                          if (isShapeSelected && !isShapeRotationMode) {
+                            onEnterShapeRotationMode?.();
+                          }
+                        } else {
+                          if (isShapeRotationMode) {
+                            onCancelShapeRotation?.();
+                          }
+                          setShapeTab(t.id);
+                        }
                       }}
-                      data-testid="mobile-rotate-left-90"
+                      data-testid={`mobile-shape-tab-${t.id}`}
                     >
-                      <RotateCcw size={12} /> -90°
+                      {t.label}
                     </button>
-                    <button
-                      type="button"
-                      className={styles.catPill}
-                      onClick={() => {
-                        const next = ((selectedLayer.rotation ?? 0) + 90) % 360;
-                        onUpdateLayer?.(selectedLayer.id, { rotation: Math.round(next * 10) / 10 }, false);
-                      }}
-                      data-testid="mobile-rotate-right-90"
-                    >
-                      <RotateCw size={12} /> +90°
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.catPill}
-                      onClick={() => onUpdateLayer?.(selectedLayer.id, { rotation: 0 }, false)}
-                      data-testid="mobile-rotate-reset"
-                    >
-                      Reset
-                    </button>
-                  </div>
+                  ))}
                 </div>
-              </div>
-            ) : (
-              <>
-            {shapeTab === 'properties' && (
-              <>
-                {isShapeSelected && (
-                  <div className={styles.shapeSizeRow}>
-                    <span className={styles.sliderLabel}>Size (px)</span>
-                    <div className={styles.shapeDimGroup}>
-                      <label className={styles.shapeDimLabel}>
-                        <span>W</span>
+
+                <div className={styles.shapeScrollBody} data-testid="mobile-shape-scroll-body">
+                {activeTab === 'properties' && (
+                  <div className={styles.ctxStack} data-testid="mobile-shape-properties-tab">
+                    {isShapeSelected && (
+                      <div className={styles.shapeSizeRow}>
+                        <span className={styles.sliderLabel}>Size (px)</span>
+                        <div className={styles.shapeDimGroup}>
+                          <label className={styles.shapeDimLabel}>
+                            <span>W</span>
+                            <input
+                              type="number"
+                              min={5}
+                              max={8000}
+                              value={curW}
+                              onChange={(e) => handleShapeWChange(e.target.value)}
+                              className={styles.shapeNumInput}
+                              aria-label="Shape Width"
+                              data-testid="mobile-shape-width-input"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className={`${styles.shapeLockBtn} ${isRatioLocked ? styles.shapeLockBtnActive : ''}`}
+                            onClick={() =>
+                              onUpdateLayer?.(
+                                selectedLayer.id,
+                                {
+                                  lockAspect: !selectedLayer.lockAspect,
+                                  freeTransform: selectedLayer.lockAspect ? selectedLayer.freeTransform : false,
+                                },
+                                true
+                              )
+                            }
+                            aria-label={isRatioLocked ? 'Unlock Aspect Ratio' : 'Lock Aspect Ratio'}
+                            data-testid="mobile-shape-lock-aspect-btn"
+                          >
+                            {isRatioLocked ? <Link2 size={14} /> : <Unlink2 size={14} />}
+                          </button>
+                          <label className={styles.shapeDimLabel}>
+                            <span>H</span>
+                            <input
+                              type="number"
+                              min={5}
+                              max={8000}
+                              value={curH}
+                              onChange={(e) => handleShapeHChange(e.target.value)}
+                              className={styles.shapeNumInput}
+                              aria-label="Shape Height"
+                              data-testid="mobile-shape-height-input"
+                            />
+                          </label>
+                        </div>
+                        <button
+                          type="button"
+                          className={`${styles.transformFreeBtn} ${isFreeTransform ? styles.transformFreeBtnActive : ''}`}
+                          onClick={() => {
+                            const nextFree = !isFreeTransform;
+                            onUpdateLayer?.(
+                              selectedLayer.id,
+                              {
+                                freeTransform: nextFree,
+                                lockAspect: nextFree ? false : selectedLayer.lockAspect,
+                              },
+                              true
+                            );
+                          }}
+                          aria-pressed={isFreeTransform}
+                          data-testid="mobile-shape-transform-free-btn"
+                        >
+                          <SquareDashed size={13} />
+                          <span>Transform Free</span>
+                        </button>
+                      </div>
+                    )}
+
+                    <div className={styles.ctxRow}>
+                      <span className={styles.sliderLabel}>Fill</span>
+                      <input
+                        type="color"
+                        value={selectedLayer?.fillColor && selectedLayer.fillColor !== 'transparent' ? selectedLayer.fillColor : foregroundColor}
+                        onChange={(e) => {
+                          if (isShapeSelected) {
+                            onUpdateLayer?.(selectedLayer.id, { fillColor: e.target.value }, true);
+                          } else {
+                            onForegroundColorChange?.(e.target.value);
+                          }
+                        }}
+                        className={styles.colorInput}
+                        aria-label="Shape fill"
+                        data-testid="mobile-shape-fill-input"
+                      />
+                      <span className={styles.sliderLabel}>Stroke</span>
+                      <input
+                        type="color"
+                        value={selectedLayer?.strokeColor || shapeToolOptions?.strokeColor || '#ffffff'}
+                        onChange={(e) => {
+                          if (isShapeSelected) {
+                            onUpdateLayer?.(selectedLayer.id, { strokeColor: e.target.value }, true);
+                          } else {
+                            onUpdateShapeToolOptions?.({ strokeColor: e.target.value });
+                          }
+                        }}
+                        className={styles.colorInput}
+                        aria-label="Shape stroke"
+                        data-testid="mobile-shape-stroke-input"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={curStrokeW}
+                        onChange={(e) => {
+                          const val = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
+                          if (isShapeSelected) {
+                            onUpdateLayer?.(selectedLayer.id, { strokeWidth: val }, true);
+                          } else {
+                            onUpdateShapeToolOptions?.({ strokeWidth: val });
+                          }
+                        }}
+                        className={styles.shapeNumInput}
+                        aria-label="Shape stroke width"
+                        data-testid="mobile-shape-stroke-width-input"
+                      />
+                      <span className={styles.valueBadge}>px</span>
+                    </div>
+
+                    <div className={styles.ctxRow}>
+                      <span className={styles.sliderLabel}>Radius</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={Math.max(1, maxRadius)}
+                        value={curRadius}
+                        onChange={(e) => applyCornerRadius(e.target.value, false)}
+                        className={styles.rangeInput}
+                        aria-label="Corner Radius"
+                        data-testid="mobile-shape-radius-slider"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        max={maxRadius}
+                        value={curRadius}
+                        onChange={(e) => applyCornerRadius(e.target.value, true)}
+                        className={styles.shapeNumInput}
+                        aria-label="Corner Radius Value"
+                        data-testid="mobile-shape-radius-input"
+                      />
+                    </div>
+
+                    {isShapeSelected && (
+                      <div className={styles.ctxRow}>
+                        <span className={styles.sliderLabel}>Opacity</span>
                         <input
-                          type="number"
+                          type="range"
                           min={5}
-                          max={8000}
-                          value={curW}
-                          onChange={(e) => handleShapeWChange(e.target.value)}
-                          className={styles.shapeNumInput}
-                          aria-label="Shape Width"
-                          data-testid="mobile-shape-width-input"
+                          max={100}
+                          value={curOpacity}
+                          onChange={(e) =>
+                            onUpdateLayer?.(selectedLayer.id, { opacity: Number(e.target.value) }, false)
+                          }
+                          className={styles.rangeInput}
+                          aria-label="Shape Opacity"
+                          data-testid="mobile-shape-opacity-slider"
                         />
-                      </label>
+                        <span className={styles.valueBadge}>{curOpacity}%</span>
+                      </div>
+                    )}
+
+                    <div className={styles.shapePresetsRow}>
+                      <span className={styles.sliderLabel}>Preset</span>
+                      <div className={styles.shapePresetIcons}>
+                        {SHAPE_PRESET_BTNS.map((st) => {
+                          const Icon = st.icon;
+                          const isActive = (isShapeSelected ? selectedLayer.shapeType : activeTool) === st.id;
+                          return (
+                            <button
+                              key={st.id}
+                              type="button"
+                              className={`${styles.shapePresetIconBtn} ${isActive ? styles.shapePresetIconBtnActive : ''}`}
+                              onClick={() => {
+                                if (isShapeSelected) {
+                                  onUpdateLayer?.(selectedLayer.id, { shapeType: st.id }, true);
+                                } else {
+                                  onSelectTool?.(st.id);
+                                }
+                              }}
+                              title={st.label}
+                              aria-label={st.label}
+                              data-testid={`mobile-shape-preset-${st.id}`}
+                            >
+                              <Icon size={15} />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'transform' && (
+                  <div className={styles.ctxStack} data-testid="mobile-shape-transform-tab">
+                    {isShapeSelected && (
+                      <>
+                        <div className={styles.shapeSizeRow}>
+                          <span className={styles.sliderLabel}>Pos (px)</span>
+                          <div className={styles.shapeDimGroup}>
+                            <label className={styles.shapeDimLabel}>
+                              <span>X</span>
+                              <input
+                                type="number"
+                                min={-8000}
+                                max={8000}
+                                value={curX}
+                                onChange={(e) =>
+                                  onUpdateLayer?.(selectedLayer.id, { x: parseInt(e.target.value, 10) || 0 }, true)
+                                }
+                                className={styles.shapeNumInput}
+                                aria-label="Position X"
+                                data-testid="mobile-shape-x-input"
+                              />
+                            </label>
+                            <label className={styles.shapeDimLabel}>
+                              <span>Y</span>
+                              <input
+                                type="number"
+                                min={-8000}
+                                max={8000}
+                                value={curY}
+                                onChange={(e) =>
+                                  onUpdateLayer?.(selectedLayer.id, { y: parseInt(e.target.value, 10) || 0 }, true)
+                                }
+                                className={styles.shapeNumInput}
+                                aria-label="Position Y"
+                                data-testid="mobile-shape-y-input"
+                              />
+                            </label>
+                          </div>
+                        </div>
+
+                        <div className={styles.shapeSizeRow}>
+                          <span className={styles.sliderLabel}>Size (px)</span>
+                          <div className={styles.shapeDimGroup}>
+                            <label className={styles.shapeDimLabel}>
+                              <span>W</span>
+                              <input
+                                type="number"
+                                min={5}
+                                max={8000}
+                                value={curW}
+                                onChange={(e) => handleShapeWChange(e.target.value)}
+                                className={styles.shapeNumInput}
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              className={`${styles.shapeLockBtn} ${isRatioLocked ? styles.shapeLockBtnActive : ''}`}
+                              onClick={() =>
+                                onUpdateLayer?.(
+                                  selectedLayer.id,
+                                  {
+                                    lockAspect: !selectedLayer.lockAspect,
+                                    freeTransform: selectedLayer.lockAspect ? selectedLayer.freeTransform : false,
+                                  },
+                                  true
+                                )
+                              }
+                              aria-label="Toggle Aspect Lock"
+                            >
+                              {isRatioLocked ? <Link2 size={14} /> : <Unlink2 size={14} />}
+                            </button>
+                            <label className={styles.shapeDimLabel}>
+                              <span>H</span>
+                              <input
+                                type="number"
+                                min={5}
+                                max={8000}
+                                value={curH}
+                                onChange={(e) => handleShapeHChange(e.target.value)}
+                                className={styles.shapeNumInput}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    <div className={styles.chipRow}>
                       <button
                         type="button"
-                        className={`${styles.shapeLockBtn} ${isRatioLocked ? styles.shapeLockBtnActive : ''}`}
-                        onClick={() =>
-                          onUpdateLayer?.(
-                            selectedLayer.id,
-                            {
-                              lockAspect: !selectedLayer.lockAspect,
-                              freeTransform: selectedLayer.lockAspect ? selectedLayer.freeTransform : false,
-                            },
-                            true
-                          )
-                        }
-                        aria-label={isRatioLocked ? 'Unlock Aspect Ratio' : 'Lock Aspect Ratio'}
-                        data-testid="mobile-shape-lock-aspect-btn"
+                        className={styles.catPill}
+                        onClick={() => {
+                          setShapeTab('rotate');
+                          onEnterShapeRotationMode?.();
+                        }}
+                        data-testid="mobile-shape-enter-rotate-btn"
                       >
-                        {isRatioLocked ? <Link2 size={14} /> : <Unlink2 size={14} />}
+                        <RotateCw size={12} /> Rotate
                       </button>
-                      <label className={styles.shapeDimLabel}>
-                        <span>H</span>
-                        <input
-                          type="number"
-                          min={5}
-                          max={8000}
-                          value={curH}
-                          onChange={(e) => handleShapeHChange(e.target.value)}
-                          className={styles.shapeNumInput}
-                          aria-label="Shape Height"
-                          data-testid="mobile-shape-height-input"
-                        />
-                      </label>
-                    </div>
-                    <button
-                      type="button"
-                      className={`${styles.transformFreeBtn} ${isFreeTransform ? styles.transformFreeBtnActive : ''}`}
-                      onClick={() => {
-                        const nextFree = !isFreeTransform;
-                        onUpdateLayer?.(
-                          selectedLayer.id,
-                          {
-                            freeTransform: nextFree,
-                            lockAspect: nextFree ? false : selectedLayer.lockAspect,
-                          },
-                          true
-                        );
-                      }}
-                      aria-pressed={isFreeTransform}
-                      data-testid="mobile-shape-transform-free-btn"
-                    >
-                      <SquareDashed size={13} />
-                      <span>Transform Free</span>
-                    </button>
-                  </div>
-                )}
-
-                <div className={styles.ctxRow}>
-                  <span className={styles.sliderLabel}>Fill</span>
-                  <input
-                    type="color"
-                    value={selectedLayer?.fillColor && selectedLayer.fillColor !== 'transparent' ? selectedLayer.fillColor : foregroundColor}
-                    onChange={(e) => {
-                      if (isShapeSelected) {
-                        onUpdateLayer?.(selectedLayer.id, { fillColor: e.target.value }, true);
-                      } else {
-                        onForegroundColorChange?.(e.target.value);
-                      }
-                    }}
-                    className={styles.colorInput}
-                    aria-label="Shape fill"
-                  />
-                  <span className={styles.sliderLabel}>Stroke</span>
-                  <input
-                    type="color"
-                    value={selectedLayer?.strokeColor || shapeToolOptions?.strokeColor || '#000000'}
-                    onChange={(e) => {
-                      if (isShapeSelected) {
-                        onUpdateLayer?.(selectedLayer.id, { strokeColor: e.target.value }, true);
-                      } else {
-                        onUpdateShapeToolOptions?.({ strokeColor: e.target.value });
-                      }
-                    }}
-                    className={styles.colorInput}
-                    aria-label="Shape stroke"
-                  />
-                  <span className={styles.sliderLabel}>Stroke (px)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={curStrokeW}
-                    onChange={(e) => {
-                      const val = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
-                      if (isShapeSelected) {
-                        onUpdateLayer?.(selectedLayer.id, { strokeWidth: val }, true);
-                      } else {
-                        onUpdateShapeToolOptions?.({ strokeWidth: val });
-                      }
-                    }}
-                    className={styles.shapeNumInput}
-                    aria-label="Shape stroke width"
-                  />
-                </div>
-
-                <div className={styles.shapePresetsRow}>
-                  <div className={styles.shapePresetIcons}>
-                    {SHAPE_PRESET_BTNS.map((st) => {
-                      const Icon = st.icon;
-                      const isActive = (isShapeSelected ? selectedLayer.shapeType : activeTool) === st.id;
-                      return (
+                      <button type="button" className={styles.catPill} onClick={onFlipH} data-testid="mobile-shape-flip-h">
+                        <FlipHorizontal2 size={12} /> Flip H
+                      </button>
+                      <button type="button" className={styles.catPill} onClick={onFlipV} data-testid="mobile-shape-flip-v">
+                        <FlipVertical2 size={12} /> Flip V
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.catPill}
+                        onClick={() => onAlignLayers?.('center-h')}
+                        data-testid="mobile-shape-align-h"
+                      >
+                        <AlignCenterHorizontal size={12} /> Align H
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.catPill}
+                        onClick={() => onAlignLayers?.('middle-v')}
+                        data-testid="mobile-shape-align-v"
+                      >
+                        <AlignCenterHorizontal size={12} /> Align V
+                      </button>
+                      {selectedLayerIds.length >= 3 && (
                         <button
-                          key={st.id}
                           type="button"
-                          className={`${styles.shapePresetIconBtn} ${isActive ? styles.shapePresetIconBtnActive : ''}`}
-                          onClick={() => {
-                            if (isShapeSelected) {
-                              onUpdateLayer?.(selectedLayer.id, { shapeType: st.id }, true);
-                            } else {
-                              onSelectTool?.(st.id);
-                            }
-                          }}
-                          title={st.label}
-                          aria-label={st.label}
+                          className={styles.catPill}
+                          onClick={() => onDistributeLayers?.('horizontal')}
+                          data-testid="mobile-shape-distribute"
                         >
-                          <Icon size={15} />
+                          <Columns3 size={12} /> Distribute
                         </button>
-                      );
-                    })}
-                  </div>
-                  <label className={styles.shapeDimLabel}>
-                    <span>Radius</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={200}
-                      value={curRadius}
-                      onChange={(e) => {
-                        const val = Math.max(0, Math.min(200, parseInt(e.target.value, 10) || 0));
-                        if (isShapeSelected) {
-                          onUpdateLayer?.(selectedLayer.id, { borderRadius: val }, true);
-                        } else {
-                          onUpdateShapeToolOptions?.({ borderRadius: val });
-                        }
-                      }}
-                      className={styles.shapeNumInput}
-                      aria-label="Corner Radius"
-                    />
-                  </label>
-                </div>
-              </>
-            )}
-
-            {shapeTab === 'transform' && isShapeSelected && (
-              <div className={styles.ctxStack}>
-                <div className={styles.shapeSizeRow}>
-                  <div className={styles.shapeDimGroup}>
-                    <label className={styles.shapeDimLabel}>
-                      <span>W</span>
-                      <input
-                        type="number"
-                        min={5}
-                        max={8000}
-                        value={curW}
-                        onChange={(e) => handleShapeWChange(e.target.value)}
-                        className={styles.shapeNumInput}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className={`${styles.shapeLockBtn} ${isRatioLocked ? styles.shapeLockBtnActive : ''}`}
-                      onClick={() =>
-                        onUpdateLayer?.(
-                          selectedLayer.id,
-                          {
-                            lockAspect: !selectedLayer.lockAspect,
-                            freeTransform: selectedLayer.lockAspect ? selectedLayer.freeTransform : false,
-                          },
-                          true
-                        )
-                      }
-                      aria-label="Toggle Aspect Lock"
-                    >
-                      {isRatioLocked ? <Link2 size={14} /> : <Unlink2 size={14} />}
-                    </button>
-                    <label className={styles.shapeDimLabel}>
-                      <span>H</span>
-                      <input
-                        type="number"
-                        min={5}
-                        max={8000}
-                        value={curH}
-                        onChange={(e) => handleShapeHChange(e.target.value)}
-                        className={styles.shapeNumInput}
-                      />
-                    </label>
-                  </div>
-                  <button
-                    type="button"
-                    className={`${styles.transformFreeBtn} ${isFreeTransform ? styles.transformFreeBtnActive : ''}`}
-                    onClick={() => {
-                      const nextFree = !isFreeTransform;
-                      onUpdateLayer?.(
-                        selectedLayer.id,
-                        {
-                          freeTransform: nextFree,
-                          lockAspect: nextFree ? false : selectedLayer.lockAspect,
-                        },
-                        true
-                      );
-                    }}
-                  >
-                    <SquareDashed size={13} />
-                    <span>Transform Free</span>
-                  </button>
-                </div>
-                <div className={styles.chipRow}>
-                  <button
-                    type="button"
-                    className={styles.catPill}
-                    onClick={onEnterShapeRotationMode}
-                    data-testid="mobile-shape-enter-rotate-btn"
-                  >
-                    <RotateCw size={12} /> Rotate
-                  </button>
-                  <button type="button" className={styles.catPill} onClick={onRotate90CW}>
-                    <RotateCw size={12} /> +90°
-                  </button>
-                  <button type="button" className={styles.catPill} onClick={onFlipH}>
-                    <FlipHorizontal2 size={12} /> Flip H
-                  </button>
-                  <button type="button" className={styles.catPill} onClick={onFlipV}>
-                    <FlipVertical2 size={12} /> Flip V
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {shapeTab === 'style' && (
-              <div className={styles.ctxStack}>
-                <div className={styles.ctxRow}>
-                  <span className={styles.sliderLabel}>Stroke</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={50}
-                    value={curStrokeW}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      if (isShapeSelected) onUpdateLayer?.(selectedLayer.id, { strokeWidth: val }, false);
-                      else onUpdateShapeToolOptions?.({ strokeWidth: val });
-                    }}
-                    className={styles.rangeInput}
-                  />
-                  <span className={styles.valueBadge}>{curStrokeW}px</span>
-                </div>
-                <div className={styles.ctxRow}>
-                  <span className={styles.sliderLabel}>Radius</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={150}
-                    value={curRadius}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      if (isShapeSelected) onUpdateLayer?.(selectedLayer.id, { borderRadius: val }, false);
-                      else onUpdateShapeToolOptions?.({ borderRadius: val });
-                    }}
-                    className={styles.rangeInput}
-                  />
-                  <span className={styles.valueBadge}>{curRadius}px</span>
-                </div>
-                {isShapeSelected && (
-                  <div className={styles.ctxRow}>
-                    <span className={styles.sliderLabel}>Opacity</span>
-                    <input
-                      type="range"
-                      min={5}
-                      max={100}
-                      value={selectedLayer.opacity ?? 100}
-                      onChange={(e) =>
-                        onUpdateLayer?.(selectedLayer.id, { opacity: Number(e.target.value) }, false)
-                      }
-                      className={styles.rangeInput}
-                    />
-                    <span className={styles.valueBadge}>{selectedLayer.opacity ?? 100}%</span>
+                      )}
+                      {canGroup && (
+                        <button
+                          type="button"
+                          className={styles.catPill}
+                          onClick={() => onGroupLayers?.()}
+                          data-testid="mobile-shape-group"
+                        >
+                          <FolderPlus size={12} /> Group
+                        </button>
+                      )}
+                      {canUngroup && (
+                        <button
+                          type="button"
+                          className={styles.catPill}
+                          onClick={() => onUngroupLayers?.()}
+                          data-testid="mobile-shape-ungroup"
+                        >
+                          <FolderMinus size={12} /> Ungroup
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
-              </div>
-            )}
+
+                {activeTab === 'rotate' && isShapeSelected && (
+                  <div className={styles.ctxStack} data-testid="mobile-shape-rotation-controls">
+                    <div className={styles.rotateSliderRow}>
+                      <span className={styles.rotateBoundLabel}>-180°</span>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        step={0.5}
+                        value={signedRotationDeg}
+                        onChange={(e) => applySignedRotation(parseFloat(e.target.value))}
+                        className={`${styles.rangeInput} ${styles.rotateRangeInput}`}
+                        aria-label="Rotation angle slider"
+                        data-testid="mobile-rotate-slider"
+                      />
+                      <span className={styles.rotateBoundLabel}>180°</span>
+                      <span className={styles.valueBadge} data-testid="mobile-rotate-angle-display">
+                        {signedRotationDeg}°
+                      </span>
+                    </div>
+
+                    <div className={styles.rotateActionsRow}>
+                      <NumericInput
+                        min={-180}
+                        max={180}
+                        step={1}
+                        shiftStep={15}
+                        precision={1}
+                        allowNegative
+                        value={signedRotationDeg}
+                        onValueChange={(v) => applySignedRotation(v)}
+                        className={styles.shapeNumInput}
+                        aria-label="Rotation angle in degrees"
+                        data-testid="mobile-rotate-angle-input"
+                      />
+                      <button
+                        type="button"
+                        className={styles.catPill}
+                        onClick={() => {
+                          const next = Math.max(-180, Math.min(180, signedRotationDeg - 90));
+                          applySignedRotation(next);
+                        }}
+                        data-testid="mobile-rotate-left-90"
+                      >
+                        <RotateCcw size={12} /> -90°
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.catPill}
+                        onClick={() => {
+                          const next = Math.max(-180, Math.min(180, signedRotationDeg + 90));
+                          applySignedRotation(next);
+                        }}
+                        data-testid="mobile-rotate-right-90"
+                      >
+                        <RotateCw size={12} /> +90°
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.catPill}
+                        onClick={() => applySignedRotation(0)}
+                        data-testid="mobile-rotate-reset"
+                      >
+                        0°
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.catPill}
+                        onClick={() => {
+                          onCancelShapeRotation?.();
+                          setShapeTab('properties');
+                        }}
+                        data-testid="mobile-rotate-cancel-btn"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.applyBtn}
+                        onClick={() => {
+                          onCommitShapeRotation?.();
+                          setShapeTab('properties');
+                        }}
+                        data-testid="mobile-rotate-done-btn"
+                      >
+                        <Check size={13} /> Apply
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'style' && (
+                  <div className={styles.shapeAccordionList} data-testid="mobile-shape-style-tab">
+                    {/* 1. Drop Shadow */}
+                    <div className={styles.shapeAccordionCard}>
+                      <div className={styles.shapeAccordionHeader}>
+                        <button
+                          type="button"
+                          className={styles.shapeAccordionTrigger}
+                          onClick={() => setExpandedStyleEffect((p) => (p === 'shadow' ? null : 'shadow'))}
+                          data-testid="mobile-shape-style-shadow-toggle"
+                        >
+                          {expandedStyleEffect === 'shadow' ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          <span>Shadow</span>
+                        </button>
+                        {isShapeSelected && (
+                          <button
+                            type="button"
+                            className={`${styles.effectToggleBtn} ${ds.enabled ? styles.effectToggleBtnOn : ''}`}
+                            onClick={() => updateShapeStyleEffect('dropShadow', { enabled: !ds.enabled }, true)}
+                          >
+                            {ds.enabled ? 'ON' : 'OFF'}
+                          </button>
+                        )}
+                      </div>
+                      {expandedStyleEffect === 'shadow' && isShapeSelected && (
+                        <div className={styles.shapeAccordionBody}>
+                          <div className={styles.ctxRow}>
+                            <span className={styles.sliderLabel}>Blur</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={80}
+                              value={ds.blur ?? 20}
+                              onChange={(e) => updateShapeStyleEffect('dropShadow', { enabled: true, blur: Number(e.target.value) })}
+                              className={styles.rangeInput}
+                            />
+                            <span className={styles.valueBadge}>{ds.blur ?? 20}px</span>
+                          </div>
+                          <div className={styles.ctxRow}>
+                            <span className={styles.sliderLabel}>Distance</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={60}
+                              value={ds.distance ?? 10}
+                              onChange={(e) => updateShapeStyleEffect('dropShadow', { enabled: true, distance: Number(e.target.value) })}
+                              className={styles.rangeInput}
+                            />
+                            <input
+                              type="color"
+                              value={ds.color || '#000000'}
+                              onChange={(e) => updateShapeStyleEffect('dropShadow', { enabled: true, color: e.target.value }, true)}
+                              className={styles.colorInput}
+                              aria-label="Shadow color"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 2. Inner Shadow */}
+                    <div className={styles.shapeAccordionCard}>
+                      <div className={styles.shapeAccordionHeader}>
+                        <button
+                          type="button"
+                          className={styles.shapeAccordionTrigger}
+                          onClick={() => setExpandedStyleEffect((p) => (p === 'innerShadow' ? null : 'innerShadow'))}
+                          data-testid="mobile-shape-style-inner-shadow-toggle"
+                        >
+                          {expandedStyleEffect === 'innerShadow' ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          <span>Inner Shadow</span>
+                        </button>
+                        {isShapeSelected && (
+                          <button
+                            type="button"
+                            className={`${styles.effectToggleBtn} ${ins.enabled ? styles.effectToggleBtnOn : ''}`}
+                            onClick={() => updateShapeStyleEffect('innerShadow', { enabled: !ins.enabled }, true)}
+                          >
+                            {ins.enabled ? 'ON' : 'OFF'}
+                          </button>
+                        )}
+                      </div>
+                      {expandedStyleEffect === 'innerShadow' && isShapeSelected && (
+                        <div className={styles.shapeAccordionBody}>
+                          <div className={styles.ctxRow}>
+                            <span className={styles.sliderLabel}>Blur</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={60}
+                              value={ins.blur ?? 8}
+                              onChange={(e) => updateShapeStyleEffect('innerShadow', { enabled: true, blur: Number(e.target.value) })}
+                              className={styles.rangeInput}
+                            />
+                            <span className={styles.valueBadge}>{ins.blur ?? 8}px</span>
+                          </div>
+                          <div className={styles.ctxRow}>
+                            <span className={styles.sliderLabel}>Distance</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={40}
+                              value={ins.distance ?? 5}
+                              onChange={(e) => updateShapeStyleEffect('innerShadow', { enabled: true, distance: Number(e.target.value) })}
+                              className={styles.rangeInput}
+                            />
+                            <input
+                              type="color"
+                              value={ins.color || '#000000'}
+                              onChange={(e) => updateShapeStyleEffect('innerShadow', { enabled: true, color: e.target.value }, true)}
+                              className={styles.colorInput}
+                              aria-label="Inner shadow color"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 3. Outer Glow */}
+                    <div className={styles.shapeAccordionCard}>
+                      <div className={styles.shapeAccordionHeader}>
+                        <button
+                          type="button"
+                          className={styles.shapeAccordionTrigger}
+                          onClick={() => setExpandedStyleEffect((p) => (p === 'outerGlow' ? null : 'outerGlow'))}
+                          data-testid="mobile-shape-style-glow-toggle"
+                        >
+                          {expandedStyleEffect === 'outerGlow' ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          <span>Outer Glow</span>
+                        </button>
+                        {isShapeSelected && (
+                          <button
+                            type="button"
+                            className={`${styles.effectToggleBtn} ${og.enabled ? styles.effectToggleBtnOn : ''}`}
+                            onClick={() => updateShapeStyleEffect('outerGlow', { enabled: !og.enabled }, true)}
+                          >
+                            {og.enabled ? 'ON' : 'OFF'}
+                          </button>
+                        )}
+                      </div>
+                      {expandedStyleEffect === 'outerGlow' && isShapeSelected && (
+                        <div className={styles.shapeAccordionBody}>
+                          <div className={styles.ctxRow}>
+                            <span className={styles.sliderLabel}>Blur</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={80}
+                              value={og.blur ?? 16}
+                              onChange={(e) => updateShapeStyleEffect('outerGlow', { enabled: true, blur: Number(e.target.value) })}
+                              className={styles.rangeInput}
+                            />
+                            <input
+                              type="color"
+                              value={og.color || '#a855f7'}
+                              onChange={(e) => updateShapeStyleEffect('outerGlow', { enabled: true, color: e.target.value }, true)}
+                              className={styles.colorInput}
+                              aria-label="Outer glow color"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 4. Blur */}
+                    <div className={styles.shapeAccordionCard}>
+                      <div className={styles.shapeAccordionHeader}>
+                        <button
+                          type="button"
+                          className={styles.shapeAccordionTrigger}
+                          onClick={() => setExpandedStyleEffect((p) => (p === 'blur' ? null : 'blur'))}
+                          data-testid="mobile-shape-style-blur-toggle"
+                        >
+                          {expandedStyleEffect === 'blur' ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          <span>Blur</span>
+                        </button>
+                        <span className={styles.valueBadge}>{curBlur}px</span>
+                      </div>
+                      {expandedStyleEffect === 'blur' && isShapeSelected && (
+                        <div className={styles.shapeAccordionBody}>
+                          <div className={styles.ctxRow}>
+                            <span className={styles.sliderLabel}>Radius</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={50}
+                              value={curBlur}
+                              onChange={(e) =>
+                                onUpdateLayer?.(selectedLayer.id, { blur: Number(e.target.value) }, false)
+                              }
+                              className={styles.rangeInput}
+                            />
+                            <span className={styles.valueBadge}>{curBlur}px</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 5. Noise */}
+                    <div className={styles.shapeAccordionCard}>
+                      <div className={styles.shapeAccordionHeader}>
+                        <button
+                          type="button"
+                          className={styles.shapeAccordionTrigger}
+                          onClick={() => setExpandedStyleEffect((p) => (p === 'noise' ? null : 'noise'))}
+                          data-testid="mobile-shape-style-noise-toggle"
+                        >
+                          {expandedStyleEffect === 'noise' ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          <span>Noise</span>
+                        </button>
+                        <span className={styles.valueBadge}>{curNoise}%</span>
+                      </div>
+                      {expandedStyleEffect === 'noise' && isShapeSelected && (
+                        <div className={styles.shapeAccordionBody}>
+                          <div className={styles.ctxRow}>
+                            <span className={styles.sliderLabel}>Amount</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              value={curNoise}
+                              onChange={(e) =>
+                                onUpdateLayer?.(selectedLayer.id, { noise: Number(e.target.value) }, false)
+                              }
+                              className={styles.rangeInput}
+                              data-testid="mobile-shape-style-noise-slider"
+                            />
+                            <span className={styles.valueBadge}>{curNoise}%</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 6. Stroke Styles */}
+                    <div className={styles.shapeAccordionCard}>
+                      <div className={styles.shapeAccordionHeader}>
+                        <button
+                          type="button"
+                          className={styles.shapeAccordionTrigger}
+                          onClick={() => setExpandedStyleEffect((p) => (p === 'stroke' ? null : 'stroke'))}
+                          data-testid="mobile-shape-style-stroke-toggle"
+                        >
+                          {expandedStyleEffect === 'stroke' ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          <span>Stroke Styles</span>
+                        </button>
+                        <span className={styles.valueBadge}>{curStrokeType}</span>
+                      </div>
+                      {expandedStyleEffect === 'stroke' && (
+                        <div className={styles.shapeAccordionBody}>
+                          <div className={styles.chipRow}>
+                            {['solid', 'dashed', 'dotted'].map((st) => (
+                              <button
+                                key={st}
+                                type="button"
+                                className={`${styles.catPill} ${curStrokeType === st ? styles.catPillActive : ''}`}
+                                onClick={() => {
+                                  if (isShapeSelected) onUpdateLayer?.(selectedLayer.id, { strokeType: st }, true);
+                                  else onUpdateShapeToolOptions?.({ strokeType: st });
+                                }}
+                              >
+                                {st.charAt(0).toUpperCase() + st.slice(1)}
+                              </button>
+                            ))}
+                          </div>
+                          <div className={styles.ctxRow}>
+                            <span className={styles.sliderLabel}>Width</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={50}
+                              value={curStrokeW}
+                              onChange={(e) => {
+                                const val = Number(e.target.value);
+                                if (isShapeSelected) onUpdateLayer?.(selectedLayer.id, { strokeWidth: val }, false);
+                                else onUpdateShapeToolOptions?.({ strokeWidth: val });
+                              }}
+                              className={styles.rangeInput}
+                            />
+                            <span className={styles.valueBadge}>{curStrokeW}px</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+                </div>
               </>
             )}
           </div>

@@ -174,11 +174,12 @@ function getPatternTileCanvas(patternType, scale, color, spacing, opacity) {
 
 export function buildShapePathD(shape, w, h) {
   const st = shape?.shapeType || 'rect';
-  if (st === 'rect') {
+  if (st === 'rect' || st === 'rounded-rect') {
+    const radii = getLayerCornerRadii(shape);
+    if (radii.tl > 0 || radii.tr > 0 || radii.br > 0 || radii.bl > 0) {
+      return getRoundedRectPath(w, h, radii);
+    }
     return `M 0 0 H ${w} V ${h} H 0 Z`;
-  }
-  if (st === 'rounded-rect') {
-    return getRoundedRectPath(w, h, getLayerCornerRadii(shape));
   }
   if (st === 'circle') {
     const r = Math.max(1, Math.min(w, h) / 2);

@@ -257,9 +257,6 @@ export function drawTransformedImageToCanvas(ctx, img, corners, width, height, o
  * Normalizes corner radii object { tl, tr, br, bl }
  */
 export function getLayerCornerRadii(layer) {
-  if (layer?.shapeType === 'rect') {
-    return { tl: 0, tr: 0, br: 0, bl: 0 };
-  }
   if (layer?.cornerRadii) {
     return {
       tl: Math.max(0, Number(layer.cornerRadii.tl) || 0),

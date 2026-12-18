@@ -38,6 +38,7 @@ import {
   copyLayersToClipboard,
   pasteClipboardIntoDocument,
   computeDocumentContentSignature,
+  duplicateLayerHierarchy,
 } from './utils/documentManager';
 import { EditorTopBar } from './components/EditorTopBar';
 import { CanvasRulers } from './components/CanvasRulers';
@@ -194,6 +195,7 @@ import { CanvasContextMenu } from './components/CanvasContextMenu';
 import { TransformOverlay } from './components/TransformOverlay';
 import { SelectionOverlay } from './components/SelectionOverlay';
 import { SelectionActionsBar } from './components/SelectionActionsBar';
+import { MobileObjectActionsBar } from './components/MobileObjectActionsBar';
 import { computeResizedBounds } from './utils/layerTransformUtils';
 import { MultiTransformOverlay } from './components/MultiTransformOverlay';
 import { AssetsOverlay } from './components/AssetsOverlay';
@@ -371,22 +373,7 @@ function renderVectorShapeSvg(shape, effectiveFill) {
     );
   }
 
-  if (st === 'rect') {
-    return (
-      <rect
-        x="0"
-        y="0"
-        width={w}
-        height={h}
-        rx={0}
-        ry={0}
-        fill={fill}
-        stroke={stroke}
-        strokeWidth={strokeWidth}
-      />
-    );
-  }
-  if (st === 'rounded-rect') {
+  if (st === 'rect' || st === 'rounded-rect') {
     const radii = getLayerCornerRadii(shape);
     const hasCustomCorners =
       radii.tl !== radii.tr || radii.tl !== radii.br || radii.tl !== radii.bl;
@@ -1342,6 +1329,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const [mobilePanelTab, setMobilePanelTab] = useState(null);
   const [mobileBottomCategory, setMobileBottomCategory] = useState(null);
   const [isMobileImagePickerOpen, setIsMobileImagePickerOpen] = useState(false);
+  const [dismissedShapeSheetId, setDismissedShapeSheetId] = useState(null);
   const activePointersRef = useRef(new Map());
   const pinchStateRef = useRef(null);
   const lastTapRef = useRef({ time: 0, x: 0, y: 0 });
@@ -4305,13 +4293,15 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     (id) => {
       const target = layersRef.current.find((l) => l.id === id);
       if (!target || target.locked) return;
-      const nextLayers = layersRef.current.filter((l) => l.id !== id);
+      const descIds = target.type === 'group' || target.isGroup ? getDescendantIds(id, layersRef.current) : [];
+      const deleteSet = new Set([id, ...descIds]);
+      const nextLayers = layersRef.current.filter((l) => !deleteSet.has(l.id));
       setLayers(nextLayers);
       layersRef.current = nextLayers;
-      const remaining = (selectedLayerIdsRef.current || []).filter((x) => x !== id);
+      const remaining = (selectedLayerIdsRef.current || []).filter((x) => !deleteSet.has(x));
       applyLayerSelection(
         remaining,
-        selectedLayerIdRef.current === id ? null : selectedLayerIdRef.current,
+        deleteSet.has(selectedLayerIdRef.current) ? null : selectedLayerIdRef.current,
         nextLayers
       );
       pushHistory(null, nextLayers, 'Delete Layer');
@@ -4345,27 +4335,24 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
   const handleDuplicateLayer = useCallback(
     (id) => {
-      const layer = layersRef.current.find((l) => l.id === id);
-      if (!layer) return;
-
-      const idx = layersRef.current.findIndex((l) => l.id === id);
-      const newLayer = {
-        ...JSON.parse(JSON.stringify(layer)),
-        id: createUniqueLayerId(layer.type || 'layer', layersRef.current),
-        name: generateDuplicateLayerName(layer.name || 'Layer', layersRef.current),
-        isBackground: false,
-        x: Math.round((layer.x || 0) + 24),
-        y: Math.round((layer.y || 0) + 24),
-      };
-
-      const nextLayers = [...layersRef.current];
-      nextLayers.splice(idx + 1, 0, newLayer);
+      const targetLayer = layersRef.current.find((l) => l.id === id);
+      if (!targetLayer) return;
+      const result = duplicateLayerHierarchy(layersRef.current, id, {
+        offsetX: 24,
+        offsetY: 24,
+        generateName: generateDuplicateLayerName,
+      });
+      if (!result) return;
+      const { nextLayers, duplicatedTopId } = result;
+      const isGroup = Boolean(targetLayer.type === 'group' || targetLayer.isGroup);
       setLayers(nextLayers);
       layersRef.current = nextLayers;
-      applyLayerSelection([newLayer.id], newLayer.id, nextLayers);
-      pushHistory(null, nextLayers, 'Duplicate Layer');
+      applyLayerSelection([duplicatedTopId], duplicatedTopId, nextLayers);
+      setActiveTool('move');
+      pushHistory(null, nextLayers, isGroup ? 'Duplicate Group' : 'Duplicate Layer');
+      markActiveDocDirty?.();
     },
-    [applyLayerSelection, pushHistory]
+    [applyLayerSelection, markActiveDocDirty, pushHistory]
   );
 
   const handleDuplicateSelectedLayers = useCallback(() => {
@@ -5229,8 +5216,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     const originalUrl = backup?.dataUrl || layer?.dataUrl || (layer?.id === 'background' ? currentDataUrl : null);
     if (!originalUrl) return;
 
-    filterPreviewSeqRef.current += 1;
+    const seq = ++filterPreviewSeqRef.current;
     const filteredUrl = await applyFilter(originalUrl, filterItem.type, paramVal);
+    if (seq !== filterPreviewSeqRef.current || !filteredUrl || !filteredUrl.startsWith('data:image/')) return;
     const nextLayers = layersRef.current.map((l) =>
       l.id === targetId ? { ...l, type: 'image', dataUrl: filteredUrl } : l
     );
@@ -5266,7 +5254,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     }
 
     const filteredUrl = await applyFilter(originalUrl, filterItem.type, paramVal);
-    if (seq !== filterPreviewSeqRef.current) return;
+    if (seq !== filterPreviewSeqRef.current || !filteredUrl || !filteredUrl.startsWith('data:image/')) return;
     const nextLayers = layersRef.current.map((l) =>
       l.id === targetId ? { ...l, dataUrl: filteredUrl } : l
     );
@@ -14672,9 +14660,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
     ctx.beginPath();
 
-    if (shapeType === 'rect') {
-      ctx.rect(x, y, w, h);
-    } else if (shapeType === 'rounded-rect') {
+    if (shapeType === 'rect' || shapeType === 'rounded-rect') {
       const radii = getLayerCornerRadii(shape);
       const hasCustomCorners =
         radii.tl !== radii.tr || radii.tl !== radii.br || radii.tl !== radii.bl;
@@ -16702,6 +16688,17 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             <MobileTopToolsBar
               activeTool={activeTool}
               onSelectTool={handleToolSelect}
+              onSelectMobileBottomCategory={(cat) => setMobileBottomCategory((p) => (p === cat ? null : cat))}
+              onOpenMobilePanel={(tab) => setMobilePanelTab((p) => (p === tab ? null : tab))}
+              onEnterRotateMode={() => enterMobileShapeRotationMode(selectedLayer?.id)}
+              onFlipH={handleFlipLayerH}
+              onAlignLayers={handleAlignSelectedLayers}
+              onDistributeLayers={handleDistributeSelectedLayers}
+              onOpenCanvasModal={() => setShowCanvasSizeModal(true)}
+              showRulers={showRulers}
+              onToggleRulers={() => setShowRulers((p) => !p)}
+              showGuides={showGuides}
+              onToggleGuides={() => setShowGuides((p) => !p)}
             />
           )}
 
@@ -19289,6 +19286,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               currentHeight={currentHeight}
               onUpdateLayer={handleUpdateLayer}
               onCommitProcessedLayer={(layerId, nextDataUrl, historyLabel) => {
+                if (!nextDataUrl || typeof nextDataUrl !== 'string') return;
                 const nextLayers = layersRef.current.map((l) =>
                   l.id === layerId ? { ...l, type: 'image', dataUrl: nextDataUrl } : l
                 );
@@ -19331,6 +19329,13 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onEnterShapeRotationMode={() => enterMobileShapeRotationMode(selectedLayer?.id)}
               onCommitShapeRotation={commitMobileShapeRotation}
               onCancelShapeRotation={cancelMobileShapeRotation}
+              selectedLayerIds={selectedLayerIds}
+              onAlignLayers={handleAlignSelectedLayers}
+              onDistributeLayers={handleDistributeSelectedLayers}
+              onGroupLayers={handleGroupSelectedLayers}
+              onUngroupLayers={handleUngroupSelected}
+              isShapeSheetDismissed={Boolean(selectedLayer?.id && dismissedShapeSheetId === selectedLayer.id)}
+              onCloseShapeSheet={() => setDismissedShapeSheetId(selectedLayer?.id || '__closed__')}
               onFreeTransform={() => handleStartTransform('free')}
               resizeWidth={resizeWidth}
               resizeHeight={resizeHeight}
@@ -19339,6 +19344,36 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               lockAspectRatio={lockAspectRatio}
               onToggleLockAspect={() => setLockAspectRatio((p) => !p)}
               onApplyResize={handleApplyResize}
+            />
+          )}
+
+          {hasImage && (
+            <MobileObjectActionsBar
+              selectedLayer={selectedLayer}
+              totalLayers={layers.length}
+              hasClipboardContent={hasClipboardContent}
+              hidden={
+                !selectedLayer ||
+                Boolean(activeSelection && activeSelection.width > 0 && activeSelection.height > 0) ||
+                Boolean(selectionTransformBox) ||
+                Boolean(activeTransformMode) ||
+                isCropTool ||
+                isPerspectiveCropTool ||
+                Boolean(mobilePanelTab) ||
+                Boolean(editingTextLayerId && editingTextLayerId === selectedLayer?.id) ||
+                Boolean(mobileShapeRotationState && mobileShapeRotationState.layerId === selectedLayer?.id)
+              }
+              onDuplicate={handleDuplicateLayer}
+              onCopy={handleCopyLayers}
+              onPaste={handlePasteLayers}
+              onDelete={handleDeleteLayer}
+              onToggleLock={handleToggleLockLayer}
+              onMore={() => {
+                setDismissedShapeSheetId(null);
+                if (selectedLayer?.type !== 'shape' && selectedLayer?.type !== 'text') {
+                  setMobilePanelTab('layers');
+                }
+              }}
             />
           )}
 

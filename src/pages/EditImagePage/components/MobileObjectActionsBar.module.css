@@ -1,0 +1,86 @@
+.mobileObjectActionsBar {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .mobileObjectActionsBar {
+    position: relative;
+    order: 2;
+    align-self: center;
+    margin: 4px auto 6px;
+    flex-shrink: 0;
+    z-index: 82;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    max-width: calc(100vw - 14px);
+    padding: 4px 5px;
+    border-radius: 14px;
+    background: rgba(15, 17, 34, 0.96);
+    border: 1px solid rgba(168, 85, 247, 0.45);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.52);
+    backdrop-filter: blur(10px);
+    pointer-events: auto;
+    user-select: none;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .mobileObjectActionsBar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .actionBtn {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 48px;
+    min-height: 42px;
+    padding: 4px 7px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: #e2e8f0;
+    font-size: 0.64rem;
+    font-weight: 600;
+    font-family: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+  }
+
+  .actionBtn:active:not(:disabled) {
+    background: rgba(139, 92, 246, 0.28);
+  }
+
+  .actionBtnPrimary {
+    background: rgba(139, 92, 246, 0.24);
+    border-color: rgba(168, 85, 247, 0.55);
+    color: #f3e8ff;
+  }
+
+  .actionBtnActive {
+    background: rgba(245, 158, 11, 0.18);
+    border-color: rgba(245, 158, 11, 0.55);
+    color: #fde68a;
+  }
+
+  .actionBtnDanger {
+    color: #f87171;
+  }
+
+  .actionBtnDanger:active:not(:disabled) {
+    background: rgba(239, 68, 68, 0.22);
+    border-color: rgba(239, 68, 68, 0.55);
+    color: #fecaca;
+  }
+
+  .actionBtn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}

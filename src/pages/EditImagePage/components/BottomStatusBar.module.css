@@ -531,6 +531,7 @@
 
 @media (max-width: 767px) {
   .statusBar {
+    order: 4;
     height: auto;
     min-height: 56px;
     padding: 0;
