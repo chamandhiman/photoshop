@@ -1,15 +1,24 @@
-.mobileObjectActionsBar {
+.mobileObjectActionsWrap {
   display: none;
 }
 
 @media (max-width: 767px) {
-  .mobileObjectActionsBar {
+  .mobileObjectActionsWrap {
     position: relative;
     order: 2;
     align-self: center;
     margin: 4px auto 6px;
     flex-shrink: 0;
     z-index: 82;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    max-width: calc(100vw - 14px);
+    pointer-events: auto;
+    user-select: none;
+  }
+
+  .mobileObjectActionsBar {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -21,14 +30,144 @@
     border: 1px solid rgba(168, 85, 247, 0.45);
     box-shadow: 0 10px 26px rgba(0, 0, 0, 0.52);
     backdrop-filter: blur(10px);
-    pointer-events: auto;
-    user-select: none;
     overflow-x: auto;
     scrollbar-width: none;
   }
 
   .mobileObjectActionsBar::-webkit-scrollbar {
     display: none;
+  }
+
+  .moreMenuPopup {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    right: 0;
+    min-width: 178px;
+    max-width: calc(100vw - 24px);
+    padding: 6px;
+    border-radius: 13px;
+    background: rgba(15, 17, 34, 0.98);
+    border: 1px solid rgba(168, 85, 247, 0.48);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65);
+    backdrop-filter: blur(12px);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    z-index: 95;
+  }
+
+  .moreMenuItem {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 38px;
+    padding: 7px 10px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    color: #e2e8f0;
+    font-size: 0.78rem;
+    font-weight: 600;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .moreMenuItem:active,
+  .moreMenuItem:hover {
+    background: rgba(139, 92, 246, 0.24);
+    border-color: rgba(168, 85, 247, 0.45);
+    color: #ffffff;
+  }
+
+  .renameBackdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 7, 18, 0.68);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 2600;
+  }
+
+  .renameDialog {
+    width: min(320px, 100%);
+    background: #14172b;
+    border: 1px solid rgba(168, 85, 247, 0.5);
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .renameHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: #f8fafc;
+    font-size: 0.9rem;
+    font-weight: 700;
+  }
+
+  .renameCloseBtn {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    background: rgba(255, 255, 255, 0.05);
+    color: #cbd5e1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .renameInput {
+    width: 100%;
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 9px;
+    border: 1px solid rgba(168, 85, 247, 0.45);
+    background: #0b0d1b;
+    color: #f8fafc;
+    font-size: 0.85rem;
+    font-family: inherit;
+    box-sizing: border-box;
+  }
+
+  .renameActions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .renameCancelBtn {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    background: transparent;
+    color: #cbd5e1;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .renameSaveBtn {
+    height: 34px;
+    padding: 0 16px;
+    border-radius: 9px;
+    border: 1px solid rgba(192, 132, 252, 0.7);
+    background: linear-gradient(135deg, #873bfa 0%, #6d28d9 100%);
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
   }
 
   .actionBtn {

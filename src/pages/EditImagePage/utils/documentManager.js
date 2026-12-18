@@ -47,6 +47,57 @@ export function ensureUniqueLayerIds(layers = []) {
 }
 
 /**
+ * Returns true only for a document's protected (locked) Background layer,
+ * identified by layer model metadata (isBackground / id === 'background') rather than name.
+ * Explicitly unlocked (locked === false) or converted (isBackground === false) layers
+ * are treated as normal editable layers.
+ */
+export function isProtectedBackgroundLayer(layer) {
+  if (!layer) return false;
+  const hasBgMetadata = Boolean(layer.isBackground) || layer.id === 'background';
+  if (!hasBgMetadata) return false;
+  return layer.locked !== false;
+}
+
+/**
+ * Returns true when a layer has copyable appearance properties (fill, stroke, opacity,
+ * blend mode, corner radius, blur/noise, or enabled layer styles).
+ */
+export function hasCopyableStyle(layer) {
+  if (!layer) return false;
+  if (layer.type === 'shape') return true;
+  if ((layer.opacity ?? 100) !== 100) return true;
+  if (layer.blendMode && layer.blendMode !== 'normal') return true;
+  if ((layer.borderRadius ?? 0) > 0) return true;
+  if ((layer.strokeWidth ?? 0) > 0) return true;
+  if ((layer.blur ?? 0) > 0 || (layer.noise ?? 0) > 0) return true;
+  if (layer.styles && Object.values(layer.styles).some((s) => s && s.enabled)) return true;
+  return false;
+}
+
+/**
+ * Extracts supported appearance properties from a layer without copying pixel/image content.
+ */
+export function extractLayerStyle(layer) {
+  if (!layer) return null;
+  const stylePatch = {
+    opacity: layer.opacity ?? 100,
+    blendMode: layer.blendMode || 'normal',
+  };
+  if (layer.fillColor !== undefined) stylePatch.fillColor = layer.fillColor;
+  if (layer.color !== undefined && layer.type === 'text') stylePatch.color = layer.color;
+  if (layer.strokeColor !== undefined) stylePatch.strokeColor = layer.strokeColor;
+  if (layer.strokeWidth !== undefined) stylePatch.strokeWidth = layer.strokeWidth;
+  if (layer.strokeType !== undefined) stylePatch.strokeType = layer.strokeType;
+  if (layer.borderRadius !== undefined) stylePatch.borderRadius = layer.borderRadius;
+  if (layer.cornerRadii !== undefined) stylePatch.cornerRadii = JSON.parse(JSON.stringify(layer.cornerRadii));
+  if (layer.blur !== undefined) stylePatch.blur = layer.blur;
+  if (layer.noise !== undefined) stylePatch.noise = layer.noise;
+  if (layer.styles !== undefined) stylePatch.styles = JSON.parse(JSON.stringify(layer.styles));
+  return stylePatch;
+}
+
+/**
  * Safely deep-clone a layer object, preserving all creative properties and assigning a new ID.
  */
 export function cloneLayerData(layer, newId = null, existingLayers = []) {

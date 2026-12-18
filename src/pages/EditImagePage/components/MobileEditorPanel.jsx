@@ -52,10 +52,13 @@ import {
   LayoutGrid,
   FolderPlus,
   FolderMinus,
+  Unlock,
+  Palette,
 } from 'lucide-react';
 import { SearchableFontSelect } from './SearchableFontSelect';
 import { NumericInput } from './NumericInput';
 import { applyFilter } from '../utils/filterUtils';
+import { isProtectedBackgroundLayer } from '../utils/documentManager';
 import styles from './MobileEditorPanel.module.css';
 
 const ESSENTIAL_TOOLS = [
@@ -453,6 +456,8 @@ export function MobileBottomEditingPanel({
   onUngroupLayers,
   isShapeSheetDismissed = false,
   onCloseShapeSheet,
+  onOpenCanvasBgModal,
+  onUnlockBackground,
   // Resize
   resizeWidth,
   resizeHeight,
@@ -1027,9 +1032,10 @@ export function MobileBottomEditingPanel({
   const isShapeCtx =
     selectedLayer?.type === 'shape' ||
     ['rect', 'rounded-rect', 'circle', 'ellipse', 'triangle', 'star', 'polygon', 'line', 'arrow', 'custom-shape'].includes(activeTool);
-  const isImageCtx = !isTextCtx && !isBrushCtx && !isPencilCtx && !isShapeCtx && (selectedLayer?.type === 'image' || selectedLayer?.type === 'blank');
+  const isBgCtx = !isTextCtx && !isBrushCtx && !isPencilCtx && !isShapeCtx && isProtectedBackgroundLayer(selectedLayer);
+  const isImageCtx = !isTextCtx && !isBrushCtx && !isPencilCtx && !isShapeCtx && !isBgCtx && (selectedLayer?.type === 'image' || selectedLayer?.type === 'blank');
 
-  if ((!isTextCtx && !isBrushCtx && !isPencilCtx && !isShapeCtx && !isImageCtx) || (isShapeCtx && !isTextCtx && !isBrushCtx && !isPencilCtx && isShapeSheetDismissed && !isShapeRotationMode)) {
+  if ((!isTextCtx && !isBrushCtx && !isPencilCtx && !isShapeCtx && !isBgCtx && !isImageCtx) || (isShapeCtx && !isTextCtx && !isBrushCtx && !isPencilCtx && isShapeSheetDismissed && !isShapeRotationMode)) {
     return null;
   }
 
@@ -2299,6 +2305,48 @@ export function MobileBottomEditingPanel({
           </div>
         );
       })()}
+
+      {isBgCtx && (
+        <div className={styles.ctxStack} data-testid="mobile-background-panel">
+          <div className={styles.shapeHeaderRow}>
+            <span className={styles.shapePanelTitle}>{selectedLayer?.name || 'Background'}</span>
+            <div className={styles.chipRow}>
+              <button
+                type="button"
+                className={styles.catPill}
+                onClick={() => onOpenCanvasBgModal?.()}
+                data-testid="mobile-bg-color-btn"
+              >
+                <Palette size={12} /> Background Color
+              </button>
+              <button
+                type="button"
+                className={styles.catPill}
+                onClick={() => onUnlockBackground?.()}
+                data-testid="mobile-bg-unlock-btn"
+              >
+                <Unlock size={12} /> Unlock
+              </button>
+            </div>
+          </div>
+          <div className={styles.sliderRow}>
+            <span className={styles.sliderLabel}>Opacity</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={selectedLayer?.opacity ?? 100}
+              onChange={(e) =>
+                onUpdateLayer?.(selectedLayer.id, { opacity: Number(e.target.value) }, true)
+              }
+              className={styles.rangeInput}
+              aria-label="Background Opacity"
+              data-testid="mobile-bg-opacity-slider"
+            />
+            <span className={styles.valueBadge}>{selectedLayer?.opacity ?? 100}%</span>
+          </div>
+        </div>
+      )}
 
       {isImageCtx && (
         <div className={styles.ctxStack}>

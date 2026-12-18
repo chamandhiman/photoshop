@@ -39,6 +39,8 @@ import {
   pasteClipboardIntoDocument,
   computeDocumentContentSignature,
   duplicateLayerHierarchy,
+  isProtectedBackgroundLayer,
+  extractLayerStyle,
 } from './utils/documentManager';
 import { EditorTopBar } from './components/EditorTopBar';
 import { CanvasRulers } from './components/CanvasRulers';
@@ -1330,6 +1332,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const [mobileBottomCategory, setMobileBottomCategory] = useState(null);
   const [isMobileImagePickerOpen, setIsMobileImagePickerOpen] = useState(false);
   const [dismissedShapeSheetId, setDismissedShapeSheetId] = useState(null);
+  const [copiedLayerStyle, setCopiedLayerStyle] = useState(null);
   const activePointersRef = useRef(new Map());
   const pinchStateRef = useRef(null);
   const lastTapRef = useRef({ time: 0, x: 0, y: 0 });
@@ -6247,10 +6250,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const handleSendToBack = useCallback(
     (layerId) => {
       const idx = layersRef.current.findIndex((l) => l.id === layerId);
-      if (idx <= 0) return;
+      const minIdx = isProtectedBackgroundLayer(layersRef.current[0]) ? 1 : 0;
+      if (idx <= minIdx) return;
       const nextLayers = [...layersRef.current];
       const [moved] = nextLayers.splice(idx, 1);
-      nextLayers.unshift(moved);
+      nextLayers.splice(minIdx, 0, moved);
       setLayers(nextLayers);
       layersRef.current = nextLayers;
       pushHistory(null, nextLayers, 'Send to Back');
@@ -6265,6 +6269,38 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       handleUpdateLayer(layerId, { name: trimmed }, true);
     },
     [handleUpdateLayer]
+  );
+
+  const handleCopyLayerStyle = useCallback((layerId) => {
+    const layer = layersRef.current.find((l) => l.id === layerId);
+    if (!layer) return;
+    const style = extractLayerStyle(layer);
+    if (style) setCopiedLayerStyle(style);
+  }, []);
+
+  const handlePasteLayerStyle = useCallback(
+    (layerId) => {
+      if (!copiedLayerStyle) return;
+      const target = layersRef.current.find((l) => l.id === layerId);
+      if (!target || isProtectedBackgroundLayer(target)) return;
+      const patch = {
+        opacity: copiedLayerStyle.opacity,
+        blendMode: copiedLayerStyle.blendMode,
+      };
+      if (copiedLayerStyle.styles !== undefined) patch.styles = JSON.parse(JSON.stringify(copiedLayerStyle.styles));
+      if (copiedLayerStyle.blur !== undefined) patch.blur = copiedLayerStyle.blur;
+      if (copiedLayerStyle.noise !== undefined) patch.noise = copiedLayerStyle.noise;
+      if (target.type === 'shape') {
+        if (copiedLayerStyle.fillColor !== undefined) patch.fillColor = copiedLayerStyle.fillColor;
+        if (copiedLayerStyle.strokeColor !== undefined) patch.strokeColor = copiedLayerStyle.strokeColor;
+        if (copiedLayerStyle.strokeWidth !== undefined) patch.strokeWidth = copiedLayerStyle.strokeWidth;
+        if (copiedLayerStyle.strokeType !== undefined) patch.strokeType = copiedLayerStyle.strokeType;
+        if (copiedLayerStyle.borderRadius !== undefined) patch.borderRadius = copiedLayerStyle.borderRadius;
+        if (copiedLayerStyle.cornerRadii !== undefined) patch.cornerRadii = JSON.parse(JSON.stringify(copiedLayerStyle.cornerRadii));
+      }
+      handleUpdateLayer(layerId, patch, true);
+    },
+    [copiedLayerStyle, handleUpdateLayer]
   );
 
   const handleToggleHideLayer = useCallback(
@@ -19336,6 +19372,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onUngroupLayers={handleUngroupSelected}
               isShapeSheetDismissed={Boolean(selectedLayer?.id && dismissedShapeSheetId === selectedLayer.id)}
               onCloseShapeSheet={() => setDismissedShapeSheetId(selectedLayer?.id || '__closed__')}
+              onOpenCanvasBgModal={() => setShowCanvasBgModal(true)}
+              onUnlockBackground={() => selectedLayer?.id && handleToggleLockLayer(selectedLayer.id)}
               onFreeTransform={() => handleStartTransform('free')}
               resizeWidth={resizeWidth}
               resizeHeight={resizeHeight}
@@ -19350,8 +19388,12 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           {hasImage && (
             <MobileObjectActionsBar
               selectedLayer={selectedLayer}
+              selectedLayerIds={selectedLayerIds}
               totalLayers={layers.length}
+              layerIndex={selectedLayer ? layers.findIndex((l) => l.id === selectedLayer.id) : -1}
+              hasProtectedBackground={isProtectedBackgroundLayer(layers[0])}
               hasClipboardContent={hasClipboardContent}
+              hasCopiedStyle={Boolean(copiedLayerStyle)}
               hidden={
                 !selectedLayer ||
                 Boolean(activeSelection && activeSelection.width > 0 && activeSelection.height > 0) ||
@@ -19368,12 +19410,13 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onPaste={handlePasteLayers}
               onDelete={handleDeleteLayer}
               onToggleLock={handleToggleLockLayer}
-              onMore={() => {
-                setDismissedShapeSheetId(null);
-                if (selectedLayer?.type !== 'shape' && selectedLayer?.type !== 'text') {
-                  setMobilePanelTab('layers');
-                }
-              }}
+              onRenameLayer={handleRenameLayer}
+              onGroupLayers={handleGroupSelectedLayers}
+              onUngroupLayers={handleUngroupSelected}
+              onBringToFront={handleBringToFront}
+              onSendToBack={handleSendToBack}
+              onCopyStyle={handleCopyLayerStyle}
+              onPasteStyle={handlePasteLayerStyle}
             />
           )}
 
