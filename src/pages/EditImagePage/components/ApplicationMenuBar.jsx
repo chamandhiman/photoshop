@@ -5,6 +5,7 @@ import {
   Menu,
   ChevronDown,
   Undo2,
+  Settings,
   Redo2,
   Maximize,
   Maximize2,
@@ -132,6 +133,7 @@ export function ApplicationMenuBar({
   onTransformSelection,
   onDeleteSelectedPixels,
   onConvertSelectionToMask,
+  onOpenPreferences,
   // Filter callback
   onOpenFilter,
   // View toggles
@@ -801,6 +803,20 @@ export function ApplicationMenuBar({
                     <span>Clear Selection</span>
                   </div>
                   <span className={styles.shortcutBadge}>Delete</span>
+                </button>
+
+                <div className={styles.dropdownDivider} />
+
+                <button
+                  type="button"
+                  className={styles.dropdownItem}
+                  onClick={() => handleItemClick(onOpenPreferences)}
+                  data-testid="menu-edit-preferences"
+                >
+                  <div className={styles.itemLabelGroup}>
+                    <Settings size={13} className={styles.itemIcon} />
+                    <span>Preferences...</span>
+                  </div>
                 </button>
               </div>
             )}
@@ -2047,6 +2063,9 @@ export function ApplicationMenuBar({
         onSelectAll={onSelectAll}
         onDeselect={onDeselect}
         onInvertSelection={onInvertSelection}
+        onTransformSelection={onTransformSelection}
+        onOpenPreferences={onOpenPreferences}
+        onOpenRecentProjects={() => navigate(ROUTES.dashboard)}
         onDeleteSelectedPixels={onDeleteSelectedPixels}
         onConvertSelectionToMask={onConvertSelectionToMask}
         onSelectAllLayers={onSelectAllLayers}

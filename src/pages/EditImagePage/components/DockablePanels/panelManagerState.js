@@ -15,7 +15,7 @@ export const PANEL_DEFS = {
     id: 'character',
     title: 'Character',
     shortTitle: 'Char',
-    defaultGroupKey: 'text-properties',
+    defaultGroupKey: 'doc-layers',
     defaultWidth: 300,
     defaultHeight: 340,
     minWidth: 240,
@@ -133,7 +133,7 @@ export function createInitialPanelManagerState() {
   return {
     dockWidth: DEFAULT_DOCK_WIDTH,
     nextZIndex: 100,
-    closedPanels: ['character', 'paragraph', 'effects', 'properties', 'history', 'channels'],
+    closedPanels: ['paragraph', 'effects', 'properties', 'history', 'channels'],
     groups: [
       {
         id: 'grp-doc-layers',
@@ -145,7 +145,7 @@ export function createInitialPanelManagerState() {
         width: DEFAULT_DOCK_WIDTH,
         height: 600,
         zIndex: 91,
-        panels: ['layers'],
+        panels: ['layers', 'character'],
         activePanelId: 'layers',
       },
     ],

@@ -514,3 +514,186 @@
 .hiddenFileInput {
   display: none;
 }
+
+.shapeHeaderRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.shapePanelTitle {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 84px;
+}
+
+.shapeTabGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shapeTabBtn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 17, 36, 0.72);
+  color: #cbd5e1;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.shapeTabBtnActive {
+  background: linear-gradient(135deg, #7c3aed, #9333ea);
+  border-color: rgba(216, 180, 254, 0.48);
+  color: #ffffff;
+}
+
+.shapeDoneBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 17, 36, 0.72);
+  color: #e2e8f0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.shapeSizeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.shapeDimGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shapeDimLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 17, 36, 0.85);
+  color: #94a3b8;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.shapeNumInput {
+  width: 46px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: #f8fafc;
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-family: inherit;
+  text-align: center;
+  outline: none;
+}
+
+.shapeLockBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 17, 36, 0.72);
+  color: #94a3b8;
+  cursor: pointer;
+}
+
+.shapeLockBtnActive {
+  border-color: rgba(168, 85, 247, 0.65);
+  background: rgba(139, 92, 246, 0.25);
+  color: #e9d5ff;
+}
+
+.transformFreeBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 17, 36, 0.82);
+  color: #e2e8f0;
+  font-size: 0.7rem;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.transformFreeBtnActive {
+  border-color: rgba(192, 132, 252, 0.8);
+  background: rgba(139, 92, 246, 0.35);
+  color: #ffffff;
+}
+
+.shapePresetsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.shapePresetIcons {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.shapePresetIcons::-webkit-scrollbar {
+  display: none;
+}
+
+.shapePresetIconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 17, 36, 0.75);
+  color: #cbd5e1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.shapePresetIconBtnActive {
+  border-color: rgba(192, 132, 252, 0.75);
+  background: rgba(139, 92, 246, 0.3);
+  color: #ffffff;
+}
+
+.shapeRotateHeaderActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

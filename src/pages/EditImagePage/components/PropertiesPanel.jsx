@@ -3999,7 +3999,52 @@ export function PropertiesPanel({
         />
       </div>
 
-      {/* Dimensions: Width & Height */}
+      {/* Dimensions: Width & Height + Aspect Lock + Transform Free */}
+      <div className={styles.sliderLabelRow} style={{ marginBottom: '4px', gap: '6px' }}>
+        <label className={styles.fieldLabel} style={{ marginBottom: 0 }}>Dimensions</label>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+          <button
+            type="button"
+            className={styles.lockToggleBtn}
+            style={{ width: 'auto', padding: '2px 7px', fontSize: '0.7rem', gap: '4px' }}
+            onClick={() =>
+              onUpdateLayer(
+                selectedLayer.id,
+                {
+                  lockAspect: !selectedLayer.lockAspect,
+                  freeTransform: selectedLayer.lockAspect ? selectedLayer.freeTransform : false,
+                },
+                true
+              )
+            }
+            title={selectedLayer.lockAspect ? 'Aspect ratio locked' : 'Lock aspect ratio'}
+            data-testid="shape-lock-aspect-btn"
+          >
+            {selectedLayer.lockAspect ? <Lock size={11} /> : <Unlock size={11} />}
+            <span>{selectedLayer.lockAspect ? 'Locked' : 'Ratio'}</span>
+          </button>
+          <button
+            type="button"
+            className={`${styles.lockToggleBtn} ${selectedLayer.freeTransform ? styles.lockToggleBtnLocked : ''}`}
+            style={{ width: 'auto', padding: '2px 7px', fontSize: '0.7rem', gap: '4px' }}
+            onClick={() => {
+              const nextFree = !selectedLayer.freeTransform;
+              onUpdateLayer(
+                selectedLayer.id,
+                {
+                  freeTransform: nextFree,
+                  lockAspect: nextFree ? false : selectedLayer.lockAspect,
+                },
+                true
+              );
+            }}
+            title="Unlock aspect-ratio constraints for unrestricted corner dragging"
+            data-testid="shape-transform-free-btn"
+          >
+            <span>Transform Free</span>
+          </button>
+        </div>
+      </div>
       <div className={styles.gridTwoCols}>
         <div className={styles.fieldGroup}>
           <label className={styles.fieldLabel}>Width (px)</label>
@@ -4007,12 +4052,17 @@ export function PropertiesPanel({
             type="number"
             min="5"
             max="8000"
-            value={selectedLayer.width || 100}
+            value={Math.round(selectedLayer.width || 100)}
             onChange={(e) => {
               const newW = Math.max(5, parseInt(e.target.value, 10) || 5);
-              onUpdateLayer(selectedLayer.id, { width: newW }, true);
+              const ratio = (selectedLayer.width || 100) / Math.max(1, selectedLayer.height || 100);
+              const newH = selectedLayer.lockAspect && !selectedLayer.freeTransform
+                ? Math.max(5, Math.round(newW / ratio))
+                : selectedLayer.height;
+              onUpdateLayer(selectedLayer.id, { width: newW, height: newH }, true);
             }}
             className={styles.numberInput}
+            data-testid="shape-width-input"
           />
         </div>
         <div className={styles.fieldGroup}>
@@ -4021,12 +4071,17 @@ export function PropertiesPanel({
             type="number"
             min="5"
             max="8000"
-            value={selectedLayer.height || 100}
+            value={Math.round(selectedLayer.height || 100)}
             onChange={(e) => {
               const newH = Math.max(5, parseInt(e.target.value, 10) || 5);
-              onUpdateLayer(selectedLayer.id, { height: newH }, true);
+              const ratio = (selectedLayer.width || 100) / Math.max(1, selectedLayer.height || 100);
+              const newW = selectedLayer.lockAspect && !selectedLayer.freeTransform
+                ? Math.max(5, Math.round(newH * ratio))
+                : selectedLayer.width;
+              onUpdateLayer(selectedLayer.id, { width: newW, height: newH }, true);
             }}
             className={styles.numberInput}
+            data-testid="shape-height-input"
           />
         </div>
       </div>
@@ -4199,20 +4254,45 @@ export function PropertiesPanel({
       </div>
 
       {/* Dimensions: Width & Height */}
+      <div className={styles.sliderLabelRow} style={{ marginBottom: '4px' }}>
+        <label className={styles.fieldLabel} style={{ marginBottom: 0 }}>Dimensions</label>
+        <button
+          type="button"
+          className={styles.lockToggleBtn}
+          style={{ width: 'auto', padding: '2px 8px', fontSize: '0.72rem', gap: '4px' }}
+          onClick={() =>
+            onUpdateLayer(
+              selectedLayer.id,
+              { lockAspect: selectedLayer.lockAspect === false },
+              true
+            )
+          }
+          title={
+            selectedLayer.lockAspect !== false
+              ? 'Aspect ratio locked (click to unlock)'
+              : 'Aspect ratio unlocked (click to lock)'
+          }
+          data-testid="image-lock-aspect-btn"
+        >
+          {selectedLayer.lockAspect !== false ? <Lock size={11} /> : <Unlock size={11} />}
+          <span>{selectedLayer.lockAspect !== false ? 'Ratio Locked' : 'Free'}</span>
+        </button>
+      </div>
       <div className={styles.gridTwoCols}>
         <div className={styles.fieldGroup}>
           <label className={styles.fieldLabel}>Width (px)</label>
           <input
             type="number"
-            min="10"
+            min="5"
             max="8000"
             value={selectedLayer.width || 100}
             onChange={(e) => {
-              const newW = Math.max(10, parseInt(e.target.value, 10) || 10);
+              const newW = Math.max(5, parseInt(e.target.value, 10) || 5);
               const ratio = (selectedLayer.originalWidth && selectedLayer.originalHeight)
                 ? selectedLayer.originalWidth / selectedLayer.originalHeight
                 : (selectedLayer.width / (selectedLayer.height || 1));
-              const newH = selectedLayer.lockAspect ? Math.round(newW / ratio) : selectedLayer.height;
+              const isLocked = selectedLayer.lockAspect !== false;
+              const newH = isLocked ? Math.max(5, Math.round(newW / ratio)) : selectedLayer.height;
               onUpdateLayer(selectedLayer.id, { width: newW, height: newH }, true);
             }}
             className={styles.numberInput}
@@ -4222,15 +4302,16 @@ export function PropertiesPanel({
           <label className={styles.fieldLabel}>Height (px)</label>
           <input
             type="number"
-            min="10"
+            min="5"
             max="8000"
             value={selectedLayer.height || 100}
             onChange={(e) => {
-              const newH = Math.max(10, parseInt(e.target.value, 10) || 10);
+              const newH = Math.max(5, parseInt(e.target.value, 10) || 5);
               const ratio = (selectedLayer.originalWidth && selectedLayer.originalHeight)
                 ? selectedLayer.originalWidth / selectedLayer.originalHeight
                 : (selectedLayer.width / (selectedLayer.height || 1));
-              const newW = selectedLayer.lockAspect ? Math.round(newH * ratio) : selectedLayer.width;
+              const isLocked = selectedLayer.lockAspect !== false;
+              const newW = isLocked ? Math.max(5, Math.round(newH * ratio)) : selectedLayer.width;
               onUpdateLayer(selectedLayer.id, { width: newW, height: newH }, true);
             }}
             className={styles.numberInput}

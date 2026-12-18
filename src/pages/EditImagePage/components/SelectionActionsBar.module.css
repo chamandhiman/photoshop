@@ -1,0 +1,89 @@
+.selectionActionsBar {
+  position: absolute;
+  left: var(--sel-bar-left, 12px);
+  top: var(--sel-bar-top, 12px);
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(15, 17, 34, 0.95);
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(10px);
+  pointer-events: auto;
+  user-select: none;
+}
+
+.actionBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #e2e8f0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.actionBtn:hover {
+  background: rgba(139, 92, 246, 0.22);
+  border-color: rgba(168, 85, 247, 0.45);
+  color: #ffffff;
+}
+
+.actionBtnPaste {
+  background: rgba(139, 92, 246, 0.28);
+  border-color: rgba(168, 85, 247, 0.65);
+  color: #f3e8ff;
+}
+
+.actionBtnPaste:hover {
+  background: rgba(147, 51, 234, 0.45);
+  border-color: rgba(192, 132, 252, 0.85);
+}
+
+.actionBtn:active {
+  background: rgba(139, 92, 246, 0.35);
+}
+
+@media (max-width: 767px) {
+  .selectionActionsBar {
+    position: fixed;
+    left: 50%;
+    top: auto;
+    bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 82;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(58px, 1fr);
+    max-width: calc(100vw - 16px);
+    padding: 5px 6px;
+    gap: 4px;
+    border-radius: 14px;
+    background: rgba(15, 17, 34, 0.96);
+    border: 1px solid rgba(168, 85, 247, 0.5);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  }
+
+  .actionBtn {
+    flex-direction: column;
+    gap: 3px;
+    height: auto;
+    min-height: 48px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    font-size: 0.68rem;
+    font-weight: 600;
+  }
+}

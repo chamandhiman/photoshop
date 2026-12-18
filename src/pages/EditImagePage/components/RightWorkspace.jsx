@@ -10,7 +10,9 @@ import {
 import { LayersPanel } from './LayersPanel';
 import { PropertiesPanel } from './PropertiesPanel';
 import { HistoryPanel } from './HistoryPanel';
+import { useRef } from 'react';
 import { DockablePanelHost } from './DockablePanels/DockablePanelHost';
+import { useNumericPanelEnhancer } from '../utils/numericInputUtils';
 import { FontSettingsModal } from './FontSettingsModal';
 import { ChannelsPanel } from './ChannelsPanel';
 import { closePanel } from './DockablePanels/panelManagerState';
@@ -177,10 +179,13 @@ export function RightWorkspace({
   isAssetsOpen = false,
   onToggleAssets,
 }) {
+  const propsPanelRef = useRef(null);
+  useNumericPanelEnhancer(propsPanelRef);
+
   const renderPanelContent = (panelId) => {
     if (panelId === 'properties') {
       return (
-        <div data-testid="properties-panel" style={{ height: '100%', overflowY: 'auto' }}>
+        <div ref={propsPanelRef} data-testid="properties-panel" style={{ height: '100%', overflowY: 'auto' }}>
           <PropertiesPanel
             hasImage={hasImage}
             activeTool={activeTool}

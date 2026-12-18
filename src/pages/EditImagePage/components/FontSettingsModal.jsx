@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import {
   SlidersHorizontal,
   AlignLeft,
@@ -19,6 +19,8 @@ import {
   useModalBehavior,
 } from './ModalSystem';
 import { SearchableFontSelect } from './SearchableFontSelect';
+import { NumericInput } from './NumericInput';
+import { useNumericPanelEnhancer } from '../utils/numericInputUtils';
 import {
   getStyleAtRange,
   getEffectiveParagraphStyles,
@@ -65,6 +67,8 @@ export function FontSettingsModal({
   const activeTab = forcedTab || internalTab;
   const setActiveTab = setInternalTab;
   const [expandedEffect, setExpandedEffect] = useState('dropShadow');
+  const panelBodyRef = useRef(null);
+  useNumericPanelEnhancer(panelBodyRef);
 
   const { modalRef, position, dragHandleProps } = useDraggableModal({
     isOpen,
@@ -140,7 +144,7 @@ export function FontSettingsModal({
         </div>
       )}
 
-      <div className={`${modalStyles.modalBody} ${styles.body} ${embedded ? styles.embeddedBody : ''}`}>
+      <div ref={panelBodyRef} className={`${modalStyles.modalBody} ${styles.body} ${embedded ? styles.embeddedBody : ''}`}>
           {activeTab === 'character' && (
             <div className={styles.sectionStack}>
               <div className={styles.fieldGroup}>
@@ -186,34 +190,28 @@ export function FontSettingsModal({
               <div className={styles.twoCol}>
                 <label className={styles.fieldGroup}>
                   <span className={styles.label}>Font Size (px)</span>
-                  <input
-                    type="number"
-                    min="4"
-                    max="500"
-                    step="0.5"
+                  <NumericInput
+                    min={4}
+                    max={500}
+                    step={1}
+                    shiftStep={10}
                     className={styles.numInput}
                     value={charStyle.fontSize || 32}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v) && v >= 4) onUpdateCharacter?.({ fontSize: v });
-                    }}
+                    onValueChange={(v) => onUpdateCharacter?.({ fontSize: v })}
                     data-testid="fs-font-size"
                   />
                 </label>
 
                 <label className={styles.fieldGroup}>
                   <span className={styles.label}>Line Height</span>
-                  <input
-                    type="number"
-                    min="0.6"
-                    max="4"
-                    step="0.05"
+                  <NumericInput
+                    min={0.6}
+                    max={4}
+                    step={0.05}
+                    shiftStep={0.5}
                     className={styles.numInput}
                     value={paraStyle.lineHeight ?? layer.lineHeight ?? 1.2}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v) && v >= 0.6) onUpdateParagraph?.({ lineHeight: v });
-                    }}
+                    onValueChange={(v) => onUpdateParagraph?.({ lineHeight: v })}
                     data-testid="fs-line-height"
                   />
                 </label>
@@ -222,34 +220,30 @@ export function FontSettingsModal({
               <div className={styles.twoCol}>
                 <label className={styles.fieldGroup}>
                   <span className={styles.label}>Letter Spacing (px)</span>
-                  <input
-                    type="number"
-                    min="-20"
-                    max="100"
-                    step="0.5"
+                  <NumericInput
+                    min={-20}
+                    max={100}
+                    step={0.5}
+                    shiftStep={5}
+                    allowNegative
                     className={styles.numInput}
                     value={charStyle.letterSpacing ?? 0}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v)) onUpdateCharacter?.({ letterSpacing: v });
-                    }}
+                    onValueChange={(v) => onUpdateCharacter?.({ letterSpacing: v })}
                     data-testid="fs-letter-spacing"
                   />
                 </label>
 
                 <label className={styles.fieldGroup}>
                   <span className={styles.label}>Word Spacing (px)</span>
-                  <input
-                    type="number"
-                    min="-20"
-                    max="100"
-                    step="1"
+                  <NumericInput
+                    min={-20}
+                    max={100}
+                    step={1}
+                    shiftStep={5}
+                    allowNegative
                     className={styles.numInput}
                     value={charStyle.wordSpacing ?? 0}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v)) onUpdateCharacter?.({ wordSpacing: v });
-                    }}
+                    onValueChange={(v) => onUpdateCharacter?.({ wordSpacing: v })}
                     data-testid="fs-word-spacing"
                   />
                 </label>
@@ -258,34 +252,28 @@ export function FontSettingsModal({
               <div className={styles.twoCol}>
                 <label className={styles.fieldGroup}>
                   <span className={styles.label}>Horizontal Scale (%)</span>
-                  <input
-                    type="number"
-                    min="25"
-                    max="300"
-                    step="5"
+                  <NumericInput
+                    min={25}
+                    max={300}
+                    step={5}
+                    shiftStep={25}
                     className={styles.numInput}
                     value={charStyle.horizontalScale ?? 100}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v) && v >= 25) onUpdateCharacter?.({ horizontalScale: v });
-                    }}
+                    onValueChange={(v) => onUpdateCharacter?.({ horizontalScale: v })}
                     data-testid="fs-h-scale"
                   />
                 </label>
 
                 <label className={styles.fieldGroup}>
                   <span className={styles.label}>Vertical Scale (%)</span>
-                  <input
-                    type="number"
-                    min="25"
-                    max="300"
-                    step="5"
+                  <NumericInput
+                    min={25}
+                    max={300}
+                    step={5}
+                    shiftStep={25}
                     className={styles.numInput}
                     value={charStyle.verticalScale ?? 100}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v) && v >= 25) onUpdateCharacter?.({ verticalScale: v });
-                    }}
+                    onValueChange={(v) => onUpdateCharacter?.({ verticalScale: v })}
                     data-testid="fs-v-scale"
                   />
                 </label>
@@ -294,17 +282,15 @@ export function FontSettingsModal({
               <div className={styles.twoCol}>
                 <label className={styles.fieldGroup}>
                   <span className={styles.label}>Baseline Shift (px)</span>
-                  <input
-                    type="number"
-                    min="-80"
-                    max="80"
-                    step="1"
+                  <NumericInput
+                    min={-80}
+                    max={80}
+                    step={1}
+                    shiftStep={10}
+                    allowNegative
                     className={styles.numInput}
                     value={charStyle.baselineShift ?? 0}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v)) onUpdateCharacter?.({ baselineShift: v });
-                    }}
+                    onValueChange={(v) => onUpdateCharacter?.({ baselineShift: v })}
                     data-testid="fs-baseline-shift"
                   />
                 </label>
@@ -353,22 +339,19 @@ export function FontSettingsModal({
                       }
                       data-testid="fs-stroke-color"
                     />
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="0.5"
+                    <NumericInput
+                      min={0}
+                      max={100}
+                      step={0.5}
+                      shiftStep={5}
                       className={styles.numInput}
                       value={charStyle.strokeWidth ?? 0}
-                      onChange={(e) => {
-                        const v = parseFloat(e.target.value);
-                        if (Number.isFinite(v) && v >= 0) {
-                          onUpdateCharacter?.({
-                            strokeWidth: v,
-                            strokeColor: charStyle.strokeColor || '#000000',
-                          });
-                        }
-                      }}
+                      onValueChange={(v) =>
+                        onUpdateCharacter?.({
+                          strokeWidth: v,
+                          strokeColor: charStyle.strokeColor || '#000000',
+                        })
+                      }
                       data-testid="fs-stroke-width"
                     />
                   </div>
@@ -474,6 +457,7 @@ export function FontSettingsModal({
                         key={al.id}
                         type="button"
                         className={`${styles.toggleBtn} ${(paraStyle.align || 'left') === al.id ? styles.toggleBtnActive : ''}`}
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => onUpdateParagraph?.({ align: al.id })}
                         title={al.title}
                         data-testid={`fs-align-${al.id}`}
@@ -488,34 +472,29 @@ export function FontSettingsModal({
               <div className={styles.twoCol}>
                 <label className={styles.fieldGroup}>
                   <span className={styles.label}>Line Height / Leading</span>
-                  <input
-                    type="number"
-                    min="0.6"
-                    max="4"
-                    step="0.05"
+                  <NumericInput
+                    min={0.6}
+                    max={4}
+                    step={0.05}
+                    shiftStep={0.5}
                     className={styles.numInput}
                     value={paraStyle.lineHeight ?? 1.2}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v) && v >= 0.6) onUpdateParagraph?.({ lineHeight: v });
-                    }}
+                    onValueChange={(v) => onUpdateParagraph?.({ lineHeight: v })}
                     data-testid="fs-para-line-height"
                   />
                 </label>
 
                 <label className={styles.fieldGroup}>
                   <span className={styles.label}>First-Line Indent (px)</span>
-                  <input
-                    type="number"
-                    min="-100"
-                    max="200"
-                    step="2"
+                  <NumericInput
+                    min={-100}
+                    max={200}
+                    step={2}
+                    shiftStep={20}
+                    allowNegative
                     className={styles.numInput}
                     value={paraStyle.firstLineIndent ?? 0}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v)) onUpdateParagraph?.({ firstLineIndent: v });
-                    }}
+                    onValueChange={(v) => onUpdateParagraph?.({ firstLineIndent: v })}
                     data-testid="fs-first-indent"
                   />
                 </label>
@@ -524,34 +503,28 @@ export function FontSettingsModal({
               <div className={styles.twoCol}>
                 <label className={styles.fieldGroup}>
                   <span className={styles.label}>Space Before (px)</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="200"
-                    step="2"
+                  <NumericInput
+                    min={0}
+                    max={200}
+                    step={2}
+                    shiftStep={20}
                     className={styles.numInput}
                     value={paraStyle.spaceBefore ?? 0}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v) && v >= 0) onUpdateParagraph?.({ spaceBefore: v });
-                    }}
+                    onValueChange={(v) => onUpdateParagraph?.({ spaceBefore: v })}
                     data-testid="fs-space-before"
                   />
                 </label>
 
                 <label className={styles.fieldGroup}>
                   <span className={styles.label}>Space After (px)</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="200"
-                    step="2"
+                  <NumericInput
+                    min={0}
+                    max={200}
+                    step={2}
+                    shiftStep={20}
                     className={styles.numInput}
                     value={paraStyle.spaceAfter ?? 0}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v) && v >= 0) onUpdateParagraph?.({ spaceAfter: v });
-                    }}
+                    onValueChange={(v) => onUpdateParagraph?.({ spaceAfter: v })}
                     data-testid="fs-space-after"
                   />
                 </label>
@@ -560,34 +533,28 @@ export function FontSettingsModal({
               <div className={styles.twoCol}>
                 <label className={styles.fieldGroup}>
                   <span className={styles.label}>Left Indent (px)</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="200"
-                    step="2"
+                  <NumericInput
+                    min={0}
+                    max={200}
+                    step={2}
+                    shiftStep={20}
                     className={styles.numInput}
                     value={paraStyle.leftIndent ?? 0}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v) && v >= 0) onUpdateParagraph?.({ leftIndent: v });
-                    }}
+                    onValueChange={(v) => onUpdateParagraph?.({ leftIndent: v })}
                     data-testid="fs-left-indent"
                   />
                 </label>
 
                 <label className={styles.fieldGroup}>
                   <span className={styles.label}>Right Indent (px)</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="200"
-                    step="2"
+                  <NumericInput
+                    min={0}
+                    max={200}
+                    step={2}
+                    shiftStep={20}
                     className={styles.numInput}
                     value={paraStyle.rightIndent ?? 0}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v) && v >= 0) onUpdateParagraph?.({ rightIndent: v });
-                    }}
+                    onValueChange={(v) => onUpdateParagraph?.({ rightIndent: v })}
                     data-testid="fs-right-indent"
                   />
                 </label>

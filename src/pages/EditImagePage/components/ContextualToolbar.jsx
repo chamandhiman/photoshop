@@ -30,6 +30,7 @@ import {
   AlignLeft,
   AlignCenter,
   AlignRight,
+  AlignJustify,
   AlignVerticalJustifyStart,
   AlignVerticalJustifyCenter,
   AlignVerticalJustifyEnd,
@@ -47,6 +48,7 @@ import {
   PenTool,
   Bandage,
   Pipette,
+  Settings,
   Trash2,
   Layers,
   SquareDashed,
@@ -61,7 +63,11 @@ import {
   PaintBucket,
   SlidersHorizontal,
 } from 'lucide-react';
-import { getStyleAtRange } from '../utils/richTextUtils';
+import {
+  getStyleAtRange,
+  getEffectiveParagraphStyles,
+  getSelectedParagraphIndices,
+} from '../utils/richTextUtils';
 import { EditableMetricDropdown } from './EditableMetricDropdown';
 import {
   SHAPE_TOOL_IDS,
@@ -291,6 +297,7 @@ export function ContextualToolbar({
   onOpenTextStyles,
   onOpenFontSettings,
   isFontSettingsOpen = false,
+  onOpenPreferences,
   textSelection = null,
   onUpdateTextFormatting,
   patchFeather = 4,
@@ -671,6 +678,16 @@ export function ContextualToolbar({
     isTextLayer && textSelection && textSelection.start !== textSelection.end
       ? { ...currentText, ...getStyleAtRange(selectedLayer, textSelection.start, textSelection.end) }
       : currentText;
+
+  const currentParaStyle = (() => {
+    if (!isTextLayer) return currentText;
+    const stylesList = getEffectiveParagraphStyles(selectedLayer);
+    const selStart = textSelection?.start ?? 0;
+    const selEnd = textSelection?.end ?? selStart;
+    const indices = getSelectedParagraphIndices(selectedLayer.text || '', selStart, selEnd);
+    const firstIdx = indices[0] ?? 0;
+    return { ...currentText, ...(stylesList[firstIdx] || {}) };
+  })();
 
   const handleTextUpdate = (changes) => {
     if (isTextLayer && onUpdateTextFormatting) {
@@ -1613,6 +1630,7 @@ export function ContextualToolbar({
                   ? styles.premiumToggleBtnActive
                   : ''
                   }`}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() =>
                   handleTextUpdate({
                     fontWeight:
@@ -1631,6 +1649,7 @@ export function ContextualToolbar({
                 type="button"
                 className={`${styles.premiumToggleBtn} ${currentCharStyle.fontStyle === 'italic' ? styles.premiumToggleBtnActive : ''
                   }`}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() =>
                   handleTextUpdate({
                     fontStyle: currentCharStyle.fontStyle === 'italic' ? 'normal' : 'italic',
@@ -1646,6 +1665,7 @@ export function ContextualToolbar({
                 type="button"
                 className={`${styles.premiumToggleBtn} ${currentCharStyle.underline ? styles.premiumToggleBtnActive : ''
                   }`}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleTextUpdate({ underline: !currentCharStyle.underline })}
                 title="Underline"
                 aria-label="Underline"
@@ -1657,12 +1677,13 @@ export function ContextualToolbar({
 
             <div className={styles.pillDivider} aria-hidden="true" />
 
-            {/* 5. Text Alignment: Left, Center, Right */}
+            {/* 5. Text Alignment: Left, Center, Right, Justify */}
             <div className={styles.premiumBtnGroup} aria-label="Text Alignment">
               <button
                 type="button"
-                className={`${styles.premiumToggleBtn} ${(currentText.align || 'left') === 'left' ? styles.premiumToggleBtnActive : ''
+                className={`${styles.premiumToggleBtn} ${(currentParaStyle.align || 'left') === 'left' ? styles.premiumToggleBtnActive : ''
                   }`}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleTextUpdate({ align: 'left' })}
                 title="Align Left"
                 aria-label="Align Left"
@@ -1672,8 +1693,9 @@ export function ContextualToolbar({
               </button>
               <button
                 type="button"
-                className={`${styles.premiumToggleBtn} ${currentText.align === 'center' ? styles.premiumToggleBtnActive : ''
+                className={`${styles.premiumToggleBtn} ${currentParaStyle.align === 'center' ? styles.premiumToggleBtnActive : ''
                   }`}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleTextUpdate({ align: 'center' })}
                 title="Align Center"
                 aria-label="Align Center"
@@ -1683,14 +1705,27 @@ export function ContextualToolbar({
               </button>
               <button
                 type="button"
-                className={`${styles.premiumToggleBtn} ${currentText.align === 'right' ? styles.premiumToggleBtnActive : ''
+                className={`${styles.premiumToggleBtn} ${currentParaStyle.align === 'right' ? styles.premiumToggleBtnActive : ''
                   }`}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleTextUpdate({ align: 'right' })}
                 title="Align Right"
                 aria-label="Align Right"
                 data-testid="btn-text-align-right"
               >
                 <AlignRight size={14} />
+              </button>
+              <button
+                type="button"
+                className={`${styles.premiumToggleBtn} ${currentParaStyle.align === 'justify' ? styles.premiumToggleBtnActive : ''
+                  }`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleTextUpdate({ align: 'justify' })}
+                title="Justify"
+                aria-label="Justify"
+                data-testid="btn-text-align-justify"
+              >
+                <AlignJustify size={14} />
               </button>
             </div>
 
@@ -1715,6 +1750,23 @@ export function ContextualToolbar({
                 data-testid="input-text-color"
               />
             </div>
+
+            {onOpenPreferences && (
+              <>
+                <div className={styles.pillDivider} aria-hidden="true" />
+                <button
+                  type="button"
+                  className={styles.premiumToggleBtn}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={onOpenPreferences}
+                  title="Type Tool Preferences..."
+                  aria-label="Type Tool Preferences"
+                  data-testid="btn-type-preferences"
+                >
+                  <Settings size={14} />
+                </button>
+              </>
+            )}
 
             <div className={styles.pillDivider} aria-hidden="true" />
 

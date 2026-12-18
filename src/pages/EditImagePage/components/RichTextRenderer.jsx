@@ -367,13 +367,23 @@ export function RichTextEditable({
     if (isFirstMountRef.current) {
       isFirstMountRef.current = false;
       mountedAtRef.current = Date.now();
-      el.focus();
+      const activeEl = document.activeElement;
+      const inToolbarInput =
+        activeEl &&
+        ['INPUT', 'SELECT', 'TEXTAREA'].includes(activeEl.tagName) &&
+        (activeEl.closest('[data-testid="contextual-toolbar"]') ||
+          activeEl.closest('[data-testid="dockable-panel-host"]'));
+      if (!inToolbarInput) {
+        el.focus();
+      }
       const sel = selectionRef?.current;
-      if (sel && (sel.start !== undefined || sel.end !== undefined)) {
-        restorePlainTextSelection(el, sel.start, sel.end);
-      } else {
-        const len = (layer.text || '').length;
-        restorePlainTextSelection(el, len, len);
+      if (document.activeElement === el) {
+        if (sel && (sel.start !== undefined || sel.end !== undefined)) {
+          restorePlainTextSelection(el, sel.start, sel.end);
+        } else {
+          const len = (layer.text || '').length;
+          restorePlainTextSelection(el, len, len);
+        }
       }
     } else if (document.activeElement === el && selectionRef?.current) {
       restorePlainTextSelection(el, selectionRef.current.start, selectionRef.current.end);
@@ -426,6 +436,9 @@ export function RichTextEditable({
           rel &&
           (rel.closest('[data-testid="contextual-toolbar"]') ||
             rel.closest('[data-testid="properties-panel"]') ||
+            rel.closest('[data-testid="dockable-panel-host"]') ||
+            rel.closest('[data-panel-group="true"]') ||
+            rel.closest('[data-panel-id]') ||
             rel.closest('[data-testid="font-settings-modal"]') ||
             rel.closest('[data-testid="text-styles-modal"]') ||
             rel.closest('[data-testid="warp-text-modal"]') ||

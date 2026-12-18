@@ -77,3 +77,18 @@ test('DockablePanelHost provides draggable Layers bottom sheet with 3 snap state
   assert.ok(dockHostCss.includes('.mobileSheetHalf'));
   assert.ok(dockHostCss.includes('.mobileSheetExpanded'));
 });
+
+test('MobileHamburgerMenu uses modern accordion Editor Menu instead of legacy desktop menu list', () => {
+  const menuJsx = readComp('MobileEditorMenus.jsx');
+  const menuCss = readComp('MobileEditorMenus.module.css');
+
+  assert.ok(!menuJsx.includes('ROOT_MENUS'));
+  assert.ok(menuJsx.includes('data-testid="mobile-editor-menu-title"'));
+  for (const sec of ['DOCUMENT', 'EDIT', 'CANVAS & IMAGE', 'LAYERS', 'SELECTION', 'EFFECTS', 'VIEW']) {
+    assert.ok(menuJsx.includes(`title: '${sec}'`), `Missing section ${sec}`);
+  }
+  assert.ok(menuJsx.includes("const [expandedSection, setExpandedSection] = useState('document')"));
+  assert.ok(menuCss.includes('background: #0e1022;'));
+  assert.ok(menuCss.includes('env(safe-area-inset-top, 0px)'));
+  assert.ok(menuCss.includes('env(safe-area-inset-bottom, 0px)'));
+});

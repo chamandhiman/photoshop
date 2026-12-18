@@ -35,8 +35,14 @@ import {
   FlipVertical2,
   Scaling,
   Eye,
+  Square,
+  Circle,
+  Triangle,
+  Star,
+  Hexagon,
 } from 'lucide-react';
 import { SearchableFontSelect } from './SearchableFontSelect';
+import { NumericInput } from './NumericInput';
 import { applyFilter } from '../utils/filterUtils';
 import styles from './MobileEditorPanel.module.css';
 
@@ -287,16 +293,16 @@ export function MobileBottomEditingPanel({
   textSettings,
   onUpdateTextSettings,
   onUpdateTextFormatting,
-  // Selection & Image ops
-  selectionMode,
-  onSelectionModeChange,
-  onInvertSelection,
-  onDeselect,
+  // Image ops
   onSelectTool,
   onRotate90CW,
   onFlipH,
   onFlipV,
   onFreeTransform,
+  isShapeRotationMode = false,
+  onEnterShapeRotationMode,
+  onCommitShapeRotation,
+  onCancelShapeRotation,
   // Resize
   resizeWidth,
   resizeHeight,
@@ -329,6 +335,7 @@ export function MobileBottomEditingPanel({
   const [blurRadius, setBlurRadius] = useState(0);
   const [noiseType, setNoiseType] = useState('grain');
   const [noiseAmount, setNoiseAmount] = useState(0);
+  const [shapeTab, setShapeTab] = useState('properties');
 
   const getTargetRasterLayer = () => {
     if (selectedLayer && (selectedLayer.type === 'image' || selectedLayer.id === 'background')) {
@@ -835,15 +842,123 @@ export function MobileBottomEditingPanel({
   const isShapeCtx =
     selectedLayer?.type === 'shape' ||
     ['rect', 'rounded-rect', 'circle', 'ellipse', 'triangle', 'star', 'polygon', 'line', 'arrow', 'custom-shape'].includes(activeTool);
-  const isSelectCtx = ['marquee-rect', 'marquee-ellipse', 'lasso', 'polygonal-lasso', 'magic-wand', 'quick-select'].includes(activeTool);
-  const isImageCtx = !isTextCtx && !isBrushCtx && !isPencilCtx && !isShapeCtx && !isSelectCtx && (selectedLayer?.type === 'image' || selectedLayer?.type === 'blank');
+  const isImageCtx = !isTextCtx && !isBrushCtx && !isPencilCtx && !isShapeCtx && (selectedLayer?.type === 'image' || selectedLayer?.type === 'blank');
 
-  if (!isTextCtx && !isBrushCtx && !isPencilCtx && !isShapeCtx && !isSelectCtx && !isImageCtx) {
+  if (!isTextCtx && !isBrushCtx && !isPencilCtx && !isShapeCtx && !isImageCtx) {
     return null;
   }
 
+  const signedRotationDeg = (() => {
+    const raw = selectedLayer?.rotation ?? 0;
+    const norm = ((raw % 360) + 360) % 360;
+    const signed = norm > 180 ? norm - 360 : norm;
+    return Math.round(signed * 10) / 10;
+  })();
+
+  const applySignedRotation = (deg) => {
+    if (!selectedLayer) return;
+    const clamped = Math.max(-180, Math.min(180, Number(deg) || 0));
+    const norm = ((clamped % 360) + 360) % 360;
+    onUpdateLayer?.(selectedLayer.id, { rotation: Math.round(norm * 10) / 10 }, false);
+  };
+
   return (
     <section className={styles.contextualStrip} aria-label="Contextual Controls" data-testid="mobile-contextual-panel">
+      {isShapeRotationMode && selectedLayer ? (
+        <div className={styles.ctxStack} data-testid="mobile-shape-rotation-controls">
+          <div className={styles.shapeHeaderRow}>
+            <span className={styles.shapePanelTitle} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <RotateCw size={14} />
+              <span>Rotate</span>
+            </span>
+            <div className={styles.shapeRotateHeaderActions}>
+              <span className={styles.valueBadge} data-testid="mobile-rotate-angle-display">
+                {signedRotationDeg}°
+              </span>
+              <button
+                type="button"
+                className={styles.catPill}
+                onClick={onCancelShapeRotation}
+                aria-label="Cancel Rotation"
+                data-testid="mobile-rotate-cancel-btn"
+              >
+                <X size={13} /> Cancel
+              </button>
+              <button
+                type="button"
+                className={styles.applyBtn}
+                onClick={onCommitShapeRotation}
+                aria-label="Apply Rotation"
+                data-testid="mobile-rotate-done-btn"
+              >
+                <Check size={13} /> Apply
+              </button>
+            </div>
+          </div>
+
+          <div className={styles.sliderRow}>
+            <span className={styles.valueBadge}>-180°</span>
+            <input
+              type="range"
+              min={-180}
+              max={180}
+              step={0.5}
+              value={signedRotationDeg}
+              onChange={(e) => applySignedRotation(parseFloat(e.target.value))}
+              className={styles.rangeInput}
+              style={{ touchAction: 'none' }}
+              aria-label="Rotation Angle Slider"
+              data-testid="mobile-rotate-slider"
+            />
+            <span className={styles.valueBadge}>180°</span>
+          </div>
+
+          <div className={styles.shapeSizeRow}>
+            <label className={styles.shapeDimLabel}>
+              <NumericInput
+                min={-180}
+                max={180}
+                step={1}
+                shiftStep={15}
+                allowNegative
+                value={signedRotationDeg}
+                onValueChange={(v) => applySignedRotation(v)}
+                className={styles.shapeNumInput}
+                aria-label="Rotation angle in degrees"
+                data-testid="mobile-rotate-angle-input"
+              />
+              <span>°</span>
+            </label>
+            <div className={styles.chipRow}>
+              <button
+                type="button"
+                className={styles.catPill}
+                onClick={() => applySignedRotation(signedRotationDeg - 90)}
+                data-testid="mobile-rotate-left-90"
+              >
+                <RotateCcw size={12} /> -90°
+              </button>
+              <button
+                type="button"
+                className={styles.catPill}
+                onClick={() => applySignedRotation(signedRotationDeg + 90)}
+                data-testid="mobile-rotate-right-90"
+              >
+                <RotateCw size={12} /> +90°
+              </button>
+              <button
+                type="button"
+                className={styles.catPill}
+                onClick={() => applySignedRotation(0)}
+                data-testid="mobile-rotate-reset"
+              >
+                0°
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
       {isTextCtx && (
         <div className={styles.ctxStack}>
           <div className={styles.ctxRow}>
@@ -1121,76 +1236,474 @@ export function MobileBottomEditingPanel({
         </div>
       )}
 
-      {isShapeCtx && (
-        <div className={styles.ctxStack}>
-          <div className={styles.chipRow}>
-            {SHAPE_TYPES.map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                className={`${styles.catPill} ${activeTool === st.id ? styles.catPillActive : ''}`}
-                onClick={() => onSelectTool?.(st.id)}
-              >
-                {st.label}
-              </button>
-            ))}
-          </div>
-          <div className={styles.ctxRow}>
-            <span className={styles.sliderLabel}>Fill</span>
-            <input
-              type="color"
-              value={selectedLayer?.fillColor && selectedLayer.fillColor !== 'transparent' ? selectedLayer.fillColor : foregroundColor}
-              onChange={(e) => {
-                if (selectedLayer?.type === 'shape') {
-                  onUpdateLayer?.(selectedLayer.id, { fillColor: e.target.value }, true);
-                } else {
-                  onForegroundColorChange?.(e.target.value);
-                }
-              }}
-              className={styles.colorInput}
-              aria-label="Shape fill"
-            />
-            <span className={styles.sliderLabel}>Stroke</span>
-            <input
-              type="color"
-              value={selectedLayer?.strokeColor || '#000000'}
-              onChange={(e) => {
-                if (selectedLayer?.type === 'shape') {
-                  onUpdateLayer?.(selectedLayer.id, { strokeColor: e.target.value }, true);
-                } else {
-                  onUpdateShapeToolOptions?.({ strokeColor: e.target.value });
-                }
-              }}
-              className={styles.colorInput}
-              aria-label="Shape stroke"
-            />
-            <span className={styles.valueBadge}>
-              {selectedLayer?.strokeWidth ?? shapeToolOptions?.strokeWidth ?? 0}px
-            </span>
-          </div>
-        </div>
-      )}
+      {isShapeCtx && (() => {
+        const isShapeSelected = selectedLayer?.type === 'shape';
+        const curW = Math.round(selectedLayer?.width ?? 100);
+        const curH = Math.round(selectedLayer?.height ?? 100);
+        const isRatioLocked = Boolean(selectedLayer?.lockAspect) && !selectedLayer?.freeTransform;
+        const isFreeTransform = Boolean(selectedLayer?.freeTransform);
+        const curStrokeW = selectedLayer?.strokeWidth ?? shapeToolOptions?.strokeWidth ?? 0;
+        const curRadius = selectedLayer?.borderRadius ?? shapeToolOptions?.borderRadius ?? 0;
+        const SHAPE_PRESET_BTNS = [
+          { id: 'rect', label: 'Rectangle', icon: Square },
+          { id: 'circle', label: 'Circle', icon: Circle },
+          { id: 'triangle', label: 'Triangle', icon: Triangle },
+          { id: 'star', label: 'Star', icon: Star },
+          { id: 'polygon', label: 'Polygon', icon: Hexagon },
+          { id: 'rounded-rect', label: 'Rounded Rect', icon: SquareDashed },
+        ];
 
-      {isSelectCtx && (
-        <div className={styles.chipRow}>
-          {['new', 'add', 'subtract', 'intersect'].map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={`${styles.catPill} ${selectionMode === m ? styles.catPillActive : ''}`}
-              onClick={() => onSelectionModeChange?.(m)}
-            >
-              {m[0].toUpperCase() + m.slice(1)}
-            </button>
-          ))}
-          <button type="button" className={styles.catPill} onClick={onInvertSelection}>
-            Invert
-          </button>
-          <button type="button" className={styles.catPill} onClick={onDeselect}>
-            Deselect
-          </button>
-        </div>
-      )}
+        const handleShapeWChange = (raw) => {
+          const newW = Math.max(5, Math.min(8000, parseInt(raw, 10) || 5));
+          if (!isShapeSelected) return;
+          const ratio = curW / Math.max(1, curH);
+          const newH = isRatioLocked ? Math.max(5, Math.round(newW / ratio)) : curH;
+          onUpdateLayer?.(selectedLayer.id, { width: newW, height: newH }, true);
+        };
+
+        const handleShapeHChange = (raw) => {
+          const newH = Math.max(5, Math.min(8000, parseInt(raw, 10) || 5));
+          if (!isShapeSelected) return;
+          const ratio = curW / Math.max(1, curH);
+          const newW = isRatioLocked ? Math.max(5, Math.round(newH * ratio)) : curW;
+          onUpdateLayer?.(selectedLayer.id, { width: newW, height: newH }, true);
+        };
+
+        return (
+          <div className={styles.ctxStack} data-testid="mobile-shape-panel">
+            <div className={styles.shapeHeaderRow}>
+              <span className={styles.shapePanelTitle}>
+                {isShapeRotationMode
+                  ? 'Rotate Shape'
+                  : isShapeSelected
+                    ? (selectedLayer.name || 'Shape')
+                    : 'Shape'}
+              </span>
+              {!isShapeRotationMode ? (
+                <>
+                  <div className={styles.shapeTabGroup} role="tablist" aria-label="Shape Sections">
+                    {[
+                      { id: 'properties', label: 'Properties' },
+                      { id: 'transform', label: 'Transform' },
+                      { id: 'style', label: 'Style' },
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={shapeTab === t.id}
+                        className={`${styles.shapeTabBtn} ${shapeTab === t.id ? styles.shapeTabBtnActive : ''}`}
+                        onClick={() => setShapeTab(t.id)}
+                        data-testid={`mobile-shape-tab-${t.id}`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.shapeDoneBtn}
+                    onClick={() => onSelectTool?.('move')}
+                    aria-label="Done"
+                    data-testid="mobile-shape-done-btn"
+                  >
+                    <Check size={15} />
+                  </button>
+                </>
+              ) : (
+                <div className={styles.shapeRotateHeaderActions}>
+                  <span className={styles.valueBadge} data-testid="mobile-rotate-angle-display">
+                    {Math.round((selectedLayer?.rotation ?? 0) * 10) / 10}°
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.catPill}
+                    onClick={onCancelShapeRotation}
+                    data-testid="mobile-rotate-cancel-btn"
+                  >
+                    <X size={13} /> Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.applyBtn}
+                    onClick={onCommitShapeRotation}
+                    data-testid="mobile-rotate-done-btn"
+                  >
+                    <Check size={13} /> Done
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {isShapeRotationMode && isShapeSelected ? (
+              <div className={styles.ctxStack} data-testid="mobile-shape-rotation-controls">
+                <div className={styles.shapeSizeRow}>
+                  <label className={styles.shapeDimLabel}>
+                    <span>Angle (°)</span>
+                    <NumericInput
+                      min={-360}
+                      max={360}
+                      step={1}
+                      shiftStep={15}
+                      allowNegative
+                      value={Math.round((selectedLayer.rotation ?? 0) * 10) / 10}
+                      onValueChange={(v) => {
+                        const norm = ((v % 360) + 360) % 360;
+                        onUpdateLayer?.(selectedLayer.id, { rotation: Math.round(norm * 10) / 10 }, false);
+                      }}
+                      className={styles.shapeNumInput}
+                      aria-label="Rotation angle in degrees"
+                      data-testid="mobile-rotate-angle-input"
+                    />
+                  </label>
+                  <div className={styles.chipRow}>
+                    <button
+                      type="button"
+                      className={styles.catPill}
+                      onClick={() => {
+                        const next = (((selectedLayer.rotation ?? 0) - 90) % 360 + 360) % 360;
+                        onUpdateLayer?.(selectedLayer.id, { rotation: Math.round(next * 10) / 10 }, false);
+                      }}
+                      data-testid="mobile-rotate-left-90"
+                    >
+                      <RotateCcw size={12} /> -90°
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.catPill}
+                      onClick={() => {
+                        const next = ((selectedLayer.rotation ?? 0) + 90) % 360;
+                        onUpdateLayer?.(selectedLayer.id, { rotation: Math.round(next * 10) / 10 }, false);
+                      }}
+                      data-testid="mobile-rotate-right-90"
+                    >
+                      <RotateCw size={12} /> +90°
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.catPill}
+                      onClick={() => onUpdateLayer?.(selectedLayer.id, { rotation: 0 }, false)}
+                      data-testid="mobile-rotate-reset"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+            {shapeTab === 'properties' && (
+              <>
+                {isShapeSelected && (
+                  <div className={styles.shapeSizeRow}>
+                    <span className={styles.sliderLabel}>Size (px)</span>
+                    <div className={styles.shapeDimGroup}>
+                      <label className={styles.shapeDimLabel}>
+                        <span>W</span>
+                        <input
+                          type="number"
+                          min={5}
+                          max={8000}
+                          value={curW}
+                          onChange={(e) => handleShapeWChange(e.target.value)}
+                          className={styles.shapeNumInput}
+                          aria-label="Shape Width"
+                          data-testid="mobile-shape-width-input"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className={`${styles.shapeLockBtn} ${isRatioLocked ? styles.shapeLockBtnActive : ''}`}
+                        onClick={() =>
+                          onUpdateLayer?.(
+                            selectedLayer.id,
+                            {
+                              lockAspect: !selectedLayer.lockAspect,
+                              freeTransform: selectedLayer.lockAspect ? selectedLayer.freeTransform : false,
+                            },
+                            true
+                          )
+                        }
+                        aria-label={isRatioLocked ? 'Unlock Aspect Ratio' : 'Lock Aspect Ratio'}
+                        data-testid="mobile-shape-lock-aspect-btn"
+                      >
+                        {isRatioLocked ? <Link2 size={14} /> : <Unlink2 size={14} />}
+                      </button>
+                      <label className={styles.shapeDimLabel}>
+                        <span>H</span>
+                        <input
+                          type="number"
+                          min={5}
+                          max={8000}
+                          value={curH}
+                          onChange={(e) => handleShapeHChange(e.target.value)}
+                          className={styles.shapeNumInput}
+                          aria-label="Shape Height"
+                          data-testid="mobile-shape-height-input"
+                        />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      className={`${styles.transformFreeBtn} ${isFreeTransform ? styles.transformFreeBtnActive : ''}`}
+                      onClick={() => {
+                        const nextFree = !isFreeTransform;
+                        onUpdateLayer?.(
+                          selectedLayer.id,
+                          {
+                            freeTransform: nextFree,
+                            lockAspect: nextFree ? false : selectedLayer.lockAspect,
+                          },
+                          true
+                        );
+                      }}
+                      aria-pressed={isFreeTransform}
+                      data-testid="mobile-shape-transform-free-btn"
+                    >
+                      <SquareDashed size={13} />
+                      <span>Transform Free</span>
+                    </button>
+                  </div>
+                )}
+
+                <div className={styles.ctxRow}>
+                  <span className={styles.sliderLabel}>Fill</span>
+                  <input
+                    type="color"
+                    value={selectedLayer?.fillColor && selectedLayer.fillColor !== 'transparent' ? selectedLayer.fillColor : foregroundColor}
+                    onChange={(e) => {
+                      if (isShapeSelected) {
+                        onUpdateLayer?.(selectedLayer.id, { fillColor: e.target.value }, true);
+                      } else {
+                        onForegroundColorChange?.(e.target.value);
+                      }
+                    }}
+                    className={styles.colorInput}
+                    aria-label="Shape fill"
+                  />
+                  <span className={styles.sliderLabel}>Stroke</span>
+                  <input
+                    type="color"
+                    value={selectedLayer?.strokeColor || shapeToolOptions?.strokeColor || '#000000'}
+                    onChange={(e) => {
+                      if (isShapeSelected) {
+                        onUpdateLayer?.(selectedLayer.id, { strokeColor: e.target.value }, true);
+                      } else {
+                        onUpdateShapeToolOptions?.({ strokeColor: e.target.value });
+                      }
+                    }}
+                    className={styles.colorInput}
+                    aria-label="Shape stroke"
+                  />
+                  <span className={styles.sliderLabel}>Stroke (px)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={curStrokeW}
+                    onChange={(e) => {
+                      const val = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
+                      if (isShapeSelected) {
+                        onUpdateLayer?.(selectedLayer.id, { strokeWidth: val }, true);
+                      } else {
+                        onUpdateShapeToolOptions?.({ strokeWidth: val });
+                      }
+                    }}
+                    className={styles.shapeNumInput}
+                    aria-label="Shape stroke width"
+                  />
+                </div>
+
+                <div className={styles.shapePresetsRow}>
+                  <div className={styles.shapePresetIcons}>
+                    {SHAPE_PRESET_BTNS.map((st) => {
+                      const Icon = st.icon;
+                      const isActive = (isShapeSelected ? selectedLayer.shapeType : activeTool) === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          className={`${styles.shapePresetIconBtn} ${isActive ? styles.shapePresetIconBtnActive : ''}`}
+                          onClick={() => {
+                            if (isShapeSelected) {
+                              onUpdateLayer?.(selectedLayer.id, { shapeType: st.id }, true);
+                            } else {
+                              onSelectTool?.(st.id);
+                            }
+                          }}
+                          title={st.label}
+                          aria-label={st.label}
+                        >
+                          <Icon size={15} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <label className={styles.shapeDimLabel}>
+                    <span>Radius</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={200}
+                      value={curRadius}
+                      onChange={(e) => {
+                        const val = Math.max(0, Math.min(200, parseInt(e.target.value, 10) || 0));
+                        if (isShapeSelected) {
+                          onUpdateLayer?.(selectedLayer.id, { borderRadius: val }, true);
+                        } else {
+                          onUpdateShapeToolOptions?.({ borderRadius: val });
+                        }
+                      }}
+                      className={styles.shapeNumInput}
+                      aria-label="Corner Radius"
+                    />
+                  </label>
+                </div>
+              </>
+            )}
+
+            {shapeTab === 'transform' && isShapeSelected && (
+              <div className={styles.ctxStack}>
+                <div className={styles.shapeSizeRow}>
+                  <div className={styles.shapeDimGroup}>
+                    <label className={styles.shapeDimLabel}>
+                      <span>W</span>
+                      <input
+                        type="number"
+                        min={5}
+                        max={8000}
+                        value={curW}
+                        onChange={(e) => handleShapeWChange(e.target.value)}
+                        className={styles.shapeNumInput}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className={`${styles.shapeLockBtn} ${isRatioLocked ? styles.shapeLockBtnActive : ''}`}
+                      onClick={() =>
+                        onUpdateLayer?.(
+                          selectedLayer.id,
+                          {
+                            lockAspect: !selectedLayer.lockAspect,
+                            freeTransform: selectedLayer.lockAspect ? selectedLayer.freeTransform : false,
+                          },
+                          true
+                        )
+                      }
+                      aria-label="Toggle Aspect Lock"
+                    >
+                      {isRatioLocked ? <Link2 size={14} /> : <Unlink2 size={14} />}
+                    </button>
+                    <label className={styles.shapeDimLabel}>
+                      <span>H</span>
+                      <input
+                        type="number"
+                        min={5}
+                        max={8000}
+                        value={curH}
+                        onChange={(e) => handleShapeHChange(e.target.value)}
+                        className={styles.shapeNumInput}
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    className={`${styles.transformFreeBtn} ${isFreeTransform ? styles.transformFreeBtnActive : ''}`}
+                    onClick={() => {
+                      const nextFree = !isFreeTransform;
+                      onUpdateLayer?.(
+                        selectedLayer.id,
+                        {
+                          freeTransform: nextFree,
+                          lockAspect: nextFree ? false : selectedLayer.lockAspect,
+                        },
+                        true
+                      );
+                    }}
+                  >
+                    <SquareDashed size={13} />
+                    <span>Transform Free</span>
+                  </button>
+                </div>
+                <div className={styles.chipRow}>
+                  <button
+                    type="button"
+                    className={styles.catPill}
+                    onClick={onEnterShapeRotationMode}
+                    data-testid="mobile-shape-enter-rotate-btn"
+                  >
+                    <RotateCw size={12} /> Rotate
+                  </button>
+                  <button type="button" className={styles.catPill} onClick={onRotate90CW}>
+                    <RotateCw size={12} /> +90°
+                  </button>
+                  <button type="button" className={styles.catPill} onClick={onFlipH}>
+                    <FlipHorizontal2 size={12} /> Flip H
+                  </button>
+                  <button type="button" className={styles.catPill} onClick={onFlipV}>
+                    <FlipVertical2 size={12} /> Flip V
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {shapeTab === 'style' && (
+              <div className={styles.ctxStack}>
+                <div className={styles.ctxRow}>
+                  <span className={styles.sliderLabel}>Stroke</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={50}
+                    value={curStrokeW}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (isShapeSelected) onUpdateLayer?.(selectedLayer.id, { strokeWidth: val }, false);
+                      else onUpdateShapeToolOptions?.({ strokeWidth: val });
+                    }}
+                    className={styles.rangeInput}
+                  />
+                  <span className={styles.valueBadge}>{curStrokeW}px</span>
+                </div>
+                <div className={styles.ctxRow}>
+                  <span className={styles.sliderLabel}>Radius</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={150}
+                    value={curRadius}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (isShapeSelected) onUpdateLayer?.(selectedLayer.id, { borderRadius: val }, false);
+                      else onUpdateShapeToolOptions?.({ borderRadius: val });
+                    }}
+                    className={styles.rangeInput}
+                  />
+                  <span className={styles.valueBadge}>{curRadius}px</span>
+                </div>
+                {isShapeSelected && (
+                  <div className={styles.ctxRow}>
+                    <span className={styles.sliderLabel}>Opacity</span>
+                    <input
+                      type="range"
+                      min={5}
+                      max={100}
+                      value={selectedLayer.opacity ?? 100}
+                      onChange={(e) =>
+                        onUpdateLayer?.(selectedLayer.id, { opacity: Number(e.target.value) }, false)
+                      }
+                      className={styles.rangeInput}
+                    />
+                    <span className={styles.valueBadge}>{selectedLayer.opacity ?? 100}%</span>
+                  </div>
+                )}
+              </div>
+            )}
+              </>
+            )}
+          </div>
+        );
+      })()}
 
       {isImageCtx && (
         <div className={styles.ctxStack}>
@@ -1198,7 +1711,12 @@ export function MobileBottomEditingPanel({
             <button type="button" className={styles.catPill} onClick={() => onSelectTool?.('crop')}>
               <Crop size={12} /> Crop
             </button>
-            <button type="button" className={styles.catPill} onClick={onRotate90CW}>
+            <button
+              type="button"
+              className={styles.catPill}
+              onClick={onEnterShapeRotationMode || onRotate90CW}
+              data-testid="mobile-image-enter-rotate-btn"
+            >
               <RotateCw size={12} /> Rotate
             </button>
             <button type="button" className={styles.catPill} onClick={onFlipH}>
@@ -1226,6 +1744,8 @@ export function MobileBottomEditingPanel({
             <span className={styles.valueBadge}>{selectedLayer?.opacity ?? 100}%</span>
           </div>
         </div>
+      )}
+        </>
       )}
     </section>
   );

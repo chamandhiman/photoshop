@@ -1,0 +1,237 @@
+.prefsModal {
+  width: min(600px, calc(100vw - 24px));
+  max-height: min(620px, calc(100dvh - 24px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #121426;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 14px;
+  box-shadow: 0 24px 56px rgba(2, 4, 14, 0.82), 0 0 0 1px rgba(139, 92, 246, 0.25);
+  box-sizing: border-box;
+  opacity: 1;
+}
+
+.body {
+  display: grid;
+  grid-template-columns: 156px minmax(0, 1fr);
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  background: #121426;
+}
+
+.sidebar {
+  padding: 14px 10px;
+  border-right: 1px solid rgba(148, 163, 184, 0.16);
+  background: #0d0f1e;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.navItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.navItem:hover {
+  background: rgba(139, 92, 246, 0.14);
+  color: #ffffff;
+}
+
+.navItemActive {
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.35), rgba(147, 51, 234, 0.28));
+  border-color: rgba(168, 85, 247, 0.6);
+  color: #ffffff;
+}
+
+.content {
+  padding: 16px 18px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: #121426;
+  min-width: 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sectionHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.sectionSubtitle {
+  margin: 0;
+  font-size: 0.76rem;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 13px;
+  border-radius: 10px;
+  background: #191c34;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-sizing: border-box;
+}
+
+.cardHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.cardIcon {
+  color: #c084fc;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.cardLabel {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #f1f5f9;
+}
+
+.cardDesc {
+  margin: 2px 0 0;
+  font-size: 0.72rem;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+.textarea {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: #0b0d1b;
+  color: #f8fafc;
+  font-size: 0.8rem;
+  font-family: inherit;
+  line-height: 1.45;
+  resize: vertical;
+  outline: none;
+}
+
+.textarea:focus {
+  border-color: rgba(168, 85, 247, 0.85);
+  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.2);
+}
+
+.errorText {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #f87171;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+  background: #0f1122;
+  flex-shrink: 0;
+}
+
+.footerRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.resetBtn,
+.cancelBtn,
+.saveBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.resetBtn,
+.cancelBtn {
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: #191c34;
+  color: #e2e8f0;
+}
+
+.resetBtn:hover,
+.cancelBtn:hover {
+  background: #232746;
+  color: #ffffff;
+}
+
+.saveBtn {
+  border: 1px solid rgba(216, 180, 254, 0.45);
+  background: linear-gradient(135deg, #7c3aed, #9333ea);
+  color: #ffffff;
+}
+
+.saveBtn:hover {
+  background: linear-gradient(135deg, #8b5cf6, #a855f7);
+}
+
+@media (max-width: 600px) {
+  .prefsModal {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+
+  .body {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    border-right: none;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    flex-direction: row;
+    padding: 10px 12px;
+  }
+
+  .footer {
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+}

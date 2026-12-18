@@ -43,6 +43,8 @@ import { EditorTopBar } from './components/EditorTopBar';
 import { CanvasRulers } from './components/CanvasRulers';
 import { ContextualToolbar } from './components/ContextualToolbar';
 import { RightWorkspace } from './components/RightWorkspace';
+import { PreferencesModal } from './components/PreferencesModal';
+import { loadTypeToolPreferences } from './utils/typeToolPreferences';
 import {
   MobileTopToolsBar,
   MobileBottomEditingPanel,
@@ -77,7 +79,11 @@ import {
 } from './utils/typographyEngine';
 import { VectorTextRenderer } from './components/VectorTextRenderer';
 import { TextStylesModal } from './components/TextStylesModal';
-import { RichTextDisplay, RichTextEditable } from './components/RichTextRenderer';
+import {
+  RichTextDisplay,
+  RichTextEditable,
+  restorePlainTextSelection,
+} from './components/RichTextRenderer';
 import {
   hasRichTextFormatting,
   applyStyleToRange,
@@ -187,6 +193,8 @@ import { FileImportLoadingModal } from './components/FileImportLoadingModal/File
 import { CanvasContextMenu } from './components/CanvasContextMenu';
 import { TransformOverlay } from './components/TransformOverlay';
 import { SelectionOverlay } from './components/SelectionOverlay';
+import { SelectionActionsBar } from './components/SelectionActionsBar';
+import { computeResizedBounds } from './utils/layerTransformUtils';
 import { MultiTransformOverlay } from './components/MultiTransformOverlay';
 import { AssetsOverlay } from './components/AssetsOverlay';
 import { TemplatesModal } from './components/WelcomeScreen/TemplatesModal';
@@ -1298,6 +1306,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const editorMainAreaRef = useRef(null);
   const [panelState, setPanelState] = useState(() => createInitialPanelManagerState());
   const showFontSettingsModal = isPanelOpen(panelState, 'character');
+  const [isPreferencesOpen, setIsPreferencesOpen] = useState(false);
   const [isAssetsOpen, setIsAssetsOpen] = useState(false);
   const toggleDockablePanel = useCallback((panelId, forceOpen = null) => {
     const el = editorMainAreaRef.current;
@@ -1471,7 +1480,10 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       setSidePanelTab('properties');
       setPerspectivePoints(getPerspectiveInitialPoints());
       setTimeout(() => handleFitScreen?.(), 0);
-    } else if (['rotate', 'text'].includes(toolId)) {
+    } else if (TYPE_FAMILY_TOOLS.includes(toolId)) {
+      setActiveTab('text');
+      setPanelState((prev) => openOrFocusPanel(prev, 'character', editorMainAreaRef.current?.getBoundingClientRect()));
+    } else if (toolId === 'rotate') {
       setActiveTab(toolId);
       setSidePanelTab('properties');
     } else if ([...SHAPE_TOOL_IDS, 'shapes'].includes(toolId)) {
@@ -1532,6 +1544,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   activeDocumentIdRef.current = activeDocumentId;
   const documentStoreRef = useRef(new Map());
   const clipboardRef = useRef(null);
+  const [hasClipboardContent, setHasClipboardContent] = useState(false);
+  const [showStandalonePaste, setShowStandalonePaste] = useState(false);
   const [pendingCloseDoc, setPendingCloseDoc] = useState(null);
   const [duplicateIntoTargetLayer, setDuplicateIntoTargetLayer] = useState(null);
   const [isDraggingLayerOverCanvas, setIsDraggingLayerOverCanvas] = useState(false);
@@ -1729,6 +1743,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const [inputLanguage, setInputLanguage] = useState('en');
   const [rotatingLayerId, setRotatingLayerId] = useState(null);
   const [rotatingAngle, setRotatingAngle] = useState(null);
+  const [mobileShapeRotationState, setMobileShapeRotationState] = useState(null);
+  const mobileShapeRotationStateRef = useRef(null);
+  mobileShapeRotationStateRef.current = mobileShapeRotationState;
 
   // Side Panel Tab: 'properties' | 'layers'
   const [sidePanelTab, setSidePanelTab] = useState('properties');
@@ -2191,6 +2208,47 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     },
     [activeCanvas, markActiveDocDirty]
   );
+
+  const enterMobileShapeRotationMode = useCallback((layerId) => {
+    if (!layerId) return;
+    const layer = (layersRef.current || []).find(
+      (l) => l.id === layerId && ['shape', 'image', 'text', 'blank'].includes(l.type)
+    );
+    if (!layer || layer.locked) return;
+    setActiveTool('move');
+    setMobileShapeRotationState({
+      layerId: layer.id,
+      initialRotation: layer.rotation ?? 0,
+    });
+  }, []);
+
+  const commitMobileShapeRotation = useCallback(() => {
+    const rotState = mobileShapeRotationStateRef.current;
+    if (!rotState) return;
+    const layer = (layersRef.current || []).find((l) => l.id === rotState.layerId);
+    if (layer && Math.abs((layer.rotation ?? 0) - rotState.initialRotation) > 0.001) {
+      markActiveDocDirty();
+      pushHistory(null, layersRef.current, 'Rotate Shape');
+    }
+    setMobileShapeRotationState(null);
+  }, [markActiveDocDirty, pushHistory]);
+
+  const cancelMobileShapeRotation = useCallback(() => {
+    const rotState = mobileShapeRotationStateRef.current;
+    if (!rotState) return;
+    const nextLayers = (layersRef.current || []).map((l) =>
+      l.id === rotState.layerId ? { ...l, rotation: rotState.initialRotation } : l
+    );
+    layersRef.current = nextLayers;
+    setLayers(nextLayers);
+    setMobileShapeRotationState(null);
+  }, []);
+
+  useEffect(() => {
+    if (mobileShapeRotationState && mobileShapeRotationState.layerId !== selectedLayerId) {
+      setMobileShapeRotationState(null);
+    }
+  }, [selectedLayerId, mobileShapeRotationState]);
 
   // Snapshot active document's full editor state into documentStore
   const saveActiveDocumentToStore = useCallback(() => {
@@ -2678,12 +2736,39 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     ]
   );
 
+  const resolveRasterSelectionTarget = useCallback(() => {
+    if (!activeSelection || activeSelection.width <= 0 || activeSelection.height <= 0) return null;
+    const curLayer = layersRef.current.find((l) => l.id === selectedLayerId);
+    if (!curLayer) {
+      showSaveToast('Select a raster layer first.', 'warning');
+      return null;
+    }
+    if (curLayer.locked) {
+      showSaveToast('Layer is locked. Unlock it to edit.', 'warning');
+      return null;
+    }
+    const isRaster =
+      curLayer.type === 'image' || curLayer.type === 'blank' || curLayer.id === 'background';
+    if (!isRaster) {
+      showSaveToast(
+        'Rasterize this layer first to erase, cut, or copy selected pixels.',
+        'warning'
+      );
+      return null;
+    }
+    const dataUrl = curLayer.dataUrl || (curLayer.id === 'background' ? currentDataUrl : null);
+    if (!dataUrl) {
+      showSaveToast('No pixel data on the selected layer.', 'warning');
+      return null;
+    }
+    return { curLayer, dataUrl };
+  }, [activeSelection, selectedLayerId, currentDataUrl, showSaveToast]);
+
   // Delete Selected Pixels inside Active Selection
   const handleDeleteSelectedPixels = useCallback(async () => {
-    if (!activeSelection || !selectedLayerId) return;
-    const layer = layersRef.current.find((l) => l.id === selectedLayerId);
-    const dataUrl = layer?.dataUrl || (layer?.id === 'background' ? currentDataUrl : null);
-    if (!dataUrl) return;
+    const target = resolveRasterSelectionTarget();
+    if (!target) return;
+    const { curLayer: layer, dataUrl } = target;
 
     const layerPos = { x: layer.x || 0, y: layer.y || 0 };
     const layerSize = {
@@ -2707,33 +2792,44 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     }
     setLayers(nextLayers);
     layersRef.current = nextLayers;
+    setActiveSelection(null);
+    markActiveDocDirty();
     pushHistory(null, nextLayers, 'Clear Selected Pixels');
-  }, [activeSelection, selectedLayerId, currentDataUrl, currentWidth, currentHeight, selectionFeather, pushHistory]);
+  }, [
+    resolveRasterSelectionTarget,
+    activeSelection,
+    selectedLayerId,
+    currentWidth,
+    currentHeight,
+    selectionFeather,
+    markActiveDocDirty,
+    pushHistory,
+  ]);
 
   // Cross-Document Copy & Paste Operations
   const handleCopyLayers = useCallback(async () => {
-    // 1. Pixel Selection Copy takes priority if active selection exists on a raster layer
-    if (activeSelection && activeSelection.width > 0 && activeSelection.height > 0 && selectedLayerId) {
-      const curLayer = layersRef.current.find((l) => l.id === selectedLayerId);
-      const dataUrl = curLayer?.dataUrl || (curLayer?.id === 'background' ? currentDataUrl : null);
-      if (dataUrl && (curLayer?.type === 'image' || curLayer?.type === 'blank' || curLayer?.id === 'background')) {
-        const pixelData = await extractPixelsFromSelection(
-          dataUrl,
-          activeSelection,
-          { x: curLayer.x || 0, y: curLayer.y || 0 },
-          { width: curLayer.width || currentWidth || 800, height: curLayer.height || currentHeight || 600 }
-        );
-        if (pixelData) {
-          clipboardRef.current = {
-            type: 'pixel-selection',
-            sourceDocId: activeDocumentId,
-            ...pixelData,
-          };
-          lastCopiedImageMetaRef.current = { width: pixelData.width, height: pixelData.height };
-          writeImageDataUrlToSystemClipboard(pixelData.dataUrl);
-          return;
-        }
+    // 1. Pixel Selection Copy takes priority if active selection exists
+    if (activeSelection && activeSelection.width > 0 && activeSelection.height > 0) {
+      const target = resolveRasterSelectionTarget();
+      if (!target) return;
+      const { curLayer, dataUrl } = target;
+      const pixelData = await extractPixelsFromSelection(
+        dataUrl,
+        activeSelection,
+        { x: curLayer.x || 0, y: curLayer.y || 0 },
+        { width: curLayer.width || currentWidth || 800, height: curLayer.height || currentHeight || 600 }
+      );
+      if (pixelData) {
+        clipboardRef.current = {
+          type: 'pixel-selection',
+          sourceDocId: activeDocumentId,
+          ...pixelData,
+        };
+        setHasClipboardContent(true);
+        lastCopiedImageMetaRef.current = { width: pixelData.width, height: pixelData.height };
+        writeImageDataUrlToSystemClipboard(pixelData.dataUrl);
       }
+      return;
     }
 
     // 2. Otherwise copy selected layer(s)
@@ -2744,6 +2840,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     if (layersToCopy.length === 0) return;
 
     clipboardRef.current = copyLayersToClipboard(layersToCopy, activeDocumentId);
+    setHasClipboardContent(true);
     const firstImg = layersToCopy.find(
       (l) => (l.type === 'image' || l.id === 'background') && (l.dataUrl || currentDataUrl)
     );
@@ -2759,26 +2856,28 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
   const handleCutLayers = useCallback(async () => {
     // 1. Pixel Selection Cut
-    if (activeSelection && activeSelection.width > 0 && activeSelection.height > 0 && selectedLayerId) {
-      const curLayer = layersRef.current.find((l) => l.id === selectedLayerId);
-      const dataUrl = curLayer?.dataUrl || (curLayer?.id === 'background' ? currentDataUrl : null);
-      if (dataUrl && (curLayer?.type === 'image' || curLayer?.type === 'blank' || curLayer?.id === 'background')) {
-        const pixelData = await extractPixelsFromSelection(
-          dataUrl,
-          activeSelection,
-          { x: curLayer.x || 0, y: curLayer.y || 0 },
-          { width: curLayer.width || currentWidth || 800, height: curLayer.height || currentHeight || 600 }
-        );
-        if (pixelData) {
-          clipboardRef.current = {
-            type: 'pixel-selection',
-            sourceDocId: activeDocumentId,
-            ...pixelData,
-          };
-          await handleDeleteSelectedPixels();
-          return;
-        }
+    if (activeSelection && activeSelection.width > 0 && activeSelection.height > 0) {
+      const target = resolveRasterSelectionTarget();
+      if (!target) return;
+      const { curLayer, dataUrl } = target;
+      const pixelData = await extractPixelsFromSelection(
+        dataUrl,
+        activeSelection,
+        { x: curLayer.x || 0, y: curLayer.y || 0 },
+        { width: curLayer.width || currentWidth || 800, height: curLayer.height || currentHeight || 600 }
+      );
+      if (pixelData) {
+        clipboardRef.current = {
+          type: 'pixel-selection',
+          sourceDocId: activeDocumentId,
+          ...pixelData,
+        };
+        setHasClipboardContent(true);
+        setShowStandalonePaste(true);
+        lastCopiedImageMetaRef.current = { width: pixelData.width, height: pixelData.height };
+        await handleDeleteSelectedPixels();
       }
+      return;
     }
 
     // 2. Otherwise cut selected layer(s)
@@ -2789,6 +2888,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     if (layersToCut.length === 0) return;
 
     clipboardRef.current = copyLayersToClipboard(layersToCut, activeDocumentId);
+    setHasClipboardContent(true);
 
     const nextLayers = layersRef.current.filter((l) => !ids.includes(l.id) || l.isBackground);
     layersRef.current = nextLayers;
@@ -2826,6 +2926,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         layersRef.current = nextLayers;
         setLayers(nextLayers);
         applyLayerSelection([newLayer.id], newLayer.id, nextLayers);
+        setActiveTool('move');
+        setShowStandalonePaste(false);
         pushHistory(null, nextLayers, 'Paste Image from Clipboard');
         markActiveDocDirty();
         lastCopiedImageMetaRef.current = { width: details.width, height: details.height };
@@ -2879,6 +2981,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         dataUrl: clipboardRef.current.dataUrl,
         width: clipboardRef.current.width,
         height: clipboardRef.current.height,
+        originalWidth: clipboardRef.current.width,
+        originalHeight: clipboardRef.current.height,
+        lockAspect: true,
         x: isSameDoc ? clipboardRef.current.x + 16 : Math.max(0, Math.round((targetW - clipboardRef.current.width) / 2)),
         y: isSameDoc ? clipboardRef.current.y + 16 : Math.max(0, Math.round((targetH - clipboardRef.current.height) / 2)),
         opacity: 100,
@@ -2890,6 +2995,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       layersRef.current = nextLayers;
       setLayers(nextLayers);
       applyLayerSelection([newLayer.id], newLayer.id, nextLayers);
+      setActiveTool('move');
+      setShowStandalonePaste(false);
       pushHistory(null, nextLayers, 'Paste Pixel Selection');
       markActiveDocDirty();
       return;
@@ -2926,6 +3033,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       pastedLayers[pastedLayers.length - 1].id,
       nextLayers
     );
+    setActiveTool('move');
+    setShowStandalonePaste(false);
     pushHistory(null, nextLayers, `Paste ${pastedLayers.length} Layer(s)`);
     markActiveDocDirty();
   }, [activeDocumentId, currentWidth, currentHeight, pushHistory, markActiveDocDirty, pasteExternalImageBlob, showSaveToast]);
@@ -3856,14 +3965,19 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       const isEditing = editingTextLayerIdRef.current === target.id;
       const sel = textSelectionRef.current || { start: 0, end: 0 };
       const hasSel = isEditing && sel.start !== sel.end;
-      const changeKeys = Object.keys(changes || {});
+      const normalizedChanges = { ...(changes || {}) };
+      if (normalizedChanges.textAlign !== undefined && normalizedChanges.align === undefined) {
+        normalizedChanges.align = normalizedChanges.textAlign;
+        delete normalizedChanges.textAlign;
+      }
+      const changeKeys = Object.keys(normalizedChanges);
       const isParaOnly = forceParagraph || (changeKeys.length > 0 && changeKeys.every((k) => PARAGRAPH_STYLE_KEYS.includes(k)));
 
       let updatedLayer;
       if (isParaOnly) {
-        updatedLayer = applyParagraphStyleToSelection(target, sel.start, sel.end, changes, isEditing);
+        updatedLayer = applyParagraphStyleToSelection(target, sel.start, sel.end, normalizedChanges, isEditing);
       } else {
-        updatedLayer = applyStyleToRange(target, hasSel ? sel.start : 0, hasSel ? sel.end : 0, changes);
+        updatedLayer = applyStyleToRange(target, hasSel ? sel.start : 0, hasSel ? sel.end : 0, normalizedChanges);
       }
 
       const diffPatch = {};
@@ -3875,7 +3989,27 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       if (updatedLayer.richTextRuns === undefined && target.richTextRuns !== undefined) {
         diffPatch.richTextRuns = undefined;
       }
+      textSelectionRef.current = sel;
       handleUpdateLayer(target.id, diffPatch, true);
+
+      if (isEditing && typeof window !== 'undefined') {
+        window.requestAnimationFrame(() => {
+          const activeEl = document.activeElement;
+          const inToolbarInput =
+            activeEl &&
+            ['INPUT', 'SELECT', 'TEXTAREA'].includes(activeEl.tagName) &&
+            (activeEl.closest('[data-testid="contextual-toolbar"]') ||
+              activeEl.closest('[data-testid="dockable-panel-host"]'));
+          if (!inToolbarInput && textEditorRef.current) {
+            textEditorRef.current.focus();
+            if (textEditorRef.current.getAttribute('data-rich-text-editor') === 'true') {
+              restorePlainTextSelection(textEditorRef.current, sel.start, sel.end);
+            } else if (typeof textEditorRef.current.setSelectionRange === 'function') {
+              textEditorRef.current.setSelectionRange(sel.start, sel.end);
+            }
+          }
+        });
+      }
     },
     [selectedLayerId, handleUpdateLayer]
   );
@@ -5154,8 +5288,10 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     }
     if (activeSelection) {
       setActiveSelection(null);
+      setShowStandalonePaste(false);
       return;
     }
+    setShowStandalonePaste(false);
     if (selectedLayerIdsRef.current.length > 1) {
       handleDeselectLayers();
     }
@@ -6317,6 +6453,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             height: h,
             origWidth: w,
             origHeight: h,
+            originalWidth: w,
+            originalHeight: h,
+            lockAspect: true,
             opacity: 100,
             rotation: 0,
             locked: false,
@@ -6982,6 +7121,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         height: finalH,
         origWidth: imgW,
         origHeight: imgH,
+        originalWidth: imgW,
+        originalHeight: imgH,
+        lockAspect: true,
         opacity: 100,
         rotation: 0,
         locked: false,
@@ -6992,6 +7134,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       setLayers(nextLayers);
       layersRef.current = nextLayers;
       applyLayerSelection([newId], newId, nextLayers);
+      setActiveTool('move');
+      markActiveDocDirty();
       pushHistory(null, nextLayers, `Add Image Layer (${cleanName})`);
     };
 
@@ -11968,6 +12112,19 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       }
       if (finalSel && (finalSel.width >= 2 || finalSel.height >= 2 || finalSel.points?.length >= 3)) {
         setActiveSelection(combineSelections(drawState.prevSelection, finalSel, drawState.opMode || 'replace', currentWidth, currentHeight));
+      } else if ((drawState.opMode || 'replace') === 'replace' && drawState.prevSelection) {
+        const prevB = getSelectionBounds(drawState.prevSelection, currentWidth, currentHeight) || drawState.prevSelection;
+        const tappedInside =
+          drawState.startX >= prevB.x &&
+          drawState.startX <= prevB.x + prevB.width &&
+          drawState.startY >= prevB.y &&
+          drawState.startY <= prevB.y + prevB.height;
+        if (tappedInside) {
+          setActiveSelection(drawState.prevSelection);
+        } else {
+          setActiveSelection(null);
+          setShowStandalonePaste(false);
+        }
       } else {
         setActiveSelection(drawState.prevSelection || null);
       }
@@ -12035,9 +12192,98 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       const posX = Math.max(0, Math.min(Math.max(0, (currentWidth || 800) - 40), minX));
       const posY = Math.max(0, Math.min(Math.max(0, (currentHeight || 600) - 20), minY));
 
+      if (!isMaskTool) {
+        const prefs = loadTypeToolPreferences();
+        const defaultContent = isParagraph ? prefs.paragraphTextDefault : prefs.pointTextDefault;
+        const textKind = isParagraph ? 'paragraph' : 'point';
+        const isAutoW = !isParagraph && !isVerticalTool;
+        const boxW = isVerticalTool ? 56 : isParagraph ? Math.max(120, w) : undefined;
+        const measured = calculateTextDimensions(defaultContent, {
+          fontSize: defaultFontSize,
+          fontFamily: activeFont,
+          fontWeight: isParagraph ? 'normal' : 'bold',
+          fontStyle: DEFAULT_TEXT_STYLE.fontStyle,
+          letterSpacing: DEFAULT_TEXT_STYLE.letterSpacing,
+          lineHeight: DEFAULT_TEXT_STYLE.lineHeight,
+          width: boxW,
+          autoWidth: isAutoW,
+        });
+        const finalW = isVerticalTool
+          ? 56
+          : isParagraph
+            ? Math.max(120, w)
+            : Math.max(48, measured.width);
+        const finalH = isVerticalTool
+          ? isParagraph
+            ? Math.max(140, h)
+            : 260
+          : isParagraph
+            ? Math.max(60, h, measured.height)
+            : Math.max(36, measured.height);
+
+        const newId = createUniqueLayerId('text', layersRef.current);
+        const firstLine = defaultContent.trim().split('\n')[0].trim();
+        const layerName = firstLine.length > 25 ? firstLine.slice(0, 25) + '...' : (firstLine || 'Text Layer');
+        const newTextLayer = {
+          id: newId,
+          name: layerName,
+          type: 'text',
+          textKind,
+          text: defaultContent,
+          placeholder: '',
+          x: posX,
+          y: posY,
+          width: finalW,
+          height: finalH,
+          autoWidth: isAutoW,
+          autoHeight: !isParagraph,
+          fontFamily: activeFont,
+          fontSize: defaultFontSize,
+          fontWeight: isParagraph ? 'normal' : 'bold',
+          fontStyle: DEFAULT_TEXT_STYLE.fontStyle,
+          underline: DEFAULT_TEXT_STYLE.underline,
+          color: '#000000',
+          align: DEFAULT_TEXT_STYLE.align,
+          bgColor: DEFAULT_TEXT_STYLE.bgColor,
+          strokeColor: DEFAULT_TEXT_STYLE.strokeColor,
+          strokeWidth: DEFAULT_TEXT_STYLE.strokeWidth,
+          shadowColor: 'rgba(0,0,0,0.5)',
+          shadowBlur: 0,
+          shadowOffsetX: 2,
+          shadowOffsetY: 2,
+          letterSpacing: DEFAULT_TEXT_STYLE.letterSpacing,
+          lineHeight: DEFAULT_TEXT_STYLE.lineHeight,
+          textMode: isVerticalTool ? 'vertical' : 'horizontal',
+          orientation: isVerticalTool ? 'vertical' : 'horizontal',
+          isTypeMask: false,
+          verticalDirection: 'rtl',
+          locked: false,
+          hidden: false,
+          opacity: DEFAULT_TEXT_STYLE.opacity,
+          rotation: 0,
+        };
+
+        const nextLayers = [...layersRef.current, newTextLayer];
+        layersRef.current = nextLayers;
+        setLayers(nextLayers);
+        applyLayerSelection([newId], newId, nextLayers);
+        markActiveDocDirty();
+        pushHistory(null, nextLayers, isParagraph ? 'Create Paragraph Text' : 'Create Point Text');
+
+        const selRange = { start: 0, end: defaultContent.length };
+        textSelectionRef.current = selRange;
+        setTextSelection(selRange);
+        pendingTextCaretOffsetRef.current = defaultContent.length;
+        pendingTextFocusRef.current = true;
+        setEditingTextLayerId(newId);
+        editingStartedAtRef.current = Date.now();
+        return;
+      }
+
       const draft = {
         createdAt: Date.now(),
         isParagraph,
+        textKind: isParagraph ? 'paragraph' : 'point',
         textMode: isVerticalTool ? 'vertical' : 'horizontal',
         orientation: isVerticalTool ? 'vertical' : 'horizontal',
         isTypeMask: isMaskTool,
@@ -12055,7 +12301,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         fontWeight: isParagraph ? 'normal' : 'bold',
         fontStyle: DEFAULT_TEXT_STYLE.fontStyle,
         underline: DEFAULT_TEXT_STYLE.underline,
-        color: isMaskTool ? '#ef4444' : '#000000',
+        color: '#ef4444',
         align: DEFAULT_TEXT_STYLE.align,
         bgColor: DEFAULT_TEXT_STYLE.bgColor,
         strokeColor: DEFAULT_TEXT_STYLE.strokeColor,
@@ -12082,9 +12328,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       setActiveTextDraft(draft);
       activeTextDraftRef.current = draft;
       setEditingTextLayerId(null);
-      if (!isMaskTool) {
-        applyLayerSelection([]);
-      }
       return;
     }
 
@@ -12126,10 +12369,20 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         setEditingShapePathLayerId(null);
         setAnchorContextMenu(null);
       }
-      // Simple click on empty canvas without dragging: deselect active layer(s)
+      // Simple click on empty canvas without dragging
       if (bW <= 3 && bH <= 3) {
         setEditingTextLayerId(null);
         setSelectedGuideId(null);
+        if (activeSelection) {
+          const selB = getSelectionBounds(activeSelection, currentWidth, currentHeight) || activeSelection;
+          const clickedInsideSel =
+            sX >= selB.x && sX <= selB.x + selB.width && sY >= selB.y && sY <= selB.y + selB.height;
+          if (!clickedInsideSel) {
+            setActiveSelection(null);
+            setShowStandalonePaste(false);
+            return;
+          }
+        }
         if (!isShift) {
           handleSelectLayer(null);
         }
@@ -13289,10 +13542,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         l.type === 'group' || l.isGroup ? { ...l, expanded: false } : l,
       );
       layersRef.current = next;
-      return next;
-    });
-  }, []);
-
   const handleApplyTextPreset = useCallback(
     (preset) => {
       if (!preset) return;
@@ -13509,8 +13758,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       applyLayerSelection(ids);
     };
     window.__editorGetSelectedIds = () => selectedLayerIdsRef.current;
-    window.__editorSetMarqueeMode = (m) => setMarqueeSelectionMode(m);
-    window.__editorGetPenPath = () => penPathRef.current || penPath;
     window.__editorSetPenPath = (p) => { setPenPath(p); penPathRef.current = p; };
     window.__editorClosePenPath = (pts, isClosed) => handleClosePenPath(pts, isClosed);
     window.__editorGetPenHoverMode = () => penHoverMode;
@@ -13757,7 +14004,8 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
     let dx = curX - startX;
     let dy = curY - startY;
-    if (shiftKey) {
+    const lockSquareDraw = shiftKey || (e.pointerType === 'touch' && shapeType !== 'ellipse');
+    if (lockSquareDraw) {
       const size = Math.max(Math.abs(dx), Math.abs(dy));
       dx = dx < 0 ? -size : size;
       dy = dy < 0 ? -size : size;
@@ -13783,6 +14031,13 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     if (top < 0) { height += top; top = 0; }
     if (left + width > displayWidth) width = displayWidth - left;
     if (top + height > displayHeight) height = displayHeight - top;
+    if (lockSquareDraw && !altKey) {
+      const sq = Math.max(0, Math.min(width, height));
+      left = dx < 0 ? startX - sq : startX;
+      top = dy < 0 ? startY - sq : startY;
+      width = sq;
+      height = sq;
+    }
 
     const previewObj = {
       active: true,
@@ -14119,70 +14374,21 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         const tight0 = getLayerLocalGeometryBounds(startLayer, layerAlphaCache);
         const tw0 = Math.max(5, tight0.width);
         const th0 = Math.max(5, tight0.height);
-
-        let L = 0;
-        let R = tw0;
-        let T = 0;
-        let B = th0;
-
-        if (['e', 'ne', 'se'].includes(handleType)) {
-          R = Math.max(5, tw0 + localDx);
-          if (isCenterResize) {
-            L = Math.min(tw0 / 2 - 2.5, -localDx);
-            R = Math.max(L + 5, tw0 + localDx);
-          }
-        } else if (['w', 'nw', 'sw'].includes(handleType)) {
-          L = Math.min(tw0 - 5, localDx);
-          if (isCenterResize) {
-            R = Math.max(tw0 / 2 + 2.5, tw0 - localDx);
-            L = Math.min(R - 5, localDx);
-          }
-        }
-
-        if (['s', 'se', 'sw'].includes(handleType)) {
-          B = Math.max(5, th0 + localDy);
-          if (isCenterResize) {
-            T = Math.min(th0 / 2 - 2.5, -localDy);
-            B = Math.max(T + 5, th0 + localDy);
-          }
-        } else if (['n', 'ne', 'nw'].includes(handleType)) {
-          T = Math.min(th0 - 5, localDy);
-          if (isCenterResize) {
-            B = Math.max(th0 / 2 + 2.5, th0 - localDy);
-            T = Math.min(B - 5, localDy);
-          }
-        }
-
-        // Aspect ratio constraint (Shift key for corner handles)
         const isCorner = ['nw', 'ne', 'se', 'sw'].includes(handleType);
-        if (isCorner && moveEvt.shiftKey && th0 > 0 && tw0 > 0) {
-          const aspect = tw0 / th0;
-          const curW = R - L;
-          const curH = B - T;
-          if (curW / tw0 > curH / th0) {
-            const targetH = Math.max(5, curW / aspect);
-            if (isCenterResize) {
-              const midY = (T + B) / 2;
-              T = midY - targetH / 2;
-              B = midY + targetH / 2;
-            } else if (['nw', 'ne'].includes(handleType)) {
-              T = B - targetH;
-            } else {
-              B = T + targetH;
-            }
-          } else {
-            const targetW = Math.max(5, curH * aspect);
-            if (isCenterResize) {
-              const midX = (L + R) / 2;
-              L = midX - targetW / 2;
-              R = midX + targetW / 2;
-            } else if (['nw', 'sw'].includes(handleType)) {
-              L = R - targetW;
-            } else {
-              R = L + targetW;
-            }
-          }
-        }
+
+        const { L, R, T, B } = computeResizedBounds({
+          tw0,
+          th0,
+          localDx,
+          localDy,
+          handleType,
+          isCenterResize,
+          shiftKey: Boolean(moveEvt.shiftKey),
+          layerType: startLayer.type,
+          layerId: startLayer.id,
+          lockAspect: startLayer.lockAspect,
+          freeTransform: Boolean(startLayer.freeTransform),
+        });
 
         const rL = Math.round(L);
         const rR = Math.round(R);
@@ -14252,9 +14458,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           }));
         }
 
-        // Text layer specifics
+        // Text layer specifics:
+        // Point text scales fontSize on corner resize; Paragraph text reflows inside box without scaling fontSize.
         if (startLayer.type === 'text') {
-          if (isCorner) {
+          const isParagraphLayer = startLayer.textKind === 'paragraph' || startLayer.autoWidth === false;
+          if (isCorner && !isParagraphLayer) {
             const fontScale = Math.max(0.15, newWidth / w0);
             layerUpdates.fontSize = Math.max(6, Math.min(300, Math.round((startLayer.fontSize || 32) * fontScale)));
             layerUpdates.autoWidth = false;
@@ -14365,17 +14573,19 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             layersRef.current = nextLayers;
           }
         }
-        pushHistory(
-          null,
-          layersRef.current,
-          action === 'move'
-            ? isGroupMove
-              ? `Move ${currentSelectedIds.length} Layers`
-              : 'Move Layer'
-            : action === 'rotate'
-              ? 'Rotate Layer'
-              : 'Resize Layer'
-        );
+        if (!(action === 'rotate' && mobileShapeRotationStateRef.current?.layerId === layerId)) {
+          pushHistory(
+            null,
+            layersRef.current,
+            action === 'move'
+              ? isGroupMove
+                ? `Move ${currentSelectedIds.length} Layers`
+                : 'Move Layer'
+              : action === 'rotate'
+                ? 'Rotate Layer'
+                : 'Resize Layer'
+          );
+        }
       } else if (isAlreadySelected && currentSelectedIds.length > 1 && !isMultiModifier) {
         handleSelectLayer(layerId, false, false);
       }
@@ -16442,6 +16652,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             onModifySelection={handleModifySelection}
             onTransformSelection={handleStartTransformSelection}
             onDeleteSelectedPixels={handleDeleteSelectedPixels}
+            onOpenPreferences={() => setIsPreferencesOpen(true)}
             onConvertSelectionToMask={handleConvertSelectionToMask}
             onOpenFilter={handleOpenFilter}
             showRulers={showRulers}
@@ -16508,6 +16719,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onOpenTextStyles={handleOpenWarpModal}
               onOpenFontSettings={() => setShowFontSettingsModal((p) => !p)}
               isFontSettingsOpen={showFontSettingsModal}
+              onOpenPreferences={() => setIsPreferencesOpen(true)}
               textSelection={textSelection}
               onUpdateTextFormatting={handleUpdateTextFormatting}
               currentWidth={currentWidth}
@@ -16566,6 +16778,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onInvertSelection={handleInvertSelection}
               onSelectAll={handleSelectAll}
               onDeleteSelectedPixels={handleDeleteSelectedPixels}
+            onOpenPreferences={() => setIsPreferencesOpen(true)}
               onConvertSelectionToMask={handleConvertSelectionToMask}
               penPath={penPath}
               penFillColor={penFillColor}
@@ -17496,7 +17709,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   />
                                 );
                               }
-                              if (hasRichTextFormatting(layer)) {
+                              if (hasRichTextFormatting(layer) || (editingTextLayerId === layer.id && inputLanguage === 'en')) {
                                 return editingTextLayerId === layer.id ? (
                                   <RichTextEditable
                                     layer={layer}
@@ -17573,6 +17786,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                       rel &&
                                       (rel.closest('[data-testid="contextual-toolbar"]') ||
                                         rel.closest('[data-testid="properties-panel"]') ||
+                                        rel.closest('[data-testid="dockable-panel-host"]') ||
+                                        rel.closest('[data-panel-group="true"]') ||
+                                        rel.closest('[data-panel-id]') ||
                                         rel.closest('[data-testid="font-settings-modal"]') ||
                                         rel.closest('[data-testid="text-styles-modal"]') ||
                                         rel.closest('[data-testid="transliteration-popup"]') ||
@@ -18257,7 +18473,28 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                   title="Drag near corner to rotate (Hold Shift for 15° steps)"
                                 />
                               ))}
-                              {rotatingLayerId === layer.id && (
+                              {mobileShapeRotationState?.layerId === layer.id && (
+                                <>
+                                  <div
+                                    className={styles.mobileRotateCenterDot}
+                                    data-testid="mobile-shape-rotate-center"
+                                    aria-hidden="true"
+                                  />
+                                  <div
+                                    className={styles.rotationAngleTooltip}
+                                    data-rotation-tooltip="true"
+                                    data-testid="mobile-shape-rotate-angle-badge"
+                                  >
+                                    {(() => {
+                                      const raw = (rotatingLayerId === layer.id ? rotatingAngle : layer.rotation) ?? 0;
+                                      const norm = ((raw % 360) + 360) % 360;
+                                      const signed = norm > 180 ? norm - 360 : norm;
+                                      return `${Math.round(signed * 10) / 10}°`;
+                                    })()}
+                                  </div>
+                                </>
+                              )}
+                              {rotatingLayerId === layer.id && mobileShapeRotationState?.layerId !== layer.id && (
                                 <div className={styles.rotationAngleTooltip} data-rotation-tooltip="true">
                                   {rotatingAngle ?? layer.rotation ?? 0}°
                                 </div>
@@ -18460,6 +18697,21 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                       docHeight={currentHeight}
                       isCropTool={isCropTool}
                       styles={styles}
+                    />
+                    <SelectionActionsBar
+                      activeSelection={activeSelection}
+                      zoom={zoom}
+                      docWidth={currentWidth}
+                      docHeight={currentHeight}
+                      isCropTool={isCropTool}
+                      isTransformingSelection={Boolean(selectionTransformBox)}
+                      hasClipboardContent={hasClipboardContent}
+                      showStandalonePaste={showStandalonePaste}
+                      onErase={handleDeleteSelectedPixels}
+                      onCut={handleCutLayers}
+                      onCopy={handleCopyLayers}
+                      onPaste={handlePasteLayers}
+                      onDeselect={handleDeselect}
                     />
                     {selectionTransformBox && (
                       <TransformOverlay
@@ -19067,14 +19319,14 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                 setTextSettings((prev) => ({ ...prev, ...patch }))
               }
               onUpdateTextFormatting={handleUpdateTextFormatting}
-              selectionMode={marqueeSelectionMode}
-              onSelectionModeChange={setMarqueeSelectionMode}
-              onInvertSelection={handleInvertSelection}
-              onDeselect={handleDeselect}
               onSelectTool={handleToolSelect}
               onRotate90CW={handleRotateLayer90CW}
               onFlipH={handleFlipLayerH}
               onFlipV={handleFlipLayerV}
+              isShapeRotationMode={Boolean(mobileShapeRotationState && mobileShapeRotationState.layerId === selectedLayer?.id)}
+              onEnterShapeRotationMode={() => enterMobileShapeRotationMode(selectedLayer?.id)}
+              onCommitShapeRotation={commitMobileShapeRotation}
+              onCancelShapeRotation={cancelMobileShapeRotation}
               onFreeTransform={() => handleStartTransform('free')}
               resizeWidth={resizeWidth}
               resizeHeight={resizeHeight}
@@ -19557,6 +19809,11 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         selectedShapeCount={selectedShapeLayers.length}
       />
       {/* All Editable Templates Browser Modal (from Top Toolbar) */}
+      <PreferencesModal
+        isOpen={isPreferencesOpen}
+        initialSection="type-tool"
+        onClose={() => setIsPreferencesOpen(false)}
+      />
       <TemplatesModal
         isOpen={isTemplatesModalOpen}
         initialMode="templates"
