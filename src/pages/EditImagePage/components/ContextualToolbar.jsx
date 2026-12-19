@@ -62,6 +62,10 @@ import {
   Heart,
   PaintBucket,
   SlidersHorizontal,
+  Undo2,
+  Redo2,
+  Eraser,
+  Sparkles,
 } from 'lucide-react';
 import {
   getStyleAtRange,
@@ -225,9 +229,17 @@ export const TEXT_SAMPLE_PRESETS = [
   },
 ];
 
-export function ContextualToolbar({
+  export function ContextualToolbar({
   activeTool = 'move',
   onSelectTool,
+  objectRemovalState = null,
+  onObjectRemovalToolChange,
+  onObjectRemovalBrushSizeChange,
+  onObjectRemovalUndo,
+  onObjectRemovalRedo,
+  onObjectRemovalClear,
+  onObjectRemovalCancel,
+  onObjectRemovalExecute,
   selectedLayer,
   selectedLayerIds = [],
   onUpdateLayer,
@@ -578,7 +590,8 @@ export function ContextualToolbar({
   // Compute effective view according to priority waterfall:
   // Modal Tools -> Text Tool Active -> Multi-Layer Selection -> Shape Layer -> Text Layer -> Image Layer -> Shape Create -> Select Default
   let effectiveView = 'select-empty';
-  if (activeTransformMode) effectiveView = 'transform';
+  if (objectRemovalState?.active) effectiveView = 'object-removal';
+  else if (activeTransformMode) effectiveView = 'transform';
   else if (activeTool === 'crop') effectiveView = 'crop';
   else if (activeTool === 'perspective-crop') effectiveView = 'perspective-crop';
   else if (activeTool === 'resize') effectiveView = 'resize';
@@ -739,7 +752,7 @@ export function ContextualToolbar({
           }`}
       >
         {/* Selection Mode (Select Layer / Select Group) for Move Tool */}
-        {(activeTool === 'move' || !activeTool) && effectiveView !== 'transform' && (
+        {(activeTool === 'move' || !activeTool) && effectiveView !== 'transform' && effectiveView !== 'object-removal' && (
           <>
             <div className={styles.inputFieldGroup} title="Canvas Click Selection Mode">
               {/* <span className={styles.inputLabel}>Selection Mode:</span> */}
@@ -756,6 +769,143 @@ export function ContextualToolbar({
             </div>
             <div className={styles.divider} />
           </>
+        )}
+
+        {/* ===================================================================
+            0a. OBJECT REMOVAL MASK SELECTION MODE (Phase 2)
+            =================================================================== */}
+        {effectiveView === 'object-removal' && (
+          <div
+            data-testid="object-removal-toolbar"
+            style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'nowrap' }}
+          >
+            <div className={styles.toolBadge} data-testid="contextual-tool-badge">
+              <Eraser size={13} className={styles.toolBadgeIcon} />
+              <span>Object Removal</span>
+            </div>
+
+            <div className={styles.divider} />
+
+            <button
+              type="button"
+              className={styles.actionBtnCancel}
+              style={
+                objectRemovalState?.tool === 'brush'
+                  ? { background: 'rgba(124, 58, 237, 0.16)', borderColor: 'rgba(124, 58, 237, 0.5)', color: 'var(--ed-text-primary, #0f172a)' }
+                  : undefined
+              }
+              disabled={Boolean(objectRemovalState?.isProcessing)}
+              onClick={() => onObjectRemovalToolChange?.('brush')}
+              data-testid="object-removal-brush-btn"
+              title="Brush (Paint Mask)"
+            >
+              <Paintbrush size={13} />
+              <span>Brush</span>
+            </button>
+
+            <button
+              type="button"
+              className={styles.actionBtnCancel}
+              style={
+                objectRemovalState?.tool === 'eraser'
+                  ? { background: 'rgba(124, 58, 237, 0.16)', borderColor: 'rgba(124, 58, 237, 0.5)', color: 'var(--ed-text-primary, #0f172a)' }
+                  : undefined
+              }
+              disabled={Boolean(objectRemovalState?.isProcessing)}
+              onClick={() => onObjectRemovalToolChange?.('eraser')}
+              data-testid="object-removal-eraser-btn"
+              title="Eraser (Remove Mask)"
+            >
+              <Eraser size={13} />
+              <span>Eraser</span>
+            </button>
+
+            <div className={styles.divider} />
+
+            <div className={styles.objectRemovalSizeGroup} title="Mask Brush Size">
+              <span className={styles.objectRemovalSizeLabel}>Size</span>
+              <input
+                type="range"
+                min="4"
+                max="120"
+                disabled={Boolean(objectRemovalState?.isProcessing)}
+                value={objectRemovalState?.brushSize ?? 32}
+                onChange={(e) => onObjectRemovalBrushSizeChange?.(Number(e.target.value))}
+                className={styles.objectRemovalSlider}
+                style={{
+                  '--slider-pct': `${Math.round((((objectRemovalState?.brushSize ?? 32) - 4) / (120 - 4)) * 100)}%`,
+                }}
+                data-testid="object-removal-size-slider"
+                aria-label="Object Removal Brush Size"
+              />
+              <span className={styles.objectRemovalSizeValue} data-testid="object-removal-size-value">
+                {objectRemovalState?.brushSize ?? 32} px
+              </span>
+            </div>
+
+            <div className={styles.divider} />
+
+            <button
+              type="button"
+              className={styles.actionBtnCancel}
+              disabled={!objectRemovalState?.canUndo || Boolean(objectRemovalState?.isProcessing)}
+              onClick={() => onObjectRemovalUndo?.()}
+              data-testid="object-removal-undo-btn"
+              title="Undo Mask Stroke"
+            >
+              <Undo2 size={13} />
+              <span>Undo</span>
+            </button>
+
+            <button
+              type="button"
+              className={styles.actionBtnCancel}
+              disabled={!objectRemovalState?.canRedo || Boolean(objectRemovalState?.isProcessing)}
+              onClick={() => onObjectRemovalRedo?.()}
+              data-testid="object-removal-redo-btn"
+              title="Redo Mask Stroke"
+            >
+              <Redo2 size={13} />
+              <span>Redo</span>
+            </button>
+
+            <button
+              type="button"
+              className={styles.actionBtnCancel}
+              disabled={!objectRemovalState?.hasMask || Boolean(objectRemovalState?.isProcessing)}
+              onClick={() => onObjectRemovalClear?.()}
+              data-testid="object-removal-clear-btn"
+              title="Clear Selection"
+            >
+              <Trash2 size={13} />
+              <span>Clear Selection</span>
+            </button>
+
+            <div className={styles.divider} />
+
+            <button
+              type="button"
+              className={styles.objectRemovalPrimaryBtn}
+              disabled={!objectRemovalState?.hasMask || Boolean(objectRemovalState?.isProcessing)}
+              onClick={() => onObjectRemovalExecute?.()}
+              data-testid="object-removal-execute-btn"
+              title="Remove Selected Object"
+            >
+              <Sparkles size={13} />
+              <span>{objectRemovalState?.isProcessing ? 'Removing…' : 'Remove Object'}</span>
+            </button>
+
+            <button
+              type="button"
+              className={styles.actionBtnCancel}
+              onClick={() => onObjectRemovalCancel?.()}
+              data-testid="object-removal-cancel-btn"
+              title="Exit Object Removal Mode"
+            >
+              <X size={13} />
+              <span>Cancel</span>
+            </button>
+          </div>
         )}
 
         {/* ===================================================================

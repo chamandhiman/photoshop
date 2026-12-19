@@ -20,6 +20,9 @@ import {
   MAX_CANVAS_PIXELS,
 } from '@/utils/imageProcessor';
 import { consumePendingToolInput } from '@/utils/toolStateBridge';
+import { removeImageBackground } from '@/tools/backgroundRemoval/backgroundRemoval';
+import { ObjectRemovalMaskOverlay } from './components/ObjectRemovalMaskOverlay';
+import { computeAssetWidthFillPlacement } from './utils/assetCoverPlacement';
 import { trackImageUpload, trackImageConvert, trackImageDownload } from '@/utils/analytics';
 import { trackActivityEvent } from '@/utils/firstPartyAnalytics';
 import { isExternalFileDrag, extractFilesFromEvent } from '@/utils/dragDropHelpers';
@@ -52,6 +55,7 @@ import {
   MobileTopToolsBar,
   MobileBottomEditingPanel,
   MobileImagePickerSheet,
+  MobileObjectRemovalBar,
 } from './components/MobileEditorPanel';
 import {
   createInitialPanelManagerState,
@@ -1947,6 +1951,22 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   const [isSavingPsd, setIsSavingPsd] = useState(false);
   const [psdSaveError, setPsdSaveError] = useState(null);
   const [saveToast, setSaveToast] = useState(null);
+  const [bgRemovalProgress, setBgRemovalProgress] = useState(null);
+  const isRemovingBgRef = useRef(false);
+  const [objectRemovalState, setObjectRemovalState] = useState({
+    active: false,
+    targetLayerId: null,
+    tool: 'brush',
+    brushSize: 32,
+    canUndo: false,
+    canRedo: false,
+    hasMask: false,
+    isProcessing: false,
+  });
+  const [objectRemovalProgress, setObjectRemovalProgress] = useState(null);
+  const objectRemovalMaskRef = useRef(null);
+  const isRunningObjectRemovalRef = useRef(false);
+  const objectRemovalRunIdRef = useRef(0);
   const isSavingPsdRef = useRef(false);
   const saveToastTimerRef = useRef(null);
   const handleSaveProjectRef = useRef(null);
@@ -5268,6 +5288,404 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     layersRef.current = nextLayers;
   }, [selectedLayerId, currentDataUrl]);
 
+  const handleRemoveBackground = useCallback(async () => {
+    if (isRemovingBgRef.current) {
+      showSaveToast('Background removal is already in progress.', 'warning');
+      return;
+    }
+
+    const currentLayers = layersRef.current || [];
+    const targetId = selectedLayerIdRef.current || (currentLayers[0] ? currentLayers[0].id : null);
+    const targetLayer = currentLayers.find((l) => l.id === targetId);
+
+    if (!targetLayer || (targetLayer.type !== 'image' && targetLayer.id !== 'background')) {
+      const msg = 'Please select an image layer first to remove its background.';
+      setError(msg);
+      showSaveToast(msg, 'warning');
+      return;
+    }
+
+    const sourceDataUrl =
+      targetLayer.dataUrl ||
+      (targetLayer.id === 'background' ? currentDataUrl : null) ||
+      (targetLayer.id === 'background' && baseCanvasRef.current
+        ? baseCanvasRef.current.toDataURL('image/png')
+        : null);
+
+    if (!sourceDataUrl) {
+      const msg = 'Selected image layer has no pixel data to process.';
+      setError(msg);
+      showSaveToast(msg, 'warning');
+      return;
+    }
+
+    isRemovingBgRef.current = true;
+    setError('');
+    setBgRemovalProgress({
+      stage: 'loading-model',
+      percent: 0,
+      message: 'Preparing background removal…',
+    });
+
+    try {
+      const sourceResponse = await fetch(sourceDataUrl);
+      const sourceBlob = await sourceResponse.blob();
+
+      const resultBlob = await removeImageBackground(sourceBlob, {
+        onProgress: (prog) => {
+          setBgRemovalProgress({
+            stage: prog.stage || 'processing',
+            percent: typeof prog.percent === 'number' ? prog.percent : 0,
+            message: prog.message || 'Removing background…',
+          });
+        },
+      });
+
+      const resultDataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Failed to read background-removed image.'));
+        reader.readAsDataURL(resultBlob);
+      });
+
+      const latestLayers = layersRef.current || [];
+      const newLayerId = createUniqueLayerId('image', latestLayers);
+      const baseName = (targetLayer.name || 'Layer').replace(/\s*\(No Background\)$/i, '');
+      const newLayer = {
+        ...targetLayer,
+        id: newLayerId,
+        name: `${baseName} (No Background)`,
+        type: 'image',
+        isBackground: false,
+        locked: false,
+        visible: true,
+        dataUrl: resultDataUrl,
+        mask: null,
+      };
+
+      const targetIndex = latestLayers.findIndex((l) => l.id === targetLayer.id);
+      const nextLayers = [...latestLayers];
+      if (targetIndex >= 0) {
+        nextLayers.splice(targetIndex + 1, 0, newLayer);
+      } else {
+        nextLayers.push(newLayer);
+      }
+
+      setLayers(nextLayers);
+      layersRef.current = nextLayers;
+      applyLayerSelection([newLayerId], newLayerId, nextLayers);
+      pushHistory(null, nextLayers, 'Remove Background');
+      markActiveDocDirty?.();
+      showSaveToast('Background removed — created new layer.', 'saved');
+    } catch (err) {
+      const errMsg = err?.message || 'Failed to remove background. Please try again.';
+      setError(errMsg);
+      showSaveToast(errMsg, 'error');
+    } finally {
+      isRemovingBgRef.current = false;
+      setBgRemovalProgress(null);
+    }
+  }, [currentDataUrl, applyLayerSelection, pushHistory, markActiveDocDirty, showSaveToast]);
+
+  const handleStartObjectRemoval = useCallback(() => {
+    const currentLayers = layersRef.current || [];
+    const targetId = selectedLayerIdRef.current || (currentLayers[0] ? currentLayers[0].id : null);
+    const targetLayer = currentLayers.find((l) => l.id === targetId);
+
+    if (!targetLayer || (targetLayer.type !== 'image' && targetLayer.id !== 'background')) {
+      const msg = 'Please select an image layer first to use Object Removal.';
+      setError(msg);
+      showSaveToast(msg, 'warning');
+      return;
+    }
+
+    const sourceDataUrl =
+      targetLayer.dataUrl ||
+      (targetLayer.id === 'background' ? currentDataUrl : null) ||
+      (targetLayer.id === 'background' && baseCanvasRef.current
+        ? baseCanvasRef.current.toDataURL('image/png')
+        : null);
+
+    if (!sourceDataUrl) {
+      const msg = 'Selected image layer has no pixel data to process.';
+      setError(msg);
+      showSaveToast(msg, 'warning');
+      return;
+    }
+
+    setError('');
+    setObjectRemovalState({
+      active: true,
+      targetLayerId: targetLayer.id,
+      tool: 'brush',
+      brushSize: 32,
+      canUndo: false,
+      canRedo: false,
+      hasMask: false,
+    });
+  }, [currentDataUrl, showSaveToast]);
+
+  const handleCancelObjectRemoval = useCallback(() => {
+    if (isRunningObjectRemovalRef.current) {
+      objectRemovalRunIdRef.current += 1;
+      isRunningObjectRemovalRef.current = false;
+      import('@/tools/objectRemover/lamaInpainting')
+        .then((mod) => mod.cancelInpainting?.())
+        .catch(() => {});
+      setObjectRemovalProgress(null);
+      setObjectRemovalState((prev) => ({ ...prev, isProcessing: false }));
+      showSaveToast('Object removal cancelled.', 'warning');
+      return;
+    }
+    setObjectRemovalProgress(null);
+    setObjectRemovalState({
+      active: false,
+      targetLayerId: null,
+      tool: 'brush',
+      brushSize: 32,
+      canUndo: false,
+      canRedo: false,
+      hasMask: false,
+      isProcessing: false,
+    });
+  }, [showSaveToast]);
+
+  const handleExecuteObjectRemoval = useCallback(async () => {
+    if (isRunningObjectRemovalRef.current) {
+      showSaveToast('Object removal is already in progress.', 'warning');
+      return;
+    }
+
+    const currentLayers = layersRef.current || [];
+    const targetId = objectRemovalState.targetLayerId || selectedLayerIdRef.current;
+    const targetLayer = currentLayers.find((l) => l.id === targetId);
+
+    if (!targetLayer || (targetLayer.type !== 'image' && targetLayer.id !== 'background')) {
+      const msg = 'Please select an image layer first to remove objects.';
+      setError(msg);
+      showSaveToast(msg, 'warning');
+      return;
+    }
+
+    const maskCanvas = objectRemovalMaskRef.current?.getMaskCanvas?.();
+    if (!maskCanvas) {
+      showSaveToast('Paint over the object you want to remove first.', 'warning');
+      return;
+    }
+
+    const { getMaskBoundingBox, removeObject } = await import('@/tools/objectRemover/lamaInpainting');
+    const bbox = getMaskBoundingBox(maskCanvas);
+    if (!bbox.hasMask) {
+      showSaveToast('Paint over the object you want to remove first.', 'warning');
+      return;
+    }
+
+    const sourceDataUrl =
+      targetLayer.dataUrl ||
+      (targetLayer.id === 'background' ? currentDataUrl : null) ||
+      (targetLayer.id === 'background' && baseCanvasRef.current
+        ? baseCanvasRef.current.toDataURL('image/png')
+        : null);
+
+    if (!sourceDataUrl) {
+      const msg = 'Selected image layer has no pixel data to process.';
+      setError(msg);
+      showSaveToast(msg, 'warning');
+      return;
+    }
+
+    const runId = ++objectRemovalRunIdRef.current;
+    isRunningObjectRemovalRef.current = true;
+    setError('');
+    setObjectRemovalState((prev) => ({ ...prev, isProcessing: true }));
+    setObjectRemovalProgress({
+      stage: 'preparing',
+      stageLabel: 'Preparing your image...',
+      isDownloading: false,
+      downloadPercent: null,
+      detailMessage: 'Preparing your image...',
+      error: null,
+    });
+
+    try {
+      const sourceImg = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Failed to load source image for object removal.'));
+        img.src = sourceDataUrl;
+      });
+
+      if (runId !== objectRemovalRunIdRef.current) return;
+
+      const srcW = sourceImg.naturalWidth || sourceImg.width;
+      const srcH = sourceImg.naturalHeight || sourceImg.height;
+      if (srcW > 4096 || srcH > 4096) {
+        throw new Error('Image dimensions exceed 4096px. Please resize the image to 4096px or smaller before running Object Removal.');
+      }
+
+      // Draw source image at maskCanvas dimensions so coordinates match 1:1
+      const alignedSourceCanvas = document.createElement('canvas');
+      alignedSourceCanvas.width = maskCanvas.width;
+      alignedSourceCanvas.height = maskCanvas.height;
+      const alignedCtx = alignedSourceCanvas.getContext('2d');
+      alignedCtx.drawImage(sourceImg, 0, 0, maskCanvas.width, maskCanvas.height);
+
+      // Copy maskCanvas safely so user edits/cancellation cannot mutate in-flight buffer
+      const maskCopyCanvas = document.createElement('canvas');
+      maskCopyCanvas.width = maskCanvas.width;
+      maskCopyCanvas.height = maskCanvas.height;
+      maskCopyCanvas.getContext('2d').drawImage(maskCanvas, 0, 0);
+
+      const { blob } = await removeObject(alignedSourceCanvas, maskCopyCanvas, {
+        outputType: 'image/png',
+        quality: 1,
+        onProgress: (prog) => {
+          if (runId !== objectRemovalRunIdRef.current) return;
+          const msg = String(prog?.message || '');
+          const msgLower = msg.toLowerCase();
+          const stage = prog?.stage || 'processing';
+          const isDownloading = stage === 'loading-model' && msgLower.includes('downloading');
+          const isCached = stage === 'loading-model' && msgLower.includes('cache');
+
+          let stageLabel = 'Preparing your image...';
+          let detailMessage = 'Preparing your image...';
+          let downloadPercent = null;
+
+          if (isDownloading) {
+            stageLabel = 'Downloading AI model...';
+            const mbMatch = msg.match(/\(([\d.]+)\s*\/\s*([\d.]+)\s*MB\)/i);
+            if (mbMatch) {
+              const rec = parseFloat(mbMatch[1]);
+              const tot = parseFloat(mbMatch[2]);
+              if (tot > 0) downloadPercent = Math.min(100, Math.round((rec / tot) * 100));
+              detailMessage = `Downloading AI model (${mbMatch[1]} / ${mbMatch[2]} MB)...`;
+            } else {
+              detailMessage = 'Downloading AI model...';
+            }
+          } else if (isCached || stage === 'loading-model') {
+            stageLabel = 'Preparing AI processing...';
+            detailMessage = 'Preparing AI processing...';
+          } else if (stage === 'preparing') {
+            if (msgLower.includes('compiling')) {
+              stageLabel = 'Preparing AI processing...';
+              detailMessage = 'Preparing AI processing...';
+            } else if (msgLower.includes('context')) {
+              stageLabel = 'Processing selected area...';
+              detailMessage = 'Processing selected area...';
+            } else {
+              stageLabel = 'Analysing surrounding image details...';
+              detailMessage = 'Analysing surrounding image details...';
+            }
+          } else if (stage === 'inpainting') {
+            stageLabel = 'Filling the removed area...';
+            detailMessage = 'Filling the removed area...';
+          } else if (stage === 'finishing') {
+            stageLabel = 'Blending the reconstructed area...';
+            detailMessage = 'Blending the reconstructed area...';
+          }
+
+          setObjectRemovalProgress({
+            stage,
+            stageLabel,
+            isDownloading,
+            downloadPercent,
+            detailMessage,
+            error: null,
+          });
+        },
+      });
+
+      if (runId !== objectRemovalRunIdRef.current) return;
+
+      setObjectRemovalProgress({
+        stage: 'finalising',
+        stageLabel: 'Finalising your edited image...',
+        isDownloading: false,
+        downloadPercent: null,
+        detailMessage: 'Finalising your edited image...',
+        error: null,
+      });
+
+      const resultDataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Failed to encode object-removed image.'));
+        reader.readAsDataURL(blob);
+      });
+
+      if (runId !== objectRemovalRunIdRef.current) return;
+
+      const latestLayers = layersRef.current || [];
+      const newLayerId = createUniqueLayerId('image', latestLayers);
+      const baseName = (targetLayer.name || 'Layer').replace(/\s*\(Object Removed\)$/i, '');
+      const newLayer = {
+        ...targetLayer,
+        id: newLayerId,
+        name: `${baseName} (Object Removed)`,
+        type: 'image',
+        isBackground: false,
+        locked: false,
+        visible: true,
+        dataUrl: resultDataUrl,
+        mask: null,
+      };
+
+      const targetIndex = latestLayers.findIndex((l) => l.id === targetLayer.id);
+      const nextLayers = [...latestLayers];
+      if (targetIndex >= 0) {
+        nextLayers.splice(targetIndex + 1, 0, newLayer);
+      } else {
+        nextLayers.push(newLayer);
+      }
+
+      setLayers(nextLayers);
+      layersRef.current = nextLayers;
+      applyLayerSelection([newLayerId], newLayerId, nextLayers);
+      pushHistory(null, nextLayers, 'Object Removal');
+      markActiveDocDirty?.();
+
+      setObjectRemovalProgress(null);
+      setObjectRemovalState({
+        active: false,
+        targetLayerId: null,
+        tool: 'brush',
+        brushSize: 32,
+        canUndo: false,
+        canRedo: false,
+        hasMask: false,
+        isProcessing: false,
+      });
+      showSaveToast('Object removed — created new layer.', 'saved');
+    } catch (err) {
+      if (runId !== objectRemovalRunIdRef.current) return;
+      const errMsg = err?.message || 'Object removal failed. Please try again.';
+      setError(errMsg);
+      setObjectRemovalState((prev) => ({ ...prev, isProcessing: false }));
+      setObjectRemovalProgress({
+        stage: 'error',
+        stageLabel: 'Object removal failed',
+        isDownloading: false,
+        downloadPercent: null,
+        detailMessage: errMsg,
+        error: errMsg,
+      });
+    } finally {
+      if (runId === objectRemovalRunIdRef.current) {
+        isRunningObjectRemovalRef.current = false;
+      }
+    }
+  }, [objectRemovalState.targetLayerId, currentDataUrl, applyLayerSelection, pushHistory, markActiveDocDirty, showSaveToast]);
+
+  const handleObjectRemovalHistoryChange = useCallback((info) => {
+    setObjectRemovalState((prev) => ({
+      ...prev,
+      canUndo: Boolean(info?.canUndo),
+      canRedo: Boolean(info?.canRedo),
+      hasMask: Boolean(info?.hasMask),
+    }));
+  }, []);
+
   const handleDeselectLayers = useCallback(() => {
     applyLayerSelection([]);
   }, [applyLayerSelection]);
@@ -7384,18 +7802,13 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         }
       }
 
-      // Independent editable image layer preserving aspect ratio
-      const maxAllowedW = Math.max(80, Math.round(canvasW * 0.7));
-      const maxAllowedH = Math.max(80, Math.round(canvasH * 0.7));
-      const scale = Math.min(maxAllowedW / imgW, maxAllowedH / imgH, 1);
-      const finalW = Math.max(40, Math.round(imgW * scale));
-      const finalH = Math.max(40, Math.round(imgH * scale));
-      const posX = hasDropPos
-        ? Math.round(options.dropX - finalW / 2)
-        : Math.max(0, Math.round((canvasW - finalW) / 2));
-      const posY = hasDropPos
-        ? Math.round(options.dropY - finalH / 2)
-        : Math.max(0, Math.round((canvasH - finalH) / 2));
+      // Independent editable image layer at 100% canvas width preserving original aspect ratio
+      const {
+        width: finalW,
+        height: finalH,
+        x: posX,
+        y: posY,
+      } = computeAssetWidthFillPlacement(imgW, imgH, canvasW, canvasH);
 
       const existingNames = new Set(current.map((l) => String(l.name || '').toLowerCase()));
       let cleanName = preferredBase;
@@ -13025,25 +13438,6 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         handleSpotHealEnd();
       }
     };
-    window.addEventListener('pointermove', handleGlobalHealMove);
-    window.addEventListener('pointerup', handleGlobalHealUp);
-    window.addEventListener('pointercancel', handleGlobalHealUp);
-  };
-
-  const handleSpotHealMove = (e) => {
-    const state = spotHealStrokeRef.current;
-    if (!state || !state.active || !stageRef.current) return;
-
-    const rect = stageRef.current.getBoundingClientRect();
-    const effZoom = zoomRef.current || 1;
-    const docX = (e.clientX - rect.left) / effZoom;
-    const docY = (e.clientY - rect.top) / effZoom;
-    const lx = docX - state.layerX;
-    const ly = docY - state.layerY;
-
-    setCursorPos({ x: e.clientX, y: e.clientY, visible: true });
-
-    const dist = Math.hypot(lx - state.lastX, ly - state.lastY);
     if (dist >= Math.max(1, state.spacing * 0.5)) {
       const steps = Math.max(1, Math.ceil(dist / Math.max(1, state.radius * 0.35)));
       for (let i = 1; i <= steps; i++) {
@@ -16681,6 +17075,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             onOpenPreferences={() => setIsPreferencesOpen(true)}
             onConvertSelectionToMask={handleConvertSelectionToMask}
             onOpenFilter={handleOpenFilter}
+            onRemoveBackground={handleRemoveBackground}
+            isRemovingBg={Boolean(bgRemovalProgress)}
+            onStartObjectRemoval={handleStartObjectRemoval}
             showRulers={showRulers}
             onToggleRulers={() => setShowRulers((p) => !p)}
             showGuides={showGuides}
@@ -16735,6 +17132,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
               onToggleRulers={() => setShowRulers((p) => !p)}
               showGuides={showGuides}
               onToggleGuides={() => setShowGuides((p) => !p)}
+              onRemoveBackground={handleRemoveBackground}
+              isRemovingBg={Boolean(bgRemovalProgress)}
+              onStartObjectRemoval={handleStartObjectRemoval}
             />
           )}
 
@@ -16743,6 +17143,18 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             <ContextualToolbar
               activeTool={activeTool}
               onSelectTool={handleToolSelect}
+              objectRemovalState={objectRemovalState}
+              onObjectRemovalToolChange={(nextTool) =>
+                setObjectRemovalState((prev) => ({ ...prev, tool: nextTool }))
+              }
+              onObjectRemovalBrushSizeChange={(nextSize) =>
+                setObjectRemovalState((prev) => ({ ...prev, brushSize: nextSize }))
+              }
+              onObjectRemovalUndo={() => objectRemovalMaskRef.current?.undo()}
+              onObjectRemovalRedo={() => objectRemovalMaskRef.current?.redo()}
+              onObjectRemovalClear={() => objectRemovalMaskRef.current?.clear()}
+              onObjectRemovalCancel={handleCancelObjectRemoval}
+              onObjectRemovalExecute={handleExecuteObjectRemoval}
               selectionMode={selectionMode}
               onSelectionModeChange={(nextMode) => {
                 setSelectionMode(nextMode);
@@ -17576,7 +17988,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                             }
                           }}
                           onPointerDown={(e) => {
-                            if (isCropTool || isPenTool || isSelectionTool) return;
+                            if (isCropTool || isPenTool || isSelectionTool || objectRemovalState.active) return;
                             if (isPanActive || activeTool === 'hand' || isSpacePressedRef.current || isSpaceHandActive || e.button === 1) return;
                             if (isTextTool && layer.type !== 'text') return;
                             e.stopPropagation();
@@ -17584,7 +17996,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                             handleLayerPointerDown(e, targetId, 'move');
                           }}
                           onMouseDown={(e) => {
-                            if (isCropTool || isPenTool || isSelectionTool) return;
+                            if (isCropTool || isPenTool || isSelectionTool || objectRemovalState.active) return;
                             if (isPanActive || activeTool === 'hand' || isSpacePressedRef.current || isSpaceHandActive || e.button === 1) return;
                             if (isTextTool && layer.type !== 'text') return;
                             e.stopPropagation();
@@ -17592,7 +18004,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                             handleLayerPointerDown(e, targetId, 'move');
                           }}
                           onTouchStart={(e) => {
-                            if (isCropTool || isPenTool || isSelectionTool) return;
+                            if (isCropTool || isPenTool || isSelectionTool || objectRemovalState.active) return;
                             if (isPanActive || activeTool === 'hand' || isSpacePressedRef.current || isSpaceHandActive) return;
                             if (isTextTool && layer.type !== 'text') return;
                             e.stopPropagation();
@@ -17660,6 +18072,21 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                       WebkitMaskSize: '100% 100%',
                                       pointerEvents: 'none',
                                     }}
+                                  />
+                                )}
+                                {objectRemovalState.active && objectRemovalState.targetLayerId === layer.id && (
+                                  <ObjectRemovalMaskOverlay
+                                    ref={objectRemovalMaskRef}
+                                    targetLayer={layer}
+                                    docWidth={currentWidth || 800}
+                                    docHeight={currentHeight || 600}
+                                    zoom={zoom}
+                                    stageRef={stageRef}
+                                    tool={objectRemovalState.tool}
+                                    brushSize={objectRemovalState.brushSize}
+                                    initialSelection={activeSelection}
+                                    disabled={objectRemovalState.isProcessing}
+                                    onHistoryChange={handleObjectRemovalHistoryChange}
                                   />
                                 )}
                               </div>
@@ -18275,7 +18702,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                       );
                     })()}
 
-                    {!selectionTransformBox && isMoveTool && !activeTransformMode && selectedLayerIds.length <= 1 &&
+                    {!selectionTransformBox && isMoveTool && !activeTransformMode && !objectRemovalState.active && selectedLayerIds.length <= 1 &&
                       layers
                         .filter(
                           (l) =>
@@ -19420,6 +19847,23 @@ export function EditImagePage({ embedded, embeddedOnly }) {
             />
           )}
 
+          {hasImage && objectRemovalState.active && (
+            <MobileObjectRemovalBar
+              objectRemovalState={objectRemovalState}
+              onToolChange={(nextTool) =>
+                setObjectRemovalState((prev) => ({ ...prev, tool: nextTool }))
+              }
+              onBrushSizeChange={(nextSize) =>
+                setObjectRemovalState((prev) => ({ ...prev, brushSize: nextSize }))
+              }
+              onUndo={() => objectRemovalMaskRef.current?.undo()}
+              onRedo={() => objectRemovalMaskRef.current?.redo()}
+              onClear={() => objectRemovalMaskRef.current?.clear()}
+              onCancel={handleCancelObjectRemoval}
+              onExecute={handleExecuteObjectRemoval}
+            />
+          )}
+
           {/* Bottom Status Bar */}
           {hasImage && (
             <BottomStatusBar
@@ -19577,6 +20021,204 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           onStartCustomPath={handleStartCustomPathForText}
           onCancel={handleCancelWarp}
         />
+      )}
+
+      {/* Object Removal Download / Processing / Retry Panel */}
+      {objectRemovalProgress && (
+        <div
+          data-testid="object-removal-progress-panel"
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            top: 108,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 1650,
+            width: 'min(392px, calc(100vw - 24px))',
+            padding: '14px 16px',
+            borderRadius: 12,
+            background: 'rgba(17, 19, 36, 0.97)',
+            border: objectRemovalProgress.error
+              ? '1px solid rgba(239, 68, 68, 0.65)'
+              : '1px solid rgba(139, 92, 246, 0.48)',
+            color: '#f8fafc',
+            boxShadow: '0 16px 40px rgba(0, 0, 0, 0.58)',
+            backdropFilter: 'blur(12px)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+            <span style={{ fontSize: '0.88rem', fontWeight: 700, letterSpacing: '-0.01em', color: objectRemovalProgress.error ? '#fca5a5' : '#f3e8ff' }}>
+              {objectRemovalProgress.error
+                ? 'Object removal failed'
+                : objectRemovalProgress.isDownloading
+                  ? 'Preparing AI Object Removal'
+                  : 'Removing unwanted object'}
+            </span>
+            {objectRemovalProgress.isDownloading && typeof objectRemovalProgress.downloadPercent === 'number' && (
+              <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#c4b5fd', fontVariantNumeric: 'tabular-nums' }}>
+                {objectRemovalProgress.downloadPercent}%
+              </span>
+            )}
+          </div>
+
+          {!objectRemovalProgress.error && (
+            <p style={{ margin: '0 0 8px', fontSize: '0.73rem', lineHeight: 1.45, color: '#cbd5e1' }}>
+              {objectRemovalProgress.isDownloading
+                ? 'Object Removal uses advanced AI technology to reconstruct the area behind unwanted objects. A one-time download of approximately 198.4 MiB is required. The downloaded model is cached in your browser for future use.'
+                : 'The selected area is being intelligently filled using surrounding image details. This may take a few moments.'}
+            </p>
+          )}
+
+          <div style={{ fontSize: '0.72rem', fontWeight: 500, color: objectRemovalProgress.error ? '#fecaca' : '#a78bfa', marginBottom: 10 }}>
+            {objectRemovalProgress.detailMessage}
+          </div>
+
+          {!objectRemovalProgress.error && (
+            <div
+              style={{
+                width: '100%',
+                height: 5,
+                borderRadius: 999,
+                background: 'rgba(255, 255, 255, 0.12)',
+                overflow: 'hidden',
+                marginBottom: 12,
+              }}
+            >
+              {objectRemovalProgress.isDownloading && typeof objectRemovalProgress.downloadPercent === 'number' ? (
+                <div
+                  data-testid="object-removal-download-bar"
+                  style={{
+                    width: `${Math.max(2, objectRemovalProgress.downloadPercent)}%`,
+                    height: '100%',
+                    borderRadius: 999,
+                    background: 'linear-gradient(90deg, #8b5cf6, #c084fc)',
+                    transition: 'width 200ms ease-out',
+                  }}
+                />
+              ) : (
+                <div
+                  data-testid="object-removal-indeterminate-bar"
+                  style={{
+                    width: '45%',
+                    height: '100%',
+                    borderRadius: 999,
+                    background: 'linear-gradient(90deg, #8b5cf6, #c084fc)',
+                    animation: 'pulse 1.2s ease-in-out infinite',
+                  }}
+                />
+              )}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            {objectRemovalProgress.error ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="object-removal-error-dismiss-btn"
+                  onClick={() => setObjectRemovalProgress(null)}
+                  style={{
+                    padding: '5px 11px',
+                    borderRadius: 7,
+                    border: '1px solid rgba(148, 163, 184, 0.3)',
+                    background: 'transparent',
+                    color: '#cbd5e1',
+                    fontSize: '0.73rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Dismiss
+                </button>
+                <button
+                  type="button"
+                  data-testid="object-removal-retry-btn"
+                  onClick={handleExecuteObjectRemoval}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: 7,
+                    border: 'none',
+                    background: '#7c3aed',
+                    color: '#ffffff',
+                    fontSize: '0.73rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Retry
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                data-testid="object-removal-run-cancel-btn"
+                onClick={handleCancelObjectRemoval}
+                style={{
+                  padding: '5px 12px',
+                  borderRadius: 7,
+                  border: '1px solid rgba(148, 163, 184, 0.28)',
+                  background: 'rgba(255, 255, 255, 0.07)',
+                  color: '#f1f5f9',
+                  fontSize: '0.73rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Background Removal Progress Toast */}
+      {bgRemovalProgress && (
+        <div
+          data-testid="bg-removal-progress"
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            bottom: saveToast ? 76 : 34,
+            right: 20,
+            zIndex: 1210,
+            minWidth: 240,
+            maxWidth: 320,
+            padding: '10px 14px',
+            borderRadius: 10,
+            background: 'rgba(20, 22, 42, 0.96)',
+            border: '1px solid rgba(168, 85, 247, 0.65)',
+            color: '#f3e8ff',
+            fontSize: '0.78rem',
+            fontWeight: 600,
+            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.5)',
+            pointerEvents: 'none',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 6 }}>
+            <span>{bgRemovalProgress.message || 'Removing background…'}</span>
+            <span>{Math.round(bgRemovalProgress.percent || 0)}%</span>
+          </div>
+          <div
+            style={{
+              width: '100%',
+              height: 4,
+              borderRadius: 999,
+              background: 'rgba(255, 255, 255, 0.14)',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                width: `${Math.max(4, Math.min(100, Math.round(bgRemovalProgress.percent || 0)))}%`,
+                height: '100%',
+                background: 'linear-gradient(90deg, #a855f7, #ec4899)',
+                transition: 'width 180ms ease-out',
+              }}
+            />
+          </div>
+        </div>
       )}
 
       {/* Save Project As (Photoshop PSD) Dialog Modal */}

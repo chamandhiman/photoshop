@@ -55,8 +55,11 @@ function externalModelsPlugin() {
             const stat = fs.statSync(fullPath);
             if (stat.size > MAX_BYTES) {
               const sizeMb = (stat.size / (1024 * 1024)).toFixed(2);
-              if (entry.name === 'lama_fp32.onnx') {
-                console.warn(`[Cloudflare Guard] Excluded ${entry.name} (${sizeMb} MiB) from dist/ (hosted via R2).`);
+              if (
+                entry.name === 'lama_fp32.onnx' ||
+                /^ort-wasm-.*\.(jsep|asyncify).*\.wasm$/i.test(entry.name)
+              ) {
+                console.warn(`[Cloudflare Guard] Excluded ${entry.name} (${sizeMb} MiB) from dist/ (runtime uses /imgly/ and /onnx/).`);
                 fs.unlinkSync(fullPath);
               } else {
                 console.warn(`[Cloudflare Guard Alert] File exceeds 25 MiB: ${fullPath} (${sizeMb} MiB)`);
@@ -137,6 +140,9 @@ export default defineConfig({
           }
           if (id.includes('node_modules/react-router')) {
             return 'router';
+          }
+          if (id.includes('node_modules/@imgly')) {
+            return 'imgly-bg-removal';
           }
         },
       },

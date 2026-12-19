@@ -604,6 +604,180 @@
   color: #ffffff !important;
 }
 
+/* Dedicated AI Tools Menu */
+.aiMenuBtn {
+  gap: 5px;
+}
+
+.aiDropdownPopover {
+  min-width: 320px;
+  max-width: 348px;
+  padding: 8px;
+  gap: 4px;
+}
+
+.aiMenuHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #7c3aed;
+  border-bottom: 1px solid var(--ed-border, #e2e8f0);
+  margin-bottom: 4px;
+}
+
+:global([data-editor-theme='dark']) .aiMenuHeader {
+  color: #c4b5fd;
+  border-bottom-color: var(--ed-border, #303650);
+}
+
+.aiToolItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ed-text-primary, #1e293b);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.aiToolItem:hover:not(:disabled) {
+  background: rgba(135, 59, 250, 0.08);
+  border-color: rgba(135, 59, 250, 0.28);
+}
+
+.aiToolItem:active:not(:disabled) {
+  background: rgba(135, 59, 250, 0.15);
+}
+
+.aiToolItem:disabled {
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+
+:global([data-editor-theme='dark']) .aiToolItem {
+  color: var(--ed-text-primary, #f5f6ff);
+}
+
+:global([data-editor-theme='dark']) .aiToolItem:hover:not(:disabled) {
+  background: rgba(135, 59, 250, 0.18);
+  border-color: rgba(168, 85, 247, 0.42);
+}
+
+.aiToolIconBox {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(135, 59, 250, 0.12);
+  color: #7c3aed;
+  margin-top: 1px;
+}
+
+.aiToolIconBoxMuted {
+  background: rgba(148, 163, 184, 0.14);
+  color: #64748b;
+}
+
+:global([data-editor-theme='dark']) .aiToolIconBox {
+  background: rgba(168, 85, 247, 0.2);
+  color: #c4b5fd;
+}
+
+:global([data-editor-theme='dark']) .aiToolIconBoxMuted {
+  background: rgba(148, 163, 184, 0.12);
+  color: #94a3b8;
+}
+
+.aiToolBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aiToolTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.aiToolTitle {
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.aiToolDesc {
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: var(--ed-text-muted, #64748b);
+  white-space: normal;
+}
+
+:global([data-editor-theme='dark']) .aiToolDesc {
+  color: var(--ed-text-muted, #94a3b8);
+}
+
+.aiStatusBadge {
+  font-size: 0.64rem;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.aiStatusAvailable {
+  background: rgba(135, 59, 250, 0.14);
+  color: #7c3aed;
+  border: 1px solid rgba(135, 59, 250, 0.3);
+}
+
+:global([data-editor-theme='dark']) .aiStatusAvailable {
+  background: rgba(168, 85, 247, 0.24);
+  color: #e9d5ff;
+  border-color: rgba(168, 85, 247, 0.45);
+}
+
+.aiStatusComingSoon {
+  background: rgba(148, 163, 184, 0.14);
+  color: #64748b;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+:global([data-editor-theme='dark']) .aiStatusComingSoon {
+  background: rgba(148, 163, 184, 0.12);
+  color: #94a3b8;
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+.aiStatusApiRequired {
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+:global([data-editor-theme='dark']) .aiStatusApiRequired {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
 /* Mobile-only right controls (hidden on desktop) */
 .mobileRightControls {
   display: none;

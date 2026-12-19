@@ -56,6 +56,8 @@ import {
   Cookie,
   AlertTriangle,
   Mail,
+  Wand2,
+  Eraser,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
 import CloudStatusBadge from '@/components/common/CloudStatusBadge';
@@ -63,6 +65,7 @@ import { ROUTES } from '@/routes/paths';
 import { InfoModal } from '@/components/info/InfoModal';
 import { INFO_MENU_ITEMS } from '@/components/info/infoPagesContent';
 import { FILTER_ITEMS } from './EditorTopBar';
+import { AI_IMAGE_TOOLS } from '../utils/aiToolsCatalog';
 import { MobileHamburgerMenu, MobileWorkspaceMenu } from './MobileEditorMenus';
 import styles from './ApplicationMenuBar.module.css';
 
@@ -136,6 +139,9 @@ export function ApplicationMenuBar({
   onOpenPreferences,
   // Filter callback
   onOpenFilter,
+  onRemoveBackground,
+  isRemovingBg = false,
+  onStartObjectRemoval,
   // View toggles
   showRulers = true,
   onToggleRulers,
@@ -1040,6 +1046,21 @@ export function ApplicationMenuBar({
                   </div>
                 </button>
 
+                {/* 12b. Remove Background */}
+                <button
+                  type="button"
+                  className={styles.dropdownItem}
+                  disabled={!hasImage || isRemovingBg}
+                  onMouseEnter={() => setOpenImageSubmenu(null)}
+                  onClick={() => handleItemClick(onRemoveBackground)}
+                  data-testid="menu-image-remove-bg"
+                >
+                  <div className={styles.itemLabelGroup}>
+                    <Sparkles size={14} className={styles.purpleItemIcon} />
+                    <span>{isRemovingBg ? 'Removing Background…' : 'Remove Background'}</span>
+                  </div>
+                </button>
+
                 {/* 13. Divider */}
                 <div className={styles.dropdownDivider} />
 
@@ -1532,6 +1553,89 @@ export function ApplicationMenuBar({
                     ))}
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+
+          {/* AI TOOLS MENU */}
+          <div className={styles.menuItemContainer}>
+            <button
+              type="button"
+              className={`${styles.menuButton} ${styles.aiMenuBtn} ${activeMenu === 'ai-tools' ? styles.menuButtonActive : ''}`}
+              onClick={() => handleToggleMenu('ai-tools')}
+              data-testid="menu-btn-ai-tools"
+              aria-expanded={activeMenu === 'ai-tools'}
+            >
+              <Sparkles size={13} className={styles.purpleItemIcon} />
+              <span>AI Tools</span>
+              <ChevronDown size={11} className={styles.menuChevron} />
+            </button>
+
+            {activeMenu === 'ai-tools' && (
+              <div
+                className={`${styles.dropdownPopover} ${styles.aiDropdownPopover}`}
+                role="menu"
+                data-testid="dropdown-menu-ai-tools"
+              >
+                <div className={styles.aiMenuHeader}>
+                  <Sparkles size={12} />
+                  <span>AI Image Tools</span>
+                </div>
+
+                {AI_IMAGE_TOOLS.map((tool) => {
+                  const Icon =
+                    tool.id === 'remove-background'
+                      ? Scissors
+                      : tool.id === 'object-removal'
+                        ? Eraser
+                        : tool.id === 'image-extender'
+                          ? Maximize2
+                          : Wand2;
+                  const isInteractiveTool = tool.available || tool.id === 'object-removal';
+                  const isItemDisabled =
+                    !isInteractiveTool ||
+                    !hasImage ||
+                    (tool.id === 'remove-background' && isRemovingBg);
+                  const statusClass =
+                    tool.status === 'Available'
+                      ? styles.aiStatusAvailable
+                      : tool.status === 'API Required'
+                        ? styles.aiStatusApiRequired
+                        : styles.aiStatusComingSoon;
+
+                  return (
+                    <button
+                      key={tool.id}
+                      type="button"
+                      role="menuitem"
+                      disabled={isItemDisabled}
+                      aria-disabled={isItemDisabled}
+                      className={styles.aiToolItem}
+                      data-testid={`menu-ai-tool-${tool.id}`}
+                      onClick={() => {
+                        if (isItemDisabled) return;
+                        if (tool.id === 'remove-background') {
+                          handleItemClick(onRemoveBackground);
+                        } else if (tool.id === 'object-removal') {
+                          handleItemClick(onStartObjectRemoval);
+                        }
+                      }}
+                    >
+                      <div className={`${styles.aiToolIconBox} ${!tool.available ? styles.aiToolIconBoxMuted : ''}`}>
+                        <Icon size={15} />
+                      </div>
+                      <div className={styles.aiToolBody}>
+                        <div className={styles.aiToolTopRow}>
+                          <span className={styles.aiToolTitle}>
+                            {tool.id === 'remove-background' && isRemovingBg ? 'Removing Background…' : tool.name}
+                          </span>
+                          <span className={`${styles.aiStatusBadge} ${statusClass}`}>{tool.status}</span>
+                        </div>
+                        <span className={styles.aiToolDesc}>{tool.description}</span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>

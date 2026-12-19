@@ -54,7 +54,13 @@ import {
   FolderMinus,
   Unlock,
   Palette,
+  Scissors,
+  Wand2,
+  Undo2,
+  Redo2,
+  Trash2,
 } from 'lucide-react';
+import { AI_IMAGE_TOOLS } from '../utils/aiToolsCatalog';
 import { SearchableFontSelect } from './SearchableFontSelect';
 import { NumericInput } from './NumericInput';
 import { applyFilter } from '../utils/filterUtils';
@@ -133,23 +139,28 @@ export function MobileTopToolsBar({
   onToggleRulers,
   showGuides = false,
   onToggleGuides,
+  onRemoveBackground,
+  isRemovingBg = false,
+  onStartObjectRemoval,
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [aiPanelOpen, setAiPanelOpen] = useState(false);
   const wrapRef = useRef(null);
   const isShapeActive = ['rect', 'rounded-rect', 'circle', 'ellipse', 'triangle', 'star', 'polygon', 'line', 'arrow', 'custom-shape'].includes(activeTool);
   const isSelectActive = ['marquee-rect', 'marquee-ellipse', 'lasso', 'polygonal-lasso', 'magic-wand', 'quick-select'].includes(activeTool);
   const isPencilActive = ['pencil', 'pencil-solid-line', 'pencil-dotted-line', 'pencil-dashed-line'].includes(activeTool);
 
   useEffect(() => {
-    if (!moreOpen) return undefined;
+    if (!moreOpen && !aiPanelOpen) return undefined;
     const handleOutside = (e) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target)) {
         setMoreOpen(false);
+        setAiPanelOpen(false);
       }
     };
     document.addEventListener('pointerdown', handleOutside, true);
     return () => document.removeEventListener('pointerdown', handleOutside, true);
-  }, [moreOpen]);
+  }, [moreOpen, aiPanelOpen]);
 
   const MORE_GRID_ITEMS = [
     {
@@ -253,6 +264,20 @@ export function MobileTopToolsBar({
       active: activeTool === 'eyedropper',
       onRun: () => onSelectTool?.('eyedropper'),
     },
+    {
+      id: 'remove-bg',
+      label: isRemovingBg ? 'Removing…' : 'Remove BG',
+      icon: Sparkles,
+      disabled: isRemovingBg,
+      onRun: () => onRemoveBackground?.(),
+    },
+    {
+      id: 'ai-tools',
+      label: 'AI Tools',
+      icon: Wand2,
+      active: aiPanelOpen,
+      onRun: () => setAiPanelOpen(true),
+    },
   ];
 
   return (
@@ -307,6 +332,7 @@ export function MobileTopToolsBar({
                 key={item.id}
                 type="button"
                 role="menuitem"
+                disabled={Boolean(item.disabled)}
                 className={`${styles.moreGridBtn} ${item.active ? styles.moreGridBtnActive : ''}`}
                 onClick={() => {
                   item.onRun?.();
@@ -319,6 +345,85 @@ export function MobileTopToolsBar({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {aiPanelOpen && (
+        <div
+          className={styles.mobileAiToolsPopover}
+          role="dialog"
+          aria-label="AI Image Tools"
+          data-testid="mobile-ai-tools-panel"
+        >
+          <div className={styles.mobileAiHeader}>
+            <div className={styles.mobileAiTitleWrap}>
+              <Sparkles size={13} />
+              <span>AI Image Tools</span>
+            </div>
+            <button
+              type="button"
+              className={styles.mobileAiCloseBtn}
+              aria-label="Close AI Tools"
+              data-testid="mobile-ai-tools-close"
+              onClick={() => setAiPanelOpen(false)}
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <div className={styles.mobileAiList}>
+            {AI_IMAGE_TOOLS.map((tool) => {
+              const Icon =
+                tool.id === 'remove-background'
+                  ? Scissors
+                  : tool.id === 'object-removal'
+                    ? Eraser
+                    : tool.id === 'image-extender'
+                      ? Maximize2
+                      : Wand2;
+              const isInteractive = tool.available || tool.id === 'object-removal';
+              const isDisabled = !isInteractive || (tool.id === 'remove-background' && isRemovingBg);
+              const badgeClass =
+                tool.status === 'Available'
+                  ? styles.mobileAiBadgeAvailable
+                  : tool.status === 'API Required'
+                    ? styles.mobileAiBadgeApiRequired
+                    : styles.mobileAiBadgeComingSoon;
+
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  disabled={isDisabled}
+                  aria-disabled={isDisabled}
+                  className={styles.mobileAiCard}
+                  data-testid={`mobile-ai-tool-${tool.id}`}
+                  onClick={() => {
+                    if (isDisabled) return;
+                    if (tool.id === 'remove-background') {
+                      setAiPanelOpen(false);
+                      onRemoveBackground?.();
+                    } else if (tool.id === 'object-removal') {
+                      setAiPanelOpen(false);
+                      onStartObjectRemoval?.();
+                    }
+                  }}
+                >
+                  <div className={`${styles.mobileAiIconBox} ${!tool.available ? styles.mobileAiIconBoxMuted : ''}`}>
+                    <Icon size={15} />
+                  </div>
+                  <div className={styles.mobileAiCardBody}>
+                    <div className={styles.mobileAiCardTop}>
+                      <span className={styles.mobileAiCardName}>
+                        {tool.id === 'remove-background' && isRemovingBg ? 'Removing Background…' : tool.name}
+                      </span>
+                      <span className={`${styles.mobileAiBadge} ${badgeClass}`}>{tool.status}</span>
+                    </div>
+                    <span className={styles.mobileAiCardDesc}>{tool.description}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>
@@ -2391,5 +2496,120 @@ export function MobileBottomEditingPanel({
         </>
       )}
     </section>
+  );
+}
+
+export function MobileObjectRemovalBar({
+  objectRemovalState,
+  onToolChange,
+  onBrushSizeChange,
+  onUndo,
+  onRedo,
+  onClear,
+  onCancel,
+  onExecute,
+}) {
+  if (!objectRemovalState?.active) return null;
+
+  return (
+    <div
+      className={styles.mobileObjRemovalBar}
+      data-testid="mobile-object-removal-bar"
+      role="toolbar"
+      aria-label="Object Removal Mask Controls"
+    >
+      <div className={styles.mobileObjRemovalRow}>
+        <button
+          type="button"
+          className={`${styles.mobileObjRemovalBtn} ${objectRemovalState.tool === 'brush' ? styles.mobileObjRemovalBtnActive : ''}`}
+          disabled={Boolean(objectRemovalState.isProcessing)}
+          onClick={() => onToolChange?.('brush')}
+          data-testid="mobile-object-removal-brush-btn"
+        >
+          <Paintbrush size={13} />
+          <span>Brush</span>
+        </button>
+        <button
+          type="button"
+          className={`${styles.mobileObjRemovalBtn} ${objectRemovalState.tool === 'eraser' ? styles.mobileObjRemovalBtnActive : ''}`}
+          disabled={Boolean(objectRemovalState.isProcessing)}
+          onClick={() => onToolChange?.('eraser')}
+          data-testid="mobile-object-removal-eraser-btn"
+        >
+          <Eraser size={13} />
+          <span>Eraser</span>
+        </button>
+        <button
+          type="button"
+          className={styles.mobileObjRemovalBtn}
+          disabled={!objectRemovalState.canUndo || Boolean(objectRemovalState.isProcessing)}
+          onClick={() => onUndo?.()}
+          data-testid="mobile-object-removal-undo-btn"
+          aria-label="Undo Mask Stroke"
+        >
+          <Undo2 size={13} />
+        </button>
+        <button
+          type="button"
+          className={styles.mobileObjRemovalBtn}
+          disabled={!objectRemovalState.canRedo || Boolean(objectRemovalState.isProcessing)}
+          onClick={() => onRedo?.()}
+          data-testid="mobile-object-removal-redo-btn"
+          aria-label="Redo Mask Stroke"
+        >
+          <Redo2 size={13} />
+        </button>
+        <button
+          type="button"
+          className={styles.mobileObjRemovalBtn}
+          disabled={!objectRemovalState.hasMask || Boolean(objectRemovalState.isProcessing)}
+          onClick={() => onClear?.()}
+          data-testid="mobile-object-removal-clear-btn"
+          aria-label="Clear Selection"
+        >
+          <Trash2 size={13} />
+        </button>
+        <button
+          type="button"
+          className={styles.mobileObjRemovalBtn}
+          onClick={() => onCancel?.()}
+          data-testid="mobile-object-removal-cancel-btn"
+        >
+          <X size={13} />
+          <span>Cancel</span>
+        </button>
+      </div>
+      <div className={styles.mobileObjRemovalRow}>
+        <label className={styles.mobileObjRemovalSliderWrap}>
+          <span>Size</span>
+          <input
+            type="range"
+            min={4}
+            max={120}
+            disabled={Boolean(objectRemovalState.isProcessing)}
+            value={objectRemovalState.brushSize ?? 32}
+            onChange={(e) => onBrushSizeChange?.(Number(e.target.value))}
+            className={styles.mobileObjRemovalSlider}
+            style={{
+              '--slider-pct': `${Math.round((((objectRemovalState.brushSize ?? 32) - 4) / (120 - 4)) * 100)}%`,
+            }}
+            data-testid="mobile-object-removal-size-slider"
+          />
+          <span className={styles.mobileObjRemovalSizeValue} data-testid="mobile-object-removal-size-value">
+            {objectRemovalState.brushSize ?? 32} px
+          </span>
+        </label>
+        <button
+          type="button"
+          className={styles.mobileObjRemovalPrimaryBtn}
+          disabled={!objectRemovalState.hasMask || Boolean(objectRemovalState.isProcessing)}
+          onClick={() => onExecute?.()}
+          data-testid="mobile-object-removal-execute-btn"
+        >
+          <Sparkles size={13} />
+          <span>{objectRemovalState.isProcessing ? 'Removing…' : 'Remove Object'}</span>
+        </button>
+      </div>
+    </div>
   );
 }
