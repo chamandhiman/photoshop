@@ -196,6 +196,7 @@ export function RightWorkspace({
             selectedLayer={selectedLayer}
             selectedLayerId={selectedLayerId}
             onUpdateLayer={onUpdateLayer}
+            onUpdateTextFormatting={onUpdateTextFormatting}
             adjustingShapeImageId={adjustingShapeImageId}
             onToggleAdjustShapeImage={onToggleAdjustShapeImage}
             onOpenWarpText={onOpenWarpText}

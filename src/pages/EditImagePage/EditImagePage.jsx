@@ -44,6 +44,8 @@ import {
   duplicateLayerHierarchy,
   isProtectedBackgroundLayer,
   extractLayerStyle,
+  computeTrimRectFromImageData,
+  applyCropToLayers,
 } from './utils/documentManager';
 import { EditorTopBar } from './components/EditorTopBar';
 import { CanvasRulers } from './components/CanvasRulers';
@@ -1160,7 +1162,7 @@ function findHitLayersAtPoint(clickX, clickY, layers, selectedLayerId, selectedL
   const reversed = [...layers].reverse();
   for (const l of reversed) {
     if (isLayerEffectivelyHidden(l, layers) || l.locked) continue;
-    if (l.id === 'background' || l.type === 'group' || l.isGroup) continue;
+    if (isProtectedBackgroundLayer(l) || l.type === 'group' || l.isGroup) continue;
     if (
       l.type === 'shape' &&
       (!l.fillColor || l.fillColor === 'transparent') &&
@@ -1501,7 +1503,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         !curSel.locked &&
         !curSel.hidden &&
         curSel.dataUrl &&
-        (curSel.id !== 'background' || (layersRef.current || []).length === 1)
+        !isProtectedBackgroundLayer(curSel)
       ) {
         setTimeout(() => {
           handleRunSmartBgRemoveRef.current?.(curSel.id);
@@ -5834,7 +5836,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
   const handleSelectAllLayers = useCallback(() => {
     const selectable = layersRef.current.filter(
-      (l) => !l.locked && l.id !== 'background' && l.type !== 'group' && !l.isGroup
+      (l) => !l.locked && !isProtectedBackgroundLayer(l) && l.type !== 'group' && !l.isGroup
     );
     const ids = selectable.map((l) => l.id);
     if (ids.length > 0) {
@@ -6573,12 +6575,12 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           return;
         } else {
           if (idx <= 0) return;
-          if (idx === 1 && currentLayers[0].id === 'background') return;
+          if (idx === 1 && isProtectedBackgroundLayer(currentLayers[0])) return;
           let targetStart = idx - 1;
           while (targetStart > 0 && currentLayers[targetStart].clippingMask) {
             targetStart--;
           }
-          if (targetStart === 0 && currentLayers[0].id === 'background') {
+          if (targetStart === 0 && isProtectedBackgroundLayer(currentLayers[0])) {
             targetStart = 1;
           }
           if (targetStart >= idx) return;
@@ -6608,12 +6610,12 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         return;
       } else {
         if (idx <= 0) return;
-        if (idx === 1 && currentLayers[0].id === 'background') return;
+        if (idx === 1 && isProtectedBackgroundLayer(currentLayers[0])) return;
         let targetStart = idx - 1;
         while (targetStart > 0 && currentLayers[targetStart].clippingMask) {
           targetStart--;
         }
-        if (targetStart === 0 && currentLayers[0].id === 'background') {
+        if (targetStart === 0 && isProtectedBackgroundLayer(currentLayers[0])) {
           targetStart = 1;
         }
         const nextLayers = [...currentLayers];
@@ -10017,6 +10019,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       try {
         const bgLayer = layersRef.current.find((l) => l.id === 'background' || l.isBackground);
         const sourceUrl = bgLayer?.dataUrl || currentDataUrl;
+        const isProtectedBg = isProtectedBackgroundLayer(bgLayer);
 
         const finalizeCrop = (sourceImgOrCanvas) => {
           const cropCanvas = document.createElement('canvas');
@@ -10025,28 +10028,41 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           const ctx = cropCanvas.getContext('2d');
           ctx.imageSmoothingEnabled = true;
           ctx.imageSmoothingQuality = 'high';
-          ctx.drawImage(sourceImgOrCanvas, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+
+          if (isProtectedBg && canvasBgOption !== 'transparent' && bgLayer?.type !== 'blank') {
+            const bgFill =
+              canvasBgOption === 'white'
+                ? '#ffffff'
+                : canvasBgOption === 'black'
+                  ? '#000000'
+                  : canvasCustomColor || '#222222';
+            ctx.fillStyle = bgFill;
+            ctx.fillRect(0, 0, cropW, cropH);
+          }
+
+          if (sourceImgOrCanvas && sourceImgOrCanvas.width > 0 && sourceImgOrCanvas.height > 0) {
+            const bx = bgLayer?.x ?? 0;
+            const by = bgLayer?.y ?? 0;
+            const bw = bgLayer?.width ?? currentWidth;
+            const bh = bgLayer?.height ?? currentHeight;
+            ctx.save();
+            if (bgLayer?.rotation) {
+              ctx.translate(bx - cropX + bw / 2, by - cropY + bh / 2);
+              ctx.rotate((bgLayer.rotation * Math.PI) / 180);
+              ctx.drawImage(sourceImgOrCanvas, -bw / 2, -bh / 2, bw, bh);
+            } else {
+              ctx.drawImage(sourceImgOrCanvas, bx - cropX, by - cropY, bw, bh);
+            }
+            ctx.restore();
+          }
 
           const croppedDataUrl = cropCanvas.toDataURL('image/png');
-
-          const shiftedLayers = layersRef.current.map((l) => {
-            if (l.id === 'background' || l.isBackground) {
-              return {
-                ...l,
-                x: 0,
-                y: 0,
-                width: cropW,
-                height: cropH,
-                origWidth: cropW,
-                origHeight: cropH,
-                dataUrl: croppedDataUrl,
-              };
-            }
-            return {
-              ...l,
-              x: (l.x || 0) - cropX,
-              y: (l.y || 0) - cropY,
-            };
+          const shiftedLayers = applyCropToLayers(layersRef.current, {
+            cropX,
+            cropY,
+            cropW,
+            cropH,
+            croppedDataUrl,
           });
 
           if (activeDocumentId) {
@@ -10117,7 +10133,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         setError(err?.message || 'Failed to process crop.');
       }
     }, 20);
-  }, [activeCanvas, currentWidth, currentHeight, currentDataUrl, activeDocumentId, calculateFitZoom, pushHistory]);
+  }, [activeCanvas, currentWidth, currentHeight, currentDataUrl, canvasBgOption, canvasCustomColor, activeDocumentId, calculateFitZoom, pushHistory]);
 
   const handleCropToSelection = useCallback(() => {
     if (!activeSelection) {
@@ -10134,168 +10150,54 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     applyDocumentCrop(0, 0, currentWidth, currentHeight, 'Crop to Document Bounds');
   }, [currentWidth, currentHeight, applyDocumentCrop]);
 
-  const handleTrimTransparent = useCallback(async () => {
-    if (!activeCanvas || !currentWidth || !currentHeight) return;
+  const runTrimByMode = useCallback(async (mode, historyLabel, emptyMessage) => {
+    if (!activeCanvas || !currentWidth || !currentHeight || !renderDocumentCompositeCanvasRef.current) return;
 
-    const compCanvas = await renderCompositeRegion({
-      layers: layersRef.current || [],
-      selectedLayerId: null,
-      sampleMode: 'all',
-      canvasBgOption,
-      canvasCustomColor,
-      currentWidth,
-      currentHeight,
-      currentDataUrl,
-      regionX: 0,
-      regionY: 0,
-      regionW: currentWidth,
-      regionH: currentHeight,
-    });
+    const bgObj = (layersRef.current || []).find((l) => l && (l.id === 'background' || l.isBackground));
+    const hasVisibleBgLayer = Boolean(bgObj && !bgObj.hidden && bgObj.visible !== false);
+    const opaqueBgColor =
+      !hasVisibleBgLayer || canvasBgOption === 'transparent'
+        ? null
+        : canvasBgOption === 'white'
+          ? '#ffffff'
+          : canvasBgOption === 'black'
+            ? '#000000'
+            : (canvasBgOption === 'custom' || canvasBgOption === 'color')
+              ? (canvasCustomColor || '#222222')
+              : null;
+
+    const compCanvas = await renderDocumentCompositeCanvasRef.current(layersRef.current || [], opaqueBgColor);
 
     const ctx = compCanvas.getContext('2d', { willReadFrequently: true });
     const imgData = ctx.getImageData(0, 0, currentWidth, currentHeight);
-    const data = imgData.data;
+    const rect = computeTrimRectFromImageData(imgData.data, currentWidth, currentHeight, mode);
 
-    const baseR = data[0];
-    const baseG = data[1];
-    const baseB = data[2];
-    const baseA = data[3];
-    const isTransparentBase = baseA <= 10;
-    const tolerance = 12;
-
-    let minX = currentWidth, minY = currentHeight, maxX = 0, maxY = 0;
-    let found = false;
-
-    for (let y = 0; y < currentHeight; y++) {
-      for (let x = 0; x < currentWidth; x++) {
-        const idx = (y * currentWidth + x) * 4;
-        const r = data[idx];
-        const g = data[idx + 1];
-        const b = data[idx + 2];
-        const a = data[idx + 3];
-
-        const isContent = isTransparentBase
-          ? a > 10
-          : a > 10 &&
-          (Math.abs(r - baseR) > tolerance ||
-            Math.abs(g - baseG) > tolerance ||
-            Math.abs(b - baseB) > tolerance ||
-            Math.abs(a - baseA) > tolerance);
-
-        if (isContent) {
-          found = true;
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
-      }
-    }
-
-    if (!found) {
-      setError('Document canvas is completely empty or uniform. Nothing to trim.');
+    if (!rect) {
+      setError(emptyMessage);
       return;
     }
 
-    if (minX === 0 && minY === 0 && maxX === currentWidth - 1 && maxY === currentHeight - 1) {
+    if (rect.x === 0 && rect.y === 0 && rect.width === currentWidth && rect.height === currentHeight) {
       return;
     }
 
-    const w = maxX - minX + 1;
-    const h = maxY - minY + 1;
-    applyDocumentCrop(minX, minY, w, h, 'Trim');
-  }, [activeCanvas, currentWidth, currentHeight, canvasBgOption, canvasCustomColor, currentDataUrl, applyDocumentCrop]);
+    applyDocumentCrop(rect.x, rect.y, rect.width, rect.height, historyLabel);
+  }, [activeCanvas, currentWidth, currentHeight, canvasBgOption, canvasCustomColor, applyDocumentCrop]);
 
-  const handleTrimWhite = useCallback(() => {
-    if (!activeCanvas || !currentWidth || !currentHeight) return;
-    const tempCanvas = document.createElement('canvas');
-    tempCanvas.width = currentWidth;
-    tempCanvas.height = currentHeight;
-    const ctx = tempCanvas.getContext('2d');
-    ctx.drawImage(activeCanvas, 0, 0);
+  const handleTrimTransparent = useCallback(
+    () => runTrimByMode('transparent', 'Trim', 'Document canvas is completely empty or uniform. Nothing to trim.'),
+    [runTrimByMode]
+  );
 
-    const imgData = ctx.getImageData(0, 0, currentWidth, currentHeight);
-    const data = imgData.data;
+  const handleTrimWhite = useCallback(
+    () => runTrimByMode('white', 'Trim White Pixels', 'Document is entirely white. Nothing to trim.'),
+    [runTrimByMode]
+  );
 
-    let minX = currentWidth, minY = currentHeight, maxX = 0, maxY = 0;
-    let found = false;
-
-    for (let y = 0; y < currentHeight; y++) {
-      for (let x = 0; x < currentWidth; x++) {
-        const idx = (y * currentWidth + x) * 4;
-        const r = data[idx];
-        const g = data[idx + 1];
-        const b = data[idx + 2];
-        const a = data[idx + 3];
-        const isWhite = a > 200 && r > 240 && g > 240 && b > 240;
-        const isTransparent = a <= 10;
-        if (!isWhite && !isTransparent) {
-          found = true;
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
-      }
-    }
-
-    if (!found) {
-      setError('Document is entirely white. Nothing to trim.');
-      return;
-    }
-
-    const w = maxX - minX + 1;
-    const h = maxY - minY + 1;
-    applyDocumentCrop(minX, minY, w, h, 'Trim White Pixels');
-  }, [activeCanvas, currentWidth, currentHeight, applyDocumentCrop]);
-
-  const handleTrimTopLeft = useCallback(() => {
-    if (!activeCanvas || !currentWidth || !currentHeight) return;
-    const tempCanvas = document.createElement('canvas');
-    tempCanvas.width = currentWidth;
-    tempCanvas.height = currentHeight;
-    const ctx = tempCanvas.getContext('2d');
-    ctx.drawImage(activeCanvas, 0, 0);
-
-    const imgData = ctx.getImageData(0, 0, currentWidth, currentHeight);
-    const data = imgData.data;
-
-    const baseR = data[0];
-    const baseG = data[1];
-    const baseB = data[2];
-    const baseA = data[3];
-
-    let minX = currentWidth, minY = currentHeight, maxX = 0, maxY = 0;
-    let found = false;
-
-    for (let y = 0; y < currentHeight; y++) {
-      for (let x = 0; x < currentWidth; x++) {
-        const idx = (y * currentWidth + x) * 4;
-        const diff = Math.hypot(
-          data[idx] - baseR,
-          data[idx + 1] - baseG,
-          data[idx + 2] - baseB,
-          data[idx + 3] - baseA
-        );
-        if (diff > 18) {
-          found = true;
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
-      }
-    }
-
-    if (!found) {
-      setError('Document is uniform color matching top-left pixel. Nothing to trim.');
-      return;
-    }
-
-    const w = maxX - minX + 1;
-    const h = maxY - minY + 1;
-    applyDocumentCrop(minX, minY, w, h, 'Trim Based on Top-Left');
-  }, [activeCanvas, currentWidth, currentHeight, applyDocumentCrop]);
+  const handleTrimTopLeft = useCallback(
+    () => runTrimByMode('topLeft', 'Trim Based on Top-Left', 'Document is uniform color matching top-left pixel. Nothing to trim.'),
+    [runTrimByMode]
+  );
 
   const handleFitCanvasToContent = useCallback(() => {
     if (!layersRef.current.length) return;
@@ -12832,7 +12734,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
       const matchedLayers = layersRef.current.filter((l) => {
         if (isLayerEffectivelyHidden(l, layersRef.current) || l.locked) return false;
-        if (l.id === 'background' || l.type === 'group' || l.isGroup) return false;
+        if (isProtectedBackgroundLayer(l) || l.type === 'group' || l.isGroup) return false;
 
         const lx = l.x ?? 0;
         const ly = l.y ?? 0;
@@ -14623,7 +14525,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     if (editingTextLayerId === layerId && action === 'move') return;
 
     const layer = layersRef.current.find((l) => l.id === layerId);
-    if (!layer || layer.hidden || layer.locked || (layer.id === 'background' && layersRef.current.length > 1)) return;
+    if (!layer || layer.hidden || layer.locked || isProtectedBackgroundLayer(layer)) return;
 
     e.stopPropagation();
     if (e.cancelable !== false && e.preventDefault) {
@@ -14798,6 +14700,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         const th0 = Math.max(5, tight0.height);
         const isCorner = ['nw', 'ne', 'se', 'sw'].includes(handleType);
 
+        const isPointText = startLayer.type === 'text' && startLayer.textKind !== 'paragraph' && startLayer.autoWidth !== false;
         const { L, R, T, B } = computeResizedBounds({
           tw0,
           th0,
@@ -14808,7 +14711,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
           shiftKey: Boolean(moveEvt.shiftKey),
           layerType: startLayer.type,
           layerId: startLayer.id,
-          lockAspect: startLayer.lockAspect,
+          lockAspect: isPointText ? true : startLayer.lockAspect,
           freeTransform: Boolean(startLayer.freeTransform),
         });
 
@@ -14881,15 +14784,18 @@ export function EditImagePage({ embedded, embeddedOnly }) {
         }
 
         // Text layer specifics:
-        // Point text scales fontSize on corner resize; Paragraph text reflows inside box without scaling fontSize.
+        // Point text scales fontSize on corner resize while staying point text (autoWidth: true);
+        // Paragraph text reflows inside box without scaling fontSize.
         if (startLayer.type === 'text') {
           const isParagraphLayer = startLayer.textKind === 'paragraph' || startLayer.autoWidth === false;
           if (isCorner && !isParagraphLayer) {
             const fontScale = Math.max(0.15, newWidth / w0);
             layerUpdates.fontSize = Math.max(6, Math.min(300, Math.round((startLayer.fontSize || 32) * fontScale)));
-            layerUpdates.autoWidth = false;
+            layerUpdates.autoWidth = true;
+            layerUpdates.textKind = 'point';
           } else if (handleType === 'e' || handleType === 'w') {
             layerUpdates.autoWidth = false;
+            layerUpdates.textKind = 'paragraph';
           }
         }
 
@@ -15288,25 +15194,33 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       ? layer.styles.colorOverlay.color
       : color || '#FFFFFF';
 
+    const resolvedFamily = fontFamily
+      ? `"${fontFamily}", "Noto Sans Devanagari", "Noto Sans Gurmukhi", sans-serif`
+      : 'sans-serif';
+    const padSide = 2; // Matches 2px padding on .stageTextContent / .inlineEditTextarea
+
     // Optional background rect
     if (bgColor && bgColor !== 'transparent') {
       ctx.fillStyle = bgColor;
       ctx.fillRect(x, y, w, h);
     }
 
-    ctx.font = `${fontStyle || 'normal'} ${fontWeight || 'normal'} ${fontSize}px "${fontFamily}", sans-serif`;
-    ctx.textBaseline = 'top';
+    ctx.font = `${fontStyle || 'normal'} ${fontWeight || 'normal'} ${fontSize}px ${resolvedFamily}`;
+    if (ctx.letterSpacing !== undefined) {
+      ctx.letterSpacing = `${letterSpacing || 0}px`;
+    }
+    ctx.textBaseline = 'alphabetic';
 
-    let textAnchorX = x;
+    let textAnchorX = x + padSide;
     if (align === 'center') {
       ctx.textAlign = 'center';
       textAnchorX = x + w / 2;
     } else if (align === 'right') {
       ctx.textAlign = 'right';
-      textAnchorX = x + w;
+      textAnchorX = x + w - padSide;
     } else {
       ctx.textAlign = 'left';
-      textAnchorX = x;
+      textAnchorX = x + padSide;
     }
 
     if (shadowBlur > 0) {
@@ -15522,51 +15436,52 @@ export function EditImagePage({ embedded, embeddedOnly }) {
       return;
     }
 
-    const rawLines = content.split('\n');
-    const lineH = Math.round(fontSize * (lineHeight || 1.2));
-    const pad = 4;
-    const maxTextW = Math.max(10, w - pad * 2);
-
-    const wrappedLines = [];
-    rawLines.forEach((raw) => {
-      if (!raw) {
-        wrappedLines.push('');
-        return;
-      }
-      const words = raw.split(' ');
-      let cur = '';
-      for (let i = 0; i < words.length; i++) {
-        const test = cur ? `${cur} ${words[i]}` : words[i];
-        if (ctx.measureText(test).width <= maxTextW) {
-          cur = test;
-        } else {
-          if (cur) wrappedLines.push(cur);
-          cur = words[i];
-        }
-      }
-      if (cur) wrappedLines.push(cur);
+    const lineHPx = fontSize * (lineHeight || 1.2);
+    const { wrappedLines } = computeTextWrapLines(content, {
+      fontSize,
+      fontFamily,
+      fontWeight,
+      fontStyle,
+      letterSpacing,
+      width: w,
+      autoWidth: Boolean(layer.autoWidth),
+      padding: padSide * 2,
     });
 
+    const sampleMetrics = ctx.measureText('Ágjpqy|M');
+    const fontAscent = Number.isFinite(sampleMetrics.fontBoundingBoxAscent)
+      ? sampleMetrics.fontBoundingBoxAscent
+      : Number.isFinite(sampleMetrics.actualBoundingBoxAscent)
+        ? sampleMetrics.actualBoundingBoxAscent
+        : fontSize * 0.85;
+    const fontDescent = Number.isFinite(sampleMetrics.fontBoundingBoxDescent)
+      ? sampleMetrics.fontBoundingBoxDescent
+      : Number.isFinite(sampleMetrics.actualBoundingBoxDescent)
+        ? sampleMetrics.actualBoundingBoxDescent
+        : fontSize * 0.25;
+    const halfLeading = Math.max(0, (lineHPx - (fontAscent + fontDescent)) / 2);
+
     wrappedLines.forEach((line, idx) => {
-      const lineY = y + 4 + idx * lineH;
+      const baselineY = y + padSide + idx * lineHPx + halfLeading + fontAscent;
       if (strokeWidth > 0 && strokeColor && strokeColor !== 'transparent') {
         ctx.strokeStyle = strokeColor;
         ctx.lineWidth = strokeWidth;
-        ctx.strokeText(line, textAnchorX, lineY);
+        ctx.strokeText(line, textAnchorX, baselineY);
       }
       ctx.fillStyle = effectiveColor;
-      ctx.fillText(line, textAnchorX, lineY);
+      ctx.fillText(line, textAnchorX, baselineY);
 
       if (layer.underline) {
         const m = ctx.measureText(line);
         let startX = textAnchorX;
         if (align === 'center') startX = textAnchorX - m.width / 2;
         else if (align === 'right') startX = textAnchorX - m.width;
+        const underlineY = baselineY + Math.max(2, Math.round(fontSize * 0.1));
         ctx.beginPath();
         ctx.lineWidth = Math.max(1, Math.round(fontSize / 16));
         ctx.strokeStyle = effectiveColor;
-        ctx.moveTo(startX, lineY + fontSize + 2);
-        ctx.lineTo(startX + m.width, lineY + fontSize + 2);
+        ctx.moveTo(startX, underlineY);
+        ctx.lineTo(startX + m.width, underlineY);
         ctx.stroke();
       }
     });
@@ -15575,6 +15490,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
   // ---------------------------------------------------------------------------
   // DOWNLOAD / EXPORT ENGINE (Flattens raster base + image layers + text & shapes)
   // ---------------------------------------------------------------------------
+  const renderDocumentCompositeCanvasRef = useRef(null);
   const renderDocumentCompositeCanvas = async (targetLayers = null, opaqueBgColor = null) => {
     const activeLayersList = targetLayers || layersRef.current || layers;
     const exportCanvas = document.createElement('canvas');
@@ -15593,6 +15509,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
 
     // Pre-load all Google Fonts & image layers & layer masks
     await loadAllProjectFonts(activeLayersList);
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      await document.fonts.ready;
+    }
     const loadedImageElements = await Promise.all(
       activeLayersList.map((layer) => {
         const dataUrl = layer.dataUrl || (layer.id === 'background' ? currentDataUrl : null);
@@ -15793,6 +15712,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
     ctx.restore();
     return exportCanvas;
   };
+  renderDocumentCompositeCanvasRef.current = renderDocumentCompositeCanvas;
 
   const handleDownload = async (optionsOrFormat = null) => {
     if (!activeCanvas) return;
@@ -17927,10 +17847,10 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                         : layer.locked
                                           ? 'default'
                                           : 'move',
-                            pointerEvents: (layer.locked || layer.type === 'group' || layer.isGroup || (layer.id === 'background' && layers.length > 1) || activeTab === 'erase' || ['brush', 'pencil', 'eraser', 'background-eraser', 'magic-eraser', 'smart-bg-remover', 'eyedropper', 'patch', 'spot-healing', 'fill', 'gradient'].includes(activeTool) || isCropTool || isPenTool || isSelectionTool) ? 'none' : 'auto',
+                            pointerEvents: (layer.locked || layer.type === 'group' || layer.isGroup || isProtectedBackgroundLayer(layer) || activeTab === 'erase' || ['brush', 'pencil', 'eraser', 'background-eraser', 'magic-eraser', 'smart-bg-remover', 'eyedropper', 'patch', 'spot-healing', 'fill', 'gradient'].includes(activeTool) || isCropTool || isPenTool || isSelectionTool) ? 'none' : 'auto',
                           }}
                           onClick={(e) => {
-                            if (layer.locked || layer.type === 'group' || layer.isGroup || (layer.id === 'background' && layers.length > 1) || Date.now() - lastMarqueeDragEndTimeRef.current < 250) return;
+                            if (layer.locked || layer.type === 'group' || layer.isGroup || isProtectedBackgroundLayer(layer) || Date.now() - lastMarqueeDragEndTimeRef.current < 250) return;
                             if (isCropTool || isSpacePressedRef.current || isSpaceHandActive || activeTool === 'hand' || isPanning) return;
                             if (justCreatedTextIdRef.current) {
                               e.stopPropagation();
@@ -18502,7 +18422,9 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               outline: 'none',
                               border: activeTextDraft.isTypeMask
                                 ? '1.5px dashed rgba(239, 68, 68, 0.9)'
-                                : '1px dashed rgba(59, 130, 246, 0.85)',
+                                : activeTextDraft.isParagraph
+                                  ? '1px dashed rgba(135, 59, 250, 0.6)'
+                                  : 'none',
                               boxShadow: 'none',
                               borderRadius: 0,
                               resize: 'none',
@@ -18736,6 +18658,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                 top: tightBox.top,
                                 width: tightBox.width,
                                 height: tightBox.height,
+                                '--stage-inv-zoom': 1 / Math.max(0.25, zoom || 1),
                                 transform:
                                   activeTab === 'rotate' && layer.id === 'background'
                                     ? `rotate(${rotateAngle}deg) scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1})`
@@ -18744,7 +18667,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                                       : 'none',
                                 transformOrigin: 'center center',
                                 display: isEditingThisText ? 'none' : 'block',
-                                pointerEvents: isEditingThisText || (layer.id === 'background' && layers.length > 1) ? 'none' : 'auto',
+                                pointerEvents: isEditingThisText || isProtectedBackgroundLayer(layer) ? 'none' : 'auto',
                                 cursor: activeTab === 'erase' ? 'none' : 'move',
                               }}
                               onDoubleClick={(e) => {
@@ -18967,13 +18890,13 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                           );
                         })}
 
-                    {/* 2. TEXT TOOL: Dedicated Text Frame & Width Handles (Text Tool Only, for Selected Text Layer) */}
-                    {(isTextTool || editingTextLayerId) &&
+                    {/* 2. TEXT TOOL: Click-to-edit frame (no transform handles during Text Editing Mode) */}
+                    {isTextTool && !editingTextLayerId &&
                       layers
                         .filter(
                           (l) =>
                             l.type === 'text' &&
-                            (selectedLayerIds.includes(l.id) || l.id === selectedLayerId || editingTextLayerId === l.id) &&
+                            (selectedLayerIds.includes(l.id) || l.id === selectedLayerId) &&
                             !l.locked &&
                             !l.hidden
                         )
@@ -18991,7 +18914,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               height: layer.height ?? displayHeight,
                               transform: layer.rotation ? `rotate(${layer.rotation}deg)` : 'none',
                               transformOrigin: 'center center',
-                              pointerEvents: (activeTool === 'text-mask-h' || editingTextLayerId === layer.id) ? 'none' : 'auto',
+                              pointerEvents: activeTool === 'text-mask-h' ? 'none' : 'auto',
                               cursor: activeTool === 'text-mask-h' ? 'crosshair' : 'text',
                             }}
                             onMouseDown={(e) => {
@@ -19024,22 +18947,7 @@ export function EditImagePage({ embedded, embeddedOnly }) {
                               e.stopPropagation();
                               startEditingText(layer.id, e);
                             }}
-                          >
-                            <div
-                              className={`${styles.layerHandle} ${styles.layerHandleW}`}
-                              data-handle-pos="w"
-                              onMouseDown={(e) => handleLayerPointerDown(e, layer.id, 'resize-w')}
-                              onTouchStart={(e) => handleLayerPointerDown(e, layer.id, 'resize-w')}
-                              title="Adjust Text Box Width (Left)"
-                            />
-                            <div
-                              className={`${styles.layerHandle} ${styles.layerHandleE}`}
-                              data-handle-pos="e"
-                              onMouseDown={(e) => handleLayerPointerDown(e, layer.id, 'resize-e')}
-                              onTouchStart={(e) => handleLayerPointerDown(e, layer.id, 'resize-e')}
-                              title="Adjust Text Box Width (Right)"
-                            />
-                          </div>
+                          />
                         ))}
 
                     {/* 3. CROP TOOL: Interactive Crop Overlay (Activated strictly in Crop Tool) */}

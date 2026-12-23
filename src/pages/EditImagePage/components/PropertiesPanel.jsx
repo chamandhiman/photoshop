@@ -372,6 +372,7 @@ export function PropertiesPanel({
   selectedLayer,
   selectedLayerId,
   onUpdateLayer,
+  onUpdateTextFormatting,
   adjustingShapeImageId = null,
   onToggleAdjustShapeImage,
   onOpenWarpText,
@@ -1837,6 +1838,14 @@ export function PropertiesPanel({
   // ---------------------------------------------------------------------------
   // 9. RENDER: SELECTED TEXT LAYER PROPERTIES
   // ---------------------------------------------------------------------------
+  const applyTextFormat = (changes, forceParagraph = false) => {
+    if (onUpdateTextFormatting) {
+      onUpdateTextFormatting(changes, forceParagraph);
+    } else if (selectedLayer?.id) {
+      onUpdateLayer(selectedLayer.id, changes, true);
+    }
+  };
+
   const renderTextLayerSection = () => (
     <div className={styles.sectionScroll}>
       <div className={styles.panelTitleRow}>
@@ -1910,7 +1919,7 @@ export function PropertiesPanel({
           <select
             value={selectedLayer.fontFamily || 'Poppins'}
             onChange={(e) => {
-              onUpdateLayer(selectedLayer.id, { fontFamily: e.target.value }, true);
+              applyTextFormat({ fontFamily: e.target.value });
               loadGoogleFont(e.target.value);
             }}
             className={styles.selectDropdown}
@@ -1927,7 +1936,7 @@ export function PropertiesPanel({
           <label className={styles.fieldLabel}>Weight</label>
           <select
             value={selectedLayer.fontWeight || 'bold'}
-            onChange={(e) => onUpdateLayer(selectedLayer.id, { fontWeight: e.target.value }, true)}
+            onChange={(e) => applyTextFormat({ fontWeight: e.target.value })}
             className={styles.selectDropdown}
           >
             {FONT_WEIGHTS.map((w) => (
@@ -1946,11 +1955,12 @@ export function PropertiesPanel({
           <button
             type="button"
             className={styles.fontSizeStepBtn}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               const curr = Number(selectedLayer.fontSize) || 32;
               const step = curr > 32 ? 4 : 2;
               const nextVal = Math.max(8, curr - step);
-              onUpdateLayer(selectedLayer.id, { fontSize: nextVal }, true);
+              applyTextFormat({ fontSize: nextVal });
             }}
             title="Decrease Font Size"
           >
@@ -1966,11 +1976,7 @@ export function PropertiesPanel({
               onChange={(e) => {
                 const parsed = parseInt(e.target.value, 10);
                 if (!isNaN(parsed) && parsed > 0) {
-                  onUpdateLayer(
-                    selectedLayer.id,
-                    { fontSize: Math.min(300, Math.max(8, parsed)) },
-                    true
-                  );
+                  applyTextFormat({ fontSize: Math.min(300, Math.max(8, parsed)) });
                 }
               }}
               className={styles.fontSizeDirectInput}
@@ -1981,11 +1987,12 @@ export function PropertiesPanel({
           <button
             type="button"
             className={styles.fontSizeStepBtn}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               const curr = Number(selectedLayer.fontSize) || 32;
               const step = curr >= 32 ? 4 : 2;
               const nextVal = Math.min(300, curr + step);
-              onUpdateLayer(selectedLayer.id, { fontSize: nextVal }, true);
+              applyTextFormat({ fontSize: nextVal });
             }}
             title="Increase Font Size"
           >
@@ -2006,7 +2013,8 @@ export function PropertiesPanel({
                 data-active={isSelected ? 'true' : 'false'}
                 className={`${styles.quickSizePill} ${isSelected ? styles.quickSizePillActive : ''
                   }`}
-                onClick={() => onUpdateLayer(selectedLayer.id, { fontSize: sz }, true)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyTextFormat({ fontSize: sz })}
               >
                 {sz}
               </button>
@@ -2027,17 +2035,14 @@ export function PropertiesPanel({
                 ? styles.formatBtnActive
                 : ''
                 }`}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() =>
-                onUpdateLayer(
-                  selectedLayer.id,
-                  {
-                    fontWeight:
-                      selectedLayer.fontWeight === 'bold' || selectedLayer.fontWeight === '800'
-                        ? 'normal'
-                        : 'bold',
-                  },
-                  true
-                )
+                applyTextFormat({
+                  fontWeight:
+                    selectedLayer.fontWeight === 'bold' || selectedLayer.fontWeight === '800'
+                      ? 'normal'
+                      : 'bold',
+                })
               }
               title="Bold"
             >
@@ -2048,14 +2053,11 @@ export function PropertiesPanel({
               type="button"
               className={`${styles.formatBtn} ${selectedLayer.fontStyle === 'italic' ? styles.formatBtnActive : ''
                 }`}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() =>
-                onUpdateLayer(
-                  selectedLayer.id,
-                  {
-                    fontStyle: selectedLayer.fontStyle === 'italic' ? 'normal' : 'italic',
-                  },
-                  true
-                )
+                applyTextFormat({
+                  fontStyle: selectedLayer.fontStyle === 'italic' ? 'normal' : 'italic',
+                })
               }
               title="Italic"
             >
@@ -2066,9 +2068,8 @@ export function PropertiesPanel({
               type="button"
               className={`${styles.formatBtn} ${selectedLayer.underline ? styles.formatBtnActive : ''
                 }`}
-              onClick={() =>
-                onUpdateLayer(selectedLayer.id, { underline: !selectedLayer.underline }, true)
-              }
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => applyTextFormat({ underline: !selectedLayer.underline })}
               title="Underline"
             >
               <Underline size={13} />
@@ -2086,7 +2087,8 @@ export function PropertiesPanel({
               data-active={(selectedLayer.align || 'left') === 'left' ? 'true' : 'false'}
               className={`${styles.alignBtn} ${(selectedLayer.align || 'left') === 'left' ? styles.alignBtnActive : ''
                 }`}
-              onClick={() => onUpdateLayer(selectedLayer.id, { align: 'left' }, true)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => applyTextFormat({ align: 'left' }, true)}
               title="Align Left"
             >
               <AlignLeft size={14} />
@@ -2097,7 +2099,8 @@ export function PropertiesPanel({
               data-active={(selectedLayer.align || 'left') === 'center' ? 'true' : 'false'}
               className={`${styles.alignBtn} ${(selectedLayer.align || 'left') === 'center' ? styles.alignBtnActive : ''
                 }`}
-              onClick={() => onUpdateLayer(selectedLayer.id, { align: 'center' }, true)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => applyTextFormat({ align: 'center' }, true)}
               title="Align Center"
             >
               <AlignCenter size={14} />
@@ -2108,7 +2111,8 @@ export function PropertiesPanel({
               data-active={(selectedLayer.align || 'left') === 'right' ? 'true' : 'false'}
               className={`${styles.alignBtn} ${(selectedLayer.align || 'left') === 'right' ? styles.alignBtnActive : ''
                 }`}
-              onClick={() => onUpdateLayer(selectedLayer.id, { align: 'right' }, true)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => applyTextFormat({ align: 'right' }, true)}
               title="Align Right"
             >
               <AlignRight size={14} />

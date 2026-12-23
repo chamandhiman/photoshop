@@ -4,7 +4,7 @@
  * for Photoshop-style point text and paragraph text boxes.
  */
 
-import { splitRunsByParagraph, extractBaseCharStyle, extractBaseParagraphStyle } from './richTextUtils';
+import { splitRunsByParagraph, extractBaseCharStyle, extractBaseParagraphStyle } from './richTextUtils.js';
 
 let measurementCtx = null;
 let domMirrorEl = null;
@@ -194,26 +194,47 @@ const measureTextWithDomMirror = (text, options = {}) => {
 
   const rect = mirror.getBoundingClientRect();
   let ctxMaxLineW = 0;
-  if (autoWidth && !hasRich) {
-    const ctx = getMeasurementCtx();
-    if (ctx) {
-      ctx.font = `${fontStyle || 'normal'} ${fontWeight || 'normal'} ${fontSize}px ${resolvedFamily}`;
-      if (ctx.letterSpacing !== undefined) {
-        ctx.letterSpacing = `${letterSpacing || 0}px`;
-      }
+  let fontAscent = fontSize * 0.85;
+  let fontDescent = fontSize * 0.25;
+  const ctx = getMeasurementCtx();
+  if (ctx) {
+    ctx.font = `${fontStyle || 'normal'} ${fontWeight || 'normal'} ${fontSize}px ${resolvedFamily}`;
+    if (ctx.letterSpacing !== undefined) {
+      ctx.letterSpacing = `${letterSpacing || 0}px`;
+    }
+    const sampleMetrics = ctx.measureText('Ágjpqy|M');
+    if (Number.isFinite(sampleMetrics.fontBoundingBoxAscent) || Number.isFinite(sampleMetrics.actualBoundingBoxAscent)) {
+      fontAscent = Math.max(
+        sampleMetrics.fontBoundingBoxAscent || 0,
+        sampleMetrics.actualBoundingBoxAscent || 0,
+        fontSize * 0.8
+      );
+    }
+    if (Number.isFinite(sampleMetrics.fontBoundingBoxDescent) || Number.isFinite(sampleMetrics.actualBoundingBoxDescent)) {
+      fontDescent = Math.max(
+        sampleMetrics.fontBoundingBoxDescent || 0,
+        sampleMetrics.actualBoundingBoxDescent || 0,
+        fontSize * 0.2
+      );
+    }
+    if (autoWidth && !hasRich) {
       for (const line of displayText.split('\n')) {
-        const w = ctx.measureText(line).width;
+        const m = ctx.measureText(line);
+        const bboxW = (m.actualBoundingBoxLeft || 0) + (m.actualBoundingBoxRight || 0);
+        const w = Math.max(m.width, bboxW);
         if (w > ctxMaxLineW) ctxMaxLineW = w;
       }
     }
   }
-  const minLineH = Math.ceil(fontSize * (lineHeight || 1.2)) + padding;
+  const lineHeightPx = fontSize * (lineHeight || 1.2);
+  const glyphSpanH = fontAscent + fontDescent;
+  const minLineH = Math.ceil(Math.max(lineHeightPx, glyphSpanH)) + padding;
   const measuredW = autoWidth
     ? Math.max(Math.ceil(fontSize * 0.6) + padding, Math.ceil(rect.width), Math.ceil(ctxMaxLineW) + padding)
     : Math.max(24, width || 180);
   const measuredH = Math.max(minLineH, Math.ceil(rect.height));
 
-  return { width: measuredW, height: measuredH };
+  return { width: measuredW, height: measuredH, fontAscent, fontDescent };
 };
 
 /**
@@ -414,9 +435,15 @@ export const calculateTextDimensions = (text, options = {}) => {
   });
 
   const lineCount = Math.max(1, wrappedLines.length);
-  const lineH = Math.round(fontSize * (lineHeight || 1.2));
-  const fallbackHeight = Math.max(36, lineCount * lineH + padding);
-  const height = domMeasured ? domMeasured.height : fallbackHeight;
+  const lineHPx = fontSize * (lineHeight || 1.2);
+  const lineH = Math.round(lineHPx);
+  const ascent = domMeasured?.fontAscent ?? fontSize * 0.85;
+  const descent = domMeasured?.fontDescent ?? fontSize * 0.25;
+  const metricsMinHeight = Math.ceil(
+    (lineCount - 1) * lineHPx + Math.max(lineHPx, ascent + descent)
+  ) + padding;
+  const fallbackHeight = Math.max(36, metricsMinHeight);
+  const height = domMeasured ? Math.max(domMeasured.height, metricsMinHeight) : fallbackHeight;
 
   return {
     width: targetWidth,

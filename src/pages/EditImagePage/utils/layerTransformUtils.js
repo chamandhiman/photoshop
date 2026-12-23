@@ -68,7 +68,9 @@ export function computeResizedBounds({
       ? !freeTransform && (imageAspectLocked || shiftKey)
       : isShapeLayer
         ? !freeTransform && (!shiftKey || lockAspect === true)
-        : shiftKey;
+        : layerType === 'text' && lockAspect === true
+          ? !freeTransform && !shiftKey
+          : shiftKey;
 
     if (isCorner && lockCornerAspect) {
       const curW = R - L;

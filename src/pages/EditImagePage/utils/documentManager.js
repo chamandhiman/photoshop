@@ -629,3 +629,95 @@ export function pasteClipboardIntoDocument(clipboard, targetDoc) {
   };
 }
 
+/**
+ * Computes the tight content bounding rectangle { x, y, width, height }
+ * from RGBA pixel data for the given Trim mode ('transparent' | 'white' | 'topLeft').
+ * Returns null when the image is completely empty/uniform.
+ */
+export function computeTrimRectFromImageData(data, width, height, mode = 'transparent') {
+  if (!data || !width || !height) return null;
+
+  const baseR = data[0];
+  const baseG = data[1];
+  const baseB = data[2];
+  const baseA = data[3];
+  const isTransparentBase = baseA <= 10;
+  const tolerance = 12;
+
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const a = data[idx + 3];
+
+      let isContent = false;
+      if (mode === 'white') {
+        const isWhite = a > 200 && r > 240 && g > 240 && b > 240;
+        const isTransparent = a <= 10;
+        isContent = !isWhite && !isTransparent;
+      } else if (mode === 'topLeft') {
+        const diff = Math.hypot(r - baseR, g - baseG, b - baseB, a - baseA);
+        isContent = diff > 18;
+      } else {
+        isContent = isTransparentBase
+          ? a > 10
+          : a > 10 &&
+            (Math.abs(r - baseR) > tolerance ||
+              Math.abs(g - baseG) > tolerance ||
+              Math.abs(b - baseB) > tolerance ||
+              Math.abs(a - baseA) > tolerance);
+      }
+
+      if (isContent) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) return null;
+  return {
+    x: minX,
+    y: minY,
+    width: maxX - minX + 1,
+    height: maxY - minY + 1,
+  };
+}
+
+/**
+ * Applies a document crop rectangle to all layers:
+ * - Protected (locked) Background layer is updated to the cropped document-space canvas.
+ * - All other layers (including unlocked Background layers) are shifted by (-cropX, -cropY)
+ *   so their pixels, dimensions, and relative positions are preserved without distortion.
+ */
+export function applyCropToLayers(layers = [], { cropX = 0, cropY = 0, cropW = 1, cropH = 1, croppedDataUrl = null } = {}) {
+  return (layers || []).map((l) => {
+    if (isProtectedBackgroundLayer(l)) {
+      return {
+        ...l,
+        x: 0,
+        y: 0,
+        width: cropW,
+        height: cropH,
+        origWidth: cropW,
+        origHeight: cropH,
+        ...(croppedDataUrl ? { dataUrl: croppedDataUrl } : {}),
+      };
+    }
+    return {
+      ...l,
+      x: (l.x || 0) - cropX,
+      y: (l.y || 0) - cropY,
+    };
+  });
+}
+
